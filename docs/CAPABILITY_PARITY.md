@@ -1,0 +1,27 @@
+# Contrato de paridade com Jarvis 2.0
+
+Este documento é o registro de migração. O Jarvis 3.0 não considera uma
+capacidade removida por estar ausente do primeiro release: ela permanece
+**planejada** até ter substituta testada ou uma decisão de produto aprovada.
+
+| Capacidade do 2.0 | Fonte no 2.0 | Estado no 3.0 | Regra de migração |
+| --- | --- | --- | --- |
+| Conversa, contexto e turnos | `jarvis/application`, `jarvis/core` | planejada | migrar os contratos antes dos adaptadores |
+| Comandos e confirmação | `jarvis/commands`, `execution_service.py` | planejada | preservar aprovação, cancelamento e recibos |
+| Planos, tarefas e rotinas | `jarvis/application/task_*.py` | planejada | nunca reexecutar efeito incerto automaticamente |
+| IA cloud/local/Ollama | `jarvis/ai` | planejada | capability isolada; cloud não autoriza ações |
+| Memória e RAG | `jarvis/services/memory` | planejada | migração de dados com versão e rollback |
+| Voz, wake word e TTS | `jarvis/services/voice` | planejada | worker separado do processo principal |
+| Visão, câmera e tela | `jarvis/services/vision` | planejada | decodificação e modelos em worker limitado |
+| HUD desktop e painéis | `jarvis/hud` | planejada | interface vira adaptador do core |
+| Telegram, calendário, pesquisa e MCP | `jarvis/services/integrations` | planejada | cada integração requer capability e autorização |
+| Plugins e skills | `jarvis/services/plugins`, `services/agents` | planejada | fonte, hash e permissão explícitos |
+| Saúde, produtividade, projetos e agenda | `jarvis/services/health`, `productivity` | planejada | preservar dados e fluxos antes de ativar UI |
+| Backup, restauração e observabilidade | `jarvis/services/storage`, `observability` | planejada | migrar com testes de corrupção e recuperação |
+
+## Critério para marcar uma capacidade como migrada
+
+1. Existe contrato de entrada/saída versionado.
+2. Há teste de sucesso, indisponibilidade e cancelamento/falha relevante.
+3. Dados existentes possuem caminho de migração ou leitura compatível.
+4. A capability pode falhar sem impedir o núcleo de iniciar.
