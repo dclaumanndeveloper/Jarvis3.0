@@ -9,6 +9,7 @@ from .local_api import LocalApiError, LocalApiServer
 from .notes import LocalNoteExecutor
 from .settings import Settings, SettingsError
 from .storage import ApprovalAudit, InMemoryRuntimeStore, SQLiteRuntimeStore, StorageError
+from .tasks import LocalTaskExecutor
 from .turns import ActionProposal, Turn, TurnStatus
 
 __all__ = [
@@ -31,6 +32,7 @@ __all__ = [
     "LocalApiError",
     "LocalApiServer",
     "LocalNoteExecutor",
+    "LocalTaskExecutor",
     "CoreRuntime",
     "RuntimeError",
     "Settings",

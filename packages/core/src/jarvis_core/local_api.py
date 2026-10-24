@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .capabilities import CapabilityRegistry
 from .notes import LocalNoteExecutor
+from .tasks import LocalTaskExecutor
 from .runtime import ApprovalRequest, CoreRuntime, RuntimeError
 from .turns import ActionProposal
 
@@ -36,7 +37,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -48,6 +49,7 @@ class LocalApiServer:
         self._runtime = runtime
         self._capabilities = capabilities
         self._notes = notes
+        self._tasks = tasks
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -135,6 +137,10 @@ class LocalApiServer:
                     if content is None:
                         return self._json(HTTPStatus.NOT_FOUND, {"error": "note_not_found"})
                     return self._json(HTTPStatus.OK, {"content": content})
+                if route.path == "/v1/tasks":
+                    if outer._tasks is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "tasks_unavailable"})
+                    return self._json(HTTPStatus.OK, {"tasks": list(outer._tasks.list())})
                 self._json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
 
             def do_POST(self) -> None:
@@ -143,11 +149,19 @@ class LocalApiServer:
                 route = urlparse(self.path)
                 if route.path == "/v1/note-proposals":
                     return self._create_note_proposal()
+                if route.path == "/v1/task-proposals":
+                    return self._create_task_proposal()
                 if route.path == "/v1/note-deletions":
                     return self._create_delete_proposal()
+                if route.path == "/v1/task-completions":
+                    return self._create_completion_proposal()
                 if route.path.startswith("/v1/note-proposals/") and route.path.endswith("/confirm"):
                     return self._confirm_note(route.path)
                 if route.path.startswith("/v1/note-deletions/") and route.path.endswith("/confirm"):
+                    return self._confirm_note(route.path)
+                if route.path.startswith("/v1/task-proposals/") and route.path.endswith("/confirm"):
+                    return self._confirm_note(route.path)
+                if route.path.startswith("/v1/task-completions/") and route.path.endswith("/confirm"):
                     return self._confirm_note(route.path)
                 if route.path != "/v1/turns":
                     return self._json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
@@ -203,6 +217,29 @@ class LocalApiServer:
                     request = outer._runtime.request_approval(turn.id, proposal)
                 except (TypeError, ValueError, RuntimeError):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_note"})
+                outer._note_requests[request.approval_id] = request
+                return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+
+            def _create_task_proposal(self) -> None:
+                payload = self._body()
+                title = payload.get("title") if isinstance(payload, dict) else None
+                if not isinstance(title, str) or not title.strip() or len(title) > 500:
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_task"})
+                return self._task_request("create", {"title": title.strip()}, "Criar esta tarefa apenas no armazenamento local.")
+
+            def _create_completion_proposal(self) -> None:
+                payload = self._body()
+                task_id = payload.get("task_id") if isinstance(payload, dict) else None
+                if outer._tasks is None or not isinstance(task_id, str) or not any(item["id"] == task_id and item["status"] == "open" for item in outer._tasks.list()):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_task"})
+                return self._task_request("complete", {"task_id": task_id}, "Marcar esta tarefa local como concluída.")
+
+            def _task_request(self, action: str, parameters: dict[str, str], summary: str) -> None:
+                try:
+                    turn = outer._runtime.receive(f"Tarefa local: {action}")
+                    request = outer._runtime.request_approval(turn.id, ActionProposal("tasks", action, parameters, summary))
+                except (TypeError, ValueError, RuntimeError):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_task"})
                 outer._note_requests[request.approval_id] = request
                 return self._json(HTTPStatus.CREATED, self._approval_payload(request))
 
