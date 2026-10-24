@@ -1,9 +1,10 @@
 """Núcleo portátil do Jarvis 3.0."""
 
 from .capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
+from .conversation import ConversationMessage, ConversationRole, DeterministicResponder
 from .approvals import ApprovalError, ApprovalStore, AuthorizedAction
 from .receipts import EffectState, ExecutionReceipt
-from .runtime import ApprovalRequest, CoreRuntime, RuntimeError
+from .runtime import ApprovalRequest, ConversationResult, CoreRuntime, RuntimeError
 from .local_api import LocalApiError, LocalApiServer
 from .settings import Settings, SettingsError
 from .storage import ApprovalAudit, InMemoryRuntimeStore, SQLiteRuntimeStore, StorageError
@@ -13,6 +14,10 @@ __all__ = [
     "CapabilityRegistry",
     "CapabilityState",
     "CapabilityStatus",
+    "ConversationMessage",
+    "ConversationResult",
+    "ConversationRole",
+    "DeterministicResponder",
     "ApprovalError",
     "ApprovalStore",
     "ActionProposal",
