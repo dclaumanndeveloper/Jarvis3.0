@@ -65,3 +65,5 @@ export const confirmRoutineCreation = (approvalId:string) => invoke<NoteReceipt>
 export const confirmRoutineTask = (approvalId:string) => invoke<NoteReceipt>("confirm_routine_task", {approvalId});
 export type AlertItem = { id:string; title:string; due_date:string; kind:"overdue"|"today"|"upcoming" };
 export const getLocalAlerts = () => invoke<AlertItem[]>("local_alerts");
+export const getVoiceStatus = () => invoke<{ ready: boolean; detail: string }>("voice_status");
+export const transcribeVoice = (audio: number[]) => invoke<string>("transcribe_voice", { audio });
