@@ -65,6 +65,15 @@ class SQLiteRuntimeStoreTests(unittest.TestCase):
         self.assertEqual([message.content for message in messages[:1]], ["ajuda"])
         self.assertEqual(messages[-1].role, "assistant")
 
+    def test_recent_activity_exposes_receipt_without_evidence_payload(self):
+        runtime = self.runtime()
+        turn = runtime.receive("execute")
+        runtime.confirm_and_execute(runtime.request_approval(turn.id, self.proposal))
+        entry = SQLiteRuntimeStore(self.path).recent_activity()[0]
+        self.assertEqual(entry.kind, "receipt")
+        self.assertEqual(entry.state, "confirmed")
+        self.assertEqual(entry.message, "Executado.")
+
     def test_version_one_database_is_migrated_without_losing_turns(self):
         connection = sqlite3.connect(self.path)
         connection.executescript(

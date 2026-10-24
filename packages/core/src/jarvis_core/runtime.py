@@ -11,6 +11,7 @@ from .conversation import ConversationMessage, ConversationRole, DeterministicRe
 from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal, Turn, TurnStatus
 from .storage import InMemoryRuntimeStore, RuntimeStore
+from .storage import AuditEntry
 
 
 class ActionExecutor(Protocol):
@@ -79,6 +80,9 @@ class CoreRuntime:
 
     def recent_messages(self, limit: int = 100) -> tuple[ConversationMessage, ...]:
         return self._store.recent_messages(limit)
+
+    def recent_activity(self, limit: int = 100) -> tuple[AuditEntry, ...]:
+        return self._store.recent_activity(limit)
 
     def register_executor(self, capability: str, executor: ActionExecutor) -> None:
         if not isinstance(capability, str) or not capability.isidentifier() or not callable(executor):
