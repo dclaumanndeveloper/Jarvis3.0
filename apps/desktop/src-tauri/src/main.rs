@@ -35,6 +35,7 @@ struct AppState {
     core: Mutex<Option<CoreClient>>,
     note_approvals: Mutex<HashMap<String, NoteApproval>>,
     context_approvals: Mutex<HashMap<String, ContextApproval>>,
+    memory_approvals: Mutex<HashMap<String, ContextApproval>>,
     _process: Option<CoreProcess>,
 }
 
@@ -161,6 +162,14 @@ struct ContextProposalWire { approval_id: String, token: String, entries: Vec<Me
 struct ContextProposal { approval_id: String, entries: Vec<MemoryEntry> }
 #[derive(Deserialize, Serialize)]
 struct ContextConfirmation { context_id: String, message: String }
+#[derive(Deserialize)]
+struct MemoryList { entries: Vec<MemoryEntry> }
+#[derive(Deserialize)]
+struct MemorySettings { conversation_retention: u32 }
+#[derive(Deserialize)]
+struct MemoryExclusionWire { approval_id: String, token: String, entry: MemoryEntry }
+#[derive(Serialize)]
+struct MemoryExclusionProposal { approval_id: String, entry: MemoryEntry }
 #[derive(Deserialize, Serialize)]
 struct RoutineItem { id: String, title: String, frequency: String }
 #[derive(Deserialize)]
@@ -426,6 +435,37 @@ async fn discard_memory_context(state: State<'_, AppState>, context_id: String) 
  Ok(())
 }
 #[tauri::command]
+async fn list_memory(state: State<'_, AppState>) -> Result<Vec<MemoryEntry>, String> {
+ let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+ let response=client.client.get(endpoint(&client,"/v1/memory/list")?).bearer_auth(&client.token).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Memória local indisponível.")?;
+ Ok(response.json::<MemoryList>().await.map_err(|_| "Resposta inválida do core local.")?.entries)
+}
+#[tauri::command]
+async fn get_memory_settings(state: State<'_, AppState>) -> Result<MemorySettings, String> {
+ let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+ let response=client.client.get(endpoint(&client,"/v1/memory/settings")?).bearer_auth(&client.token).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Memória local indisponível.")?;
+ response.json().await.map_err(|_| "Resposta inválida do core local.".into())
+}
+#[tauri::command]
+async fn set_memory_retention(state: State<'_, AppState>, conversation_retention: u32) -> Result<MemorySettings, String> {
+ let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+ let response=client.client.post(endpoint(&client,"/v1/memory/settings")?).bearer_auth(&client.token).json(&serde_json::json!({"conversation_retention":conversation_retention})).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Retenção inválida.")?;
+ response.json().await.map_err(|_| "Resposta inválida do core local.".into())
+}
+#[tauri::command]
+async fn propose_memory_exclusion(state: State<'_, AppState>, entry_id: String) -> Result<MemoryExclusionProposal, String> {
+ let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+ let response=client.client.post(endpoint(&client,"/v1/memory-exclusion-proposals")?).bearer_auth(&client.token).json(&serde_json::json!({"entry_id":entry_id})).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Item de memória inválido.")?;
+ let wire=response.json::<MemoryExclusionWire>().await.map_err(|_| "Resposta inválida do core local.")?;
+ state.memory_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.insert(wire.approval_id.clone(), ContextApproval { token: wire.token }); Ok(MemoryExclusionProposal{approval_id:wire.approval_id,entry:wire.entry})
+}
+#[tauri::command]
+async fn confirm_memory_exclusion(state: State<'_, AppState>, approval_id: String) -> Result<(), String> {
+ let token=state.memory_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.remove(&approval_id).ok_or("Aprovação ausente ou expirada.")?.token;
+ let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+ client.client.post(endpoint(&client,&format!("/v1/memory-exclusion-proposals/{approval_id}/confirm"))?).bearer_auth(&client.token).json(&serde_json::json!({"token":token})).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Exclusão recusada.")?; Ok(())
+}
+#[tauri::command]
 async fn list_routines(state: State<'_, AppState>) -> Result<Vec<RoutineItem>, String> {
  let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
  let response=client.client.get(endpoint(&client,"/v1/routines")?).bearer_auth(&client.token).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Rotinas indisponíveis.")?;
@@ -554,8 +594,8 @@ fn main() {
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
-        .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+        .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), _process: process })
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
