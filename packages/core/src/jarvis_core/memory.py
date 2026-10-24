@@ -28,7 +28,7 @@ class MemoryEntry:
 class LocalMemoryIndex:
     """Snapshot local de notas, tarefas e conversas; não chama modelos nem rede."""
 
-    _SCHEMA_VERSION = 1
+    _SCHEMA_VERSION = 2
     _MAX_ENTRIES = 1_000
     _MAX_EXCERPT = 1_000
 
@@ -68,7 +68,19 @@ class LocalMemoryIndex:
                         searchable TEXT NOT NULL
                     );
                     CREATE INDEX memory_entries_source_idx ON memory_entries(source);
-                    PRAGMA user_version = 1;
+                    CREATE TABLE memory_exclusions (id TEXT PRIMARY KEY);
+                    CREATE TABLE memory_settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+                    INSERT INTO memory_settings(key, value) VALUES ('conversation_retention', 100);
+                    PRAGMA user_version = 2;
+                    """
+                )
+            elif version == 1:
+                connection.executescript(
+                    """
+                    CREATE TABLE memory_exclusions (id TEXT PRIMARY KEY);
+                    CREATE TABLE memory_settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+                    INSERT INTO memory_settings(key, value) VALUES ('conversation_retention', 100);
+                    PRAGMA user_version = 2;
                     """
                 )
 
@@ -89,13 +101,17 @@ class LocalMemoryIndex:
             if task["due_date"]:
                 detail += f" · prazo: {task['due_date']}"
             entries.append(MemoryEntry(f"task:{task['id']}", "task", task["title"], detail))
-        for message in tuple(messages)[-self._MAX_ENTRIES:]:
+        retention = self.conversation_retention()
+        retained_messages = () if retention == 0 else tuple(messages)[-retention:]
+        for message in retained_messages:
             author = "Você" if message.role == "user" else "Jarvis"
             entries.append(MemoryEntry(f"conversation:{message.id}", "conversation", author, message.content))
 
         if len(entries) > self._MAX_ENTRIES:
             entries = entries[-self._MAX_ENTRIES:]
         with self._connection() as connection, connection:
+            excluded = {row["id"] for row in connection.execute("SELECT id FROM memory_exclusions")}
+            entries = [entry for entry in entries if entry.id not in excluded]
             connection.execute("DELETE FROM memory_entries")
             connection.executemany(
                 "INSERT INTO memory_entries(id, source, title, excerpt, searchable) VALUES (?, ?, ?, ?, ?)",
@@ -123,6 +139,44 @@ class LocalMemoryIndex:
                 parameters,
             ).fetchall()
         return tuple(MemoryEntry(row["id"], row["source"], row["title"], row["excerpt"]) for row in rows)
+
+    def list(self, *, limit: int = 100) -> tuple[MemoryEntry, ...]:
+        if not 1 <= limit <= 100:
+            raise MemoryError("Limite de memória inválido.")
+        with self._connection() as connection:
+            rows = connection.execute("SELECT id, source, title, excerpt FROM memory_entries ORDER BY source, id DESC LIMIT ?", (limit,)).fetchall()
+        return tuple(MemoryEntry(row["id"], row["source"], row["title"], row["excerpt"]) for row in rows)
+
+    def exclude(self, entry_id: str) -> bool:
+        if not entry_id or len(entry_id) > 100:
+            return False
+        with self._connection() as connection, connection:
+            if connection.execute("SELECT 1 FROM memory_entries WHERE id = ?", (entry_id,)).fetchone() is None:
+                return False
+            connection.execute("INSERT OR IGNORE INTO memory_exclusions(id) VALUES (?)", (entry_id,))
+            connection.execute("DELETE FROM memory_entries WHERE id = ?", (entry_id,))
+        return True
+
+    def excluded(self) -> tuple[str, ...]:
+        with self._connection() as connection:
+            rows = connection.execute("SELECT id FROM memory_exclusions ORDER BY id").fetchall()
+        return tuple(row["id"] for row in rows)
+
+    def include(self, entry_id: str) -> bool:
+        with self._connection() as connection, connection:
+            return connection.execute("DELETE FROM memory_exclusions WHERE id = ?", (entry_id,)).rowcount == 1
+
+    def conversation_retention(self) -> int:
+        with self._connection() as connection:
+            row = connection.execute("SELECT value FROM memory_settings WHERE key = 'conversation_retention'").fetchone()
+        value = row["value"] if row is not None else 100
+        return value if isinstance(value, int) and 0 <= value <= 100 else 100
+
+    def set_conversation_retention(self, value: int) -> None:
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 100:
+            raise MemoryError("Retenção de conversas inválida.")
+        with self._connection() as connection, connection:
+            connection.execute("UPDATE memory_settings SET value = ? WHERE key = 'conversation_retention'", (value,))
 
     def entries(self, entry_ids: list[str]) -> tuple[MemoryEntry, ...]:
         """Resolve IDs do snapshot atual, sem aceitar conteúdo enviado pela UI."""

@@ -22,7 +22,7 @@ from .backups import LocalBackupService
 from .routines import LocalRoutineExecutor
 from .runtime import ApprovalRequest, CoreRuntime, RuntimeError
 from .turns import ActionProposal
-from .memory import LocalMemoryIndex, MemoryError
+from .memory import LocalMemoryIndex, MemoryEntry, MemoryError
 
 
 class LocalApiError(ValueError):
@@ -33,6 +33,12 @@ class LocalApiError(ValueError):
 class _ContextRequest:
     token: str
     context: str
+
+
+@dataclass(frozen=True, slots=True)
+class _MemoryExclusionRequest:
+    token: str
+    entry: MemoryEntry
 
 
 class _LocalHTTPServer(HTTPServer):
@@ -74,6 +80,7 @@ class LocalApiServer:
         self._note_requests: dict[str, ApprovalRequest] = {}
         self._context_requests: dict[str, _ContextRequest] = {}
         self._confirmed_contexts: dict[str, str] = {}
+        self._memory_exclusion_requests: dict[str, _MemoryExclusionRequest] = {}
 
     @property
     def token(self) -> str:
@@ -168,6 +175,14 @@ class LocalApiServer:
                         {"id": entry.id, "source": entry.source, "title": entry.title, "excerpt": entry.excerpt}
                         for entry in entries
                     ]})
+                if route.path == "/v1/memory/list":
+                    return self._memory_list()
+                if route.path == "/v1/memory/exclusions":
+                    if outer._memory is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
+                    return self._json(HTTPStatus.OK, {"entry_ids": list(outer._memory.excluded())})
+                if route.path == "/v1/memory/settings":
+                    if outer._memory is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
+                    return self._json(HTTPStatus.OK, {"conversation_retention": outer._memory.conversation_retention()})
                 if route.path == "/v1/routines":
                     if outer._routines is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "routines_unavailable"})
                     return self._json(HTTPStatus.OK, {"routines": list(outer._routines.list())})
@@ -210,6 +225,14 @@ class LocalApiServer:
                     return self._create_note_proposal()
                 if route.path == "/v1/context-proposals":
                     return self._create_context_proposal()
+                if route.path == "/v1/memory-exclusion-proposals":
+                    return self._create_memory_exclusion_proposal()
+                if route.path == "/v1/memory/settings":
+                    return self._set_memory_retention()
+                if route.path.startswith("/v1/memory-exclusion-proposals/") and route.path.endswith("/confirm"):
+                    return self._confirm_memory_exclusion(route.path)
+                if route.path.startswith("/v1/memory-exclusions/") and route.path.endswith("/restore"):
+                    return self._restore_memory_exclusion(route.path)
                 if route.path == "/v1/routine-proposals": return self._routine_create()
                 if route.path == "/v1/routine-deletions": return self._routine_delete()
                 if route.path == "/v1/routine-task-proposals": return self._routine_task()
@@ -288,6 +311,47 @@ class LocalApiServer:
                     "token": token,
                     "entries": [{"id": entry.id, "source": entry.source, "title": entry.title, "excerpt": entry.excerpt} for entry in selected],
                 })
+
+            def _memory_list(self) -> None:
+                if outer._memory is None or outer._notes is None or outer._tasks is None:
+                    return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
+                try:
+                    outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100))
+                    entries = outer._memory.list()
+                except MemoryError:
+                    return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
+                return self._json(HTTPStatus.OK, {"entries": [self._memory_entry_payload(entry) for entry in entries]})
+
+            def _create_memory_exclusion_proposal(self) -> None:
+                payload = self._body(); entry_id = payload.get("entry_id") if isinstance(payload, dict) else None
+                if outer._memory is None or not isinstance(entry_id, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_memory_entry"})
+                entry = outer._memory.entries([entry_id])
+                if len(entry) != 1: return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_memory_entry"})
+                approval_id, token = token_urlsafe(16), token_urlsafe(32)
+                outer._memory_exclusion_requests[approval_id] = _MemoryExclusionRequest(token, entry[0])
+                return self._json(HTTPStatus.CREATED, {"approval_id": approval_id, "token": token, "entry": self._memory_entry_payload(entry[0])})
+
+            def _confirm_memory_exclusion(self, path: str) -> None:
+                approval_id = path.rsplit("/", 1)[0].rsplit("/", 1)[-1]; payload = self._body(); token = payload.get("token") if isinstance(payload, dict) else None
+                request = outer._memory_exclusion_requests.pop(approval_id, None)
+                if outer._memory is None or request is None or not isinstance(token, str) or not compare_digest(token, request.token) or not outer._memory.exclude(request.entry.id): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_memory_entry"})
+                return self._json(HTTPStatus.OK, {"message": "Item removido apenas do índice de memória."})
+
+            def _restore_memory_exclusion(self, path: str) -> None:
+                entry_id = path.rsplit("/", 1)[0].rsplit("/", 1)[-1]
+                if outer._memory is None or not outer._memory.include(entry_id): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_memory_entry"})
+                return self._json(HTTPStatus.OK, {"message": "Item será incluído na próxima atualização do índice."})
+
+            def _set_memory_retention(self) -> None:
+                payload = self._body(); value = payload.get("conversation_retention") if isinstance(payload, dict) else None
+                if outer._memory is None or isinstance(value, bool) or not isinstance(value, int): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_retention"})
+                try: outer._memory.set_conversation_retention(value)
+                except MemoryError: return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_retention"})
+                return self._json(HTTPStatus.OK, {"conversation_retention": value})
+
+            @staticmethod
+            def _memory_entry_payload(entry: MemoryEntry) -> dict[str, str]:
+                return {"id": entry.id, "source": entry.source, "title": entry.title, "excerpt": entry.excerpt}
 
             def _confirm_context(self, path: str) -> None:
                 approval_id = path.rsplit("/", 1)[0].rsplit("/", 1)[-1]
