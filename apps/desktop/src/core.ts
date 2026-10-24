@@ -57,6 +57,8 @@ export const restoreBackup = (path: string) => invoke<{ safety_backup: string }>
 export type AuditEntry = { kind: string; state: string; message: string; occurred_at: string };
 export const getAuditLog = () => invoke<AuditEntry[]>("audit_log");
 export const searchLocal = (query: string, status: string) => invoke<{ notes: NoteListItem[]; tasks: TaskItem[] }>("search_local", { query, status });
+export type MemoryEntry = { id: string; source: "note" | "task" | "conversation"; title: string; excerpt: string };
+export const searchMemory = (query: string) => invoke<MemoryEntry[]>("search_memory", { query });
 export type RoutineItem = { id: string; title: string; frequency: "weekly" | "monthly" };
 export const listRoutines = () => invoke<RoutineItem[]>("list_routines");
 export const proposeRoutine = (title:string, frequency:string) => invoke<NoteProposal>("propose_routine", {title, frequency});
