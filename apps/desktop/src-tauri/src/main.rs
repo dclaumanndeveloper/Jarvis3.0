@@ -129,6 +129,10 @@ struct TaskList { tasks: Vec<TaskItem> }
 struct Productivity { open: u32, completed: u32, overdue: u32, due_today: u32, due_next_7_days: u32 }
 #[derive(Deserialize, Serialize)]
 struct BackupCreated { path: String }
+#[derive(Deserialize, Serialize)]
+struct BackupPreview { created_at: Option<String>, files: Vec<String> }
+#[derive(Deserialize, Serialize)]
+struct BackupRestore { safety_backup: String }
 
 #[derive(Deserialize)]
 struct Handshake {
@@ -349,6 +353,15 @@ async fn create_backup(state: State<'_, AppState>) -> Result<BackupCreated, Stri
  let response=client.client.post(endpoint(&client,"/v1/backups")?).bearer_auth(&client.token).json(&serde_json::json!({})).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Backup recusado pelo core.")?;
  response.json().await.map_err(|_| "Resposta inválida do core local.".into())
 }
+async fn backup_request<T: for<'a> Deserialize<'a>>(state: State<'_, AppState>, path: &str, backup_path: String) -> Result<T, String> {
+ let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+ let response=client.client.post(endpoint(&client,path)?).bearer_auth(&client.token).json(&serde_json::json!({"path":backup_path})).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Backup inválido ou recusado pelo core.")?;
+ response.json().await.map_err(|_| "Resposta inválida do core local.".into())
+}
+#[tauri::command]
+async fn preview_backup(state: State<'_, AppState>, path: String) -> Result<BackupPreview, String> { backup_request(state,"/v1/backups/preview",path).await }
+#[tauri::command]
+async fn restore_backup(state: State<'_, AppState>, path: String) -> Result<BackupRestore, String> { backup_request(state,"/v1/backups/restore",path).await }
 
 #[tauri::command]
 async fn propose_task(state: State<'_, AppState>, title: String, due_date: Option<String>) -> Result<NoteProposal, String> {
@@ -401,7 +414,7 @@ fn main() {
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
         .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, create_backup, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, create_backup, preview_backup, restore_backup, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
