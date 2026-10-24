@@ -18,6 +18,7 @@ from .capabilities import CapabilityRegistry
 from .notes import LocalNoteExecutor
 from .tasks import LocalTaskExecutor
 from .backups import LocalBackupService
+from .routines import LocalRoutineExecutor
 from .runtime import ApprovalRequest, CoreRuntime, RuntimeError
 from .turns import ActionProposal
 
@@ -41,7 +42,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, backups: LocalBackupService | None = None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -55,6 +56,7 @@ class LocalApiServer:
         self._notes = notes
         self._tasks = tasks
         self._backups = backups
+        self._routines = routines
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -142,6 +144,9 @@ class LocalApiServer:
                     if outer._notes is None or outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "search_unavailable"})
                     return self._json(HTTPStatus.OK, {"notes": list(outer._notes.search(query)), "tasks": list(outer._tasks.search(query, status))})
+                if route.path == "/v1/routines":
+                    if outer._routines is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "routines_unavailable"})
+                    return self._json(HTTPStatus.OK, {"routines": list(outer._routines.list())})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -176,6 +181,9 @@ class LocalApiServer:
                     return self._json(HTTPStatus.CREATED, {"path": str(path)})
                 if route.path == "/v1/note-proposals":
                     return self._create_note_proposal()
+                if route.path == "/v1/routine-proposals": return self._routine_create()
+                if route.path == "/v1/routine-deletions": return self._routine_delete()
+                if route.path == "/v1/routine-task-proposals": return self._routine_task()
                 if route.path == "/v1/task-proposals":
                     return self._create_task_proposal()
                 if route.path == "/v1/note-deletions":
@@ -195,6 +203,8 @@ class LocalApiServer:
                 if route.path.startswith("/v1/task-completions/") and route.path.endswith("/confirm"):
                     return self._confirm_note(route.path)
                 if route.path.startswith("/v1/task-updates/") and route.path.endswith("/confirm") or route.path.startswith("/v1/task-deletions/") and route.path.endswith("/confirm"):
+                    return self._confirm_note(route.path)
+                if route.path.startswith("/v1/routine-") and route.path.endswith("/confirm"):
                     return self._confirm_note(route.path)
                 if route.path != "/v1/turns":
                     return self._json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
@@ -306,6 +316,24 @@ class LocalApiServer:
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_task"})
                 outer._note_requests[request.approval_id] = request
                 return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+
+            def _routine_create(self) -> None:
+                payload=self._body(); title=payload.get("title") if isinstance(payload,dict) else None; frequency=payload.get("frequency") if isinstance(payload,dict) else None
+                if not isinstance(title,str) or not title.strip() or frequency not in {"weekly","monthly"}: return self._json(HTTPStatus.UNPROCESSABLE_ENTITY,{"error":"invalid_routine"})
+                return self._routine_request("create", {"title":title.strip(),"frequency":frequency}, "Criar esta rotina local.")
+            def _routine_delete(self) -> None:
+                payload=self._body(); routine_id=payload.get("routine_id") if isinstance(payload,dict) else None
+                if outer._routines is None or not isinstance(routine_id,str) or outer._routines.get(routine_id) is None: return self._json(HTTPStatus.UNPROCESSABLE_ENTITY,{"error":"invalid_routine"})
+                return self._routine_request("delete", {"routine_id":routine_id}, "Excluir esta rotina local.")
+            def _routine_task(self) -> None:
+                payload=self._body(); routine_id=payload.get("routine_id") if isinstance(payload,dict) else None; routine=outer._routines.get(routine_id) if outer._routines and isinstance(routine_id,str) else None
+                if routine is None: return self._json(HTTPStatus.UNPROCESSABLE_ENTITY,{"error":"invalid_routine"})
+                return self._task_request("create", {"title":routine["title"], "due_date":None}, "Criar uma tarefa local a partir desta rotina.")
+            def _routine_request(self, action: str, parameters: dict[str, object], summary: str) -> None:
+                try:
+                    turn=outer._runtime.receive(f"Rotina local: {action}"); request=outer._runtime.request_approval(turn.id,ActionProposal("routines",action,parameters,summary))
+                except (TypeError,ValueError,RuntimeError): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY,{"error":"invalid_routine"})
+                outer._note_requests[request.approval_id]=request; return self._json(HTTPStatus.CREATED,self._approval_payload(request))
 
             @staticmethod
             def _approval_payload(request: ApprovalRequest) -> dict[str, Any]:
