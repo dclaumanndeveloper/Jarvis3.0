@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Capability, ConversationMessage, NoteListItem, NoteProposal, TaskItem, confirmNote, confirmNoteDeletion, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, getConversationHistory, getCoreHealth, listNotes, listTasks, proposeNote, proposeNoteDeletion, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, submitTurn } from "./core";
+import { Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, TaskItem, confirmNote, confirmNoteDeletion, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, getConversationHistory, getCoreHealth, getProductivity, listNotes, listTasks, proposeNote, proposeNoteDeletion, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, submitTurn } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -25,6 +25,7 @@ export function App() {
   const [taskFilter, setTaskFilter] = useState<"all" | "open" | "completed">("all");
   const [taskProposal, setTaskProposal] = useState<NoteProposal | null>(null);
   const [taskProposalKind, setTaskProposalKind] = useState<"create" | "complete" | "update" | "delete" | null>(null);
+  const [productivity, setProductivity] = useState<Productivity | null>(null);
 
   async function refreshNotes() {
     setNotes(await listNotes());
@@ -38,6 +39,7 @@ export function App() {
       setMessages(await getConversationHistory());
       await refreshNotes();
       await refreshTasks();
+      setProductivity(await getProductivity());
       setNotice("Core local conectado.");
     } catch {
       setNotice("Core local indisponível. Nenhuma ação será executada.");
@@ -155,6 +157,8 @@ export function App() {
       </header>
 
       <p className="notice" role="status">{notice}</p>
+
+      {productivity && <section aria-labelledby="productivity-heading"><h2 id="productivity-heading">Produtividade local</h2><div className="metrics"><span>Abertas: {productivity.open}</span><span>Concluídas: {productivity.completed}</span><span>Vencidas: {productivity.overdue}</span><span>Hoje: {productivity.due_today}</span><span>Próximos 7 dias: {productivity.due_next_7_days}</span></div></section>}
 
       <section aria-labelledby="capabilities-heading">
         <h2 id="capabilities-heading">Capabilities</h2>
