@@ -36,3 +36,13 @@ class LocalTaskExecutorTests(unittest.TestCase):
             receipt = executor(ActionProposal("tasks", "create", {"title": "Data", "due_date": "amanhã"}, "Criar tarefa."))
             self.assertEqual(receipt.state, EffectState.FAILED)
             self.assertEqual(executor.list(), ())
+
+    def test_updates_and_deletes_a_task(self):
+        with TemporaryDirectory() as temporary:
+            executor = LocalTaskExecutor(Path(temporary).resolve())
+            created = ActionProposal("tasks", "create", {"title": "Antiga"}, "Criar.")
+            executor(created)
+            self.assertEqual(executor(ActionProposal("tasks", "update", {"task_id": created.id, "title": "Nova", "due_date": "2027-01-01"}, "Editar.")).state, EffectState.CONFIRMED)
+            self.assertEqual(executor.list()[0]["title"], "Nova")
+            self.assertEqual(executor(ActionProposal("tasks", "delete", {"task_id": created.id}, "Excluir.")).state, EffectState.CONFIRMED)
+            self.assertEqual(executor.list(), ())

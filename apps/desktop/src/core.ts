@@ -45,3 +45,7 @@ export const proposeTask = (title: string, dueDate: string) => invoke<NotePropos
 export const proposeTaskCompletion = (taskId: string) => invoke<NoteProposal>("propose_task_completion", { taskId });
 export const confirmTaskCreation = (approvalId: string) => invoke<NoteReceipt>("confirm_task_creation", { approvalId });
 export const confirmTaskCompletion = (approvalId: string) => invoke<NoteReceipt>("confirm_task_completion", { approvalId });
+export const proposeTaskDeletion = (taskId: string) => invoke<NoteProposal>("propose_task_deletion", { taskId });
+export const proposeTaskUpdate = (taskId: string, title: string, dueDate: string) => invoke<NoteProposal>("propose_task_update", { taskId, title, dueDate });
+export const confirmTaskDeletion = (approvalId: string) => invoke<NoteReceipt>("confirm_task_deletion", { approvalId });
+export const confirmTaskUpdate = (approvalId: string) => invoke<NoteReceipt>("confirm_task_update", { approvalId });

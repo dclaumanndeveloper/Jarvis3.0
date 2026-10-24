@@ -24,6 +24,10 @@ class LocalTaskExecutor:
             return self._create(proposal)
         if proposal.action == "complete":
             return self._complete(proposal)
+        if proposal.action == "update":
+            return self._update(proposal)
+        if proposal.action == "delete":
+            return self._delete(proposal)
         return self._failed("Proposta de tarefa inválida.")
 
     def list(self) -> tuple[dict[str, str], ...]:
@@ -66,6 +70,30 @@ class LocalTaskExecutor:
         temporary.write_text(json.dumps(task, ensure_ascii=False), encoding="utf-8")
         temporary.replace(path)
         return ExecutionReceipt(EffectState.CONFIRMED, "Tarefa marcada como concluída.", {"state_verified": True, "task_id": task_id})
+
+    def _update(self, proposal: ActionProposal) -> ExecutionReceipt:
+        task_id, title, due_date = proposal.parameters.get("task_id"), proposal.parameters.get("title"), proposal.parameters.get("due_date")
+        task, path = self._read(task_id), self._path(task_id)
+        if task is None or path is None or not isinstance(title, str) or not title.strip() or len(title) > 500:
+            return self._failed("Atualização de tarefa inválida.")
+        if due_date is not None and (not isinstance(due_date, str) or not self._valid_due_date(due_date)):
+            return self._failed("Prazo da tarefa inválido.")
+        task.update({"title": title.strip(), "due_date": due_date or ""})
+        self._write(path, task)
+        return ExecutionReceipt(EffectState.CONFIRMED, "Tarefa local atualizada.", {"state_verified": True, "task_id": task_id})
+
+    def _delete(self, proposal: ActionProposal) -> ExecutionReceipt:
+        task_id, path = proposal.parameters.get("task_id"), self._path(proposal.parameters.get("task_id"))
+        if self._read(task_id) is None or path is None:
+            return self._failed("Tarefa não encontrada.")
+        path.unlink()
+        return ExecutionReceipt(EffectState.CONFIRMED, "Tarefa local excluída.", {"state_verified": True, "task_id": task_id})
+
+    @staticmethod
+    def _write(path: Path, task: dict[str, str]) -> None:
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(task, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(path)
 
     def _read(self, task_id: object) -> dict[str, str] | None:
         path = self._path(task_id)
