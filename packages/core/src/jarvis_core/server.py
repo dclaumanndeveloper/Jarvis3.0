@@ -21,6 +21,7 @@ from .backups import LocalBackupService
 from .routines import LocalRoutineExecutor
 from .ollama import OllamaClient, OllamaError
 from .conversation import DeterministicResponder, LocalAIResponder
+from .memory import LocalMemoryIndex
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -49,11 +50,12 @@ def _write_handshake(path: Path, server: LocalApiServer) -> None:
 def start_server(handshake_file: Path) -> LocalApiServer:
     """Compõe o core mínimo, inicia loopback e grava o material de sessão."""
     settings = Settings.from_environ(os.environ, home=Path.home())
-    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines"))
+    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory"))
     capabilities.publish(CapabilityStatus("notes", CapabilityState.READY, "Notas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("tasks", CapabilityState.READY, "Tarefas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("routines", CapabilityState.READY, "Rotinas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("voice", CapabilityState.READY, "Push-to-talk local disponível; transcrição ainda não ativada."))
+    capabilities.publish(CapabilityStatus("memory", CapabilityState.READY, "Índice local de notas, tarefas e conversas disponível sob consulta."))
     responder = DeterministicResponder(capabilities)
     if settings.local_ai_enabled:
         client = OllamaClient(settings.ollama_url, settings.ollama_model)
@@ -70,7 +72,15 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime.register_executor("tasks", tasks)
     routines = LocalRoutineExecutor(settings.data_dir / "routines")
     runtime.register_executor("routines", routines)
-    server = LocalApiServer(runtime, capabilities, notes=notes, tasks=tasks, routines=routines, backups=LocalBackupService(settings.data_dir))
+    server = LocalApiServer(
+        runtime,
+        capabilities,
+        notes=notes,
+        tasks=tasks,
+        routines=routines,
+        backups=LocalBackupService(settings.data_dir),
+        memory=LocalMemoryIndex(settings.data_dir / "memory.sqlite3"),
+    )
     server.start()
     try:
         _write_handshake(handshake_file, server)
