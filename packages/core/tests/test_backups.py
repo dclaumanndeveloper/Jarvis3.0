@@ -10,3 +10,10 @@ class BackupTests(unittest.TestCase):
    root=Path(temp).resolve(); (root/"notes").mkdir(); (root/"notes"/"a.txt").write_text("oi"); (root/"tasks").mkdir(); (root/"tasks"/"a.json").write_text("{}")
    service=LocalBackupService(root); backup=service.create(root.parent/"backup.zip"); preview=service.preview(backup)
    self.assertIn("notes/a.txt", preview["files"]); self.assertIn("tasks/a.json", preview["files"])
+
+ def test_restore_replaces_data_and_keeps_safety_copy(self):
+  with TemporaryDirectory() as temp:
+   root=Path(temp).resolve(); (root/"notes").mkdir(); (root/"notes"/"a.txt").write_text("antes")
+   service=LocalBackupService(root); backup=service.create(root.parent/"restore.zip"); (root/"notes"/"a.txt").write_text("depois")
+   safety=service.restore(backup)
+   self.assertEqual((root/"notes"/"a.txt").read_text(),"antes"); self.assertTrue(safety.exists())

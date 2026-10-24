@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
 import zipfile
 
 class BackupError(ValueError): pass
@@ -28,9 +30,39 @@ class LocalBackupService:
         return destination
 
     def preview(self, source: Path) -> dict[str, object]:
+        source = self._source(source)
         with zipfile.ZipFile(source) as archive:
             try: manifest = json.loads(archive.read("manifest.json"))
             except (KeyError, json.JSONDecodeError) as exc: raise BackupError("Backup inválido.") from exc
             if manifest.get("format") != "jarvis3-backup" or manifest.get("version") != 1: raise BackupError("Formato de backup incompatível.")
             files = [name for name in archive.namelist() if not name.endswith("/")]
+            if any(not self._allowed(name) for name in files): raise BackupError("Backup contém caminhos não permitidos.")
         return {"created_at": manifest.get("created_at"), "files": files}
+
+    def restore(self, source: Path) -> Path:
+        source = self._source(source)
+        self.preview(source)
+        safety = self.create(self.data_dir / "backups" / f"pre-restore-{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip")
+        with TemporaryDirectory(dir=self.data_dir.parent) as temporary:
+            stage = Path(temporary)
+            with zipfile.ZipFile(source) as archive:
+                for name in archive.namelist():
+                    if name != "manifest.json" and not name.endswith("/"):
+                        archive.extract(name, stage)
+            for relative in ("runtime.sqlite3", "notes", "tasks"):
+                target, staged = self.data_dir / relative, stage / relative
+                if target.is_dir(): shutil.rmtree(target)
+                elif target.exists(): target.unlink()
+                if staged.exists(): staged.replace(target)
+        return safety
+
+    @staticmethod
+    def _allowed(name: str) -> bool:
+        parts = Path(name).parts
+        return name in {"manifest.json", "runtime.sqlite3"} or bool(parts and parts[0] in {"notes", "tasks"} and ".." not in parts and not Path(name).is_absolute())
+
+    @staticmethod
+    def _source(source: Path) -> Path:
+        source = Path(source)
+        if not source.is_absolute() or source.suffix != ".zip" or not source.is_file(): raise BackupError("Arquivo de backup inválido.")
+        return source
