@@ -3,6 +3,7 @@
 from .capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from .approvals import ApprovalError, ApprovalStore, AuthorizedAction
 from .receipts import EffectState, ExecutionReceipt
+from .runtime import ApprovalRequest, CoreRuntime, RuntimeError
 from .settings import Settings, SettingsError
 from .turns import ActionProposal, Turn, TurnStatus
 
@@ -13,9 +14,12 @@ __all__ = [
     "ApprovalError",
     "ApprovalStore",
     "ActionProposal",
+    "ApprovalRequest",
     "AuthorizedAction",
     "EffectState",
     "ExecutionReceipt",
+    "CoreRuntime",
+    "RuntimeError",
     "Settings",
     "SettingsError",
     "Turn",

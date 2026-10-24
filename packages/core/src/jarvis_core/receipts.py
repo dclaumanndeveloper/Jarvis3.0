@@ -44,4 +44,7 @@ class ExecutionReceipt:
 
     @property
     def learnable(self) -> bool:
-        return self.state in {EffectState.CONFIRMED, EffectState.FAILED}
+        return self.evidence.get("execution_skipped") is not True and self.state in {
+            EffectState.CONFIRMED,
+            EffectState.FAILED,
+        }
