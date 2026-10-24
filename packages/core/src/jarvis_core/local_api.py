@@ -131,6 +131,11 @@ class LocalApiServer:
                         {"id": item.id, "turn_id": item.turn_id, "role": item.role, "content": item.content, "kind": item.kind}
                         for item in messages
                     ]})
+                if route.path == "/v1/audit":
+                    return self._json(HTTPStatus.OK, {"entries": [
+                        {"kind": item.kind, "state": item.state, "message": item.message, "occurred_at": item.occurred_at}
+                        for item in outer._runtime.recent_activity(100)
+                    ]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})

@@ -38,3 +38,4 @@ form button { justify-self: start; }
 .task-filter { align-items: center; display: flex; gap: 8px; margin: 14px 0; }
 .task-filter select { background: #0c1020; border: 1px solid #44527d; border-radius: 8px; color: inherit; padding: 8px; }
 .metrics { display: flex; flex-wrap: wrap; gap: 10px; }.metrics span { background: #0c1020; border-radius: 8px; padding: 10px; }
+.audit { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }.audit li { background: #0c1020; border-radius: 8px; display: grid; gap: 3px; padding: 10px; }.audit small { color: #b9c3df; }
