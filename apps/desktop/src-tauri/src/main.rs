@@ -139,6 +139,10 @@ struct AuditEntry { kind: String, state: String, message: String, occurred_at: S
 struct AuditLog { entries: Vec<AuditEntry> }
 #[derive(Deserialize, Serialize)]
 struct SearchResult { notes: Vec<NoteListItem>, tasks: Vec<TaskItem> }
+#[derive(Deserialize, Serialize)]
+struct RoutineItem { id: String, title: String, frequency: String }
+#[derive(Deserialize)]
+struct RoutineList { routines: Vec<RoutineItem> }
 
 #[derive(Deserialize)]
 struct Handshake {
@@ -367,6 +371,22 @@ async fn search_local(state: State<'_, AppState>, query: String, status: String)
  response.json().await.map_err(|_| "Resposta inválida do core local.".into())
 }
 #[tauri::command]
+async fn list_routines(state: State<'_, AppState>) -> Result<Vec<RoutineItem>, String> {
+ let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+ let response=client.client.get(endpoint(&client,"/v1/routines")?).bearer_auth(&client.token).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Rotinas indisponíveis.")?;
+ Ok(response.json::<RoutineList>().await.map_err(|_| "Resposta inválida do core local.")?.routines)
+}
+async fn routine_proposal(state: State<'_, AppState>, path: &str, body: serde_json::Value) -> Result<NoteProposal,String> { task_proposal(state,path,body).await }
+#[tauri::command]
+async fn propose_routine(state: State<'_, AppState>, title: String, frequency: String) -> Result<NoteProposal,String> { routine_proposal(state,"/v1/routine-proposals",serde_json::json!({"title":title,"frequency":frequency})).await }
+#[tauri::command]
+async fn propose_routine_task(state: State<'_, AppState>, routine_id: String) -> Result<NoteProposal,String> { routine_proposal(state,"/v1/routine-task-proposals",serde_json::json!({"routine_id":routine_id})).await }
+async fn confirm_routine(state: State<'_, AppState>, approval_id:String,path:String)->Result<NoteReceipt,String>{confirm_task(state,approval_id,path).await}
+#[tauri::command]
+async fn confirm_routine_creation(state:State<'_,AppState>,approval_id:String)->Result<NoteReceipt,String>{let path=format!("/v1/routine-proposals/{approval_id}/confirm");confirm_routine(state,approval_id,path).await}
+#[tauri::command]
+async fn confirm_routine_task(state:State<'_,AppState>,approval_id:String)->Result<NoteReceipt,String>{let path=format!("/v1/routine-task-proposals/{approval_id}/confirm");confirm_routine(state,approval_id,path).await}
+#[tauri::command]
 async fn create_backup(state: State<'_, AppState>) -> Result<BackupCreated, String> {
  let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
  let response=client.client.post(endpoint(&client,"/v1/backups")?).bearer_auth(&client.token).json(&serde_json::json!({})).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Backup recusado pelo core.")?;
@@ -433,7 +453,7 @@ fn main() {
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
         .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, create_backup, preview_backup, restore_backup, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, list_routines, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
