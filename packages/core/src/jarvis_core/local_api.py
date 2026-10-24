@@ -7,6 +7,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from datetime import datetime
 import ipaddress
 import json
+from pathlib import Path
+import zipfile
 from secrets import compare_digest, token_urlsafe
 from threading import Thread
 from typing import Any
@@ -154,6 +156,8 @@ class LocalApiServer:
                 if not self._authorized():
                     return
                 route = urlparse(self.path)
+                if route.path == "/v1/backups/preview": return self._backup_preview()
+                if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/backups":
                     if outer._backups is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "backups_unavailable"})
@@ -195,6 +199,20 @@ class LocalApiServer:
                     "id": result.response.id, "turn_id": result.response.turn_id, "role": result.response.role,
                     "content": result.response.content, "kind": result.response.kind,
                 }})
+
+            def _backup_preview(self) -> None:
+                payload = self._body(); path = payload.get("path") if isinstance(payload, dict) else None
+                if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
+                try: value = outer._backups.preview(Path(path))
+                except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
+                return self._json(HTTPStatus.OK, value)
+
+            def _backup_restore(self) -> None:
+                payload = self._body(); path = payload.get("path") if isinstance(payload, dict) else None
+                if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
+                try: safety = outer._backups.restore(Path(path))
+                except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
+                return self._json(HTTPStatus.OK, {"safety_backup": str(safety)})
 
             def _create_note_proposal(self) -> None:
                 payload = self._body()

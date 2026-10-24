@@ -52,3 +52,5 @@ export const confirmTaskUpdate = (approvalId: string) => invoke<NoteReceipt>("co
 export type Productivity = { open: number; completed: number; overdue: number; due_today: number; due_next_7_days: number };
 export const getProductivity = () => invoke<Productivity>("productivity_summary");
 export const createBackup = () => invoke<{ path: string }>("create_backup");
+export const previewBackup = (path: string) => invoke<{ created_at: string | null; files: string[] }>("preview_backup", { path });
+export const restoreBackup = (path: string) => invoke<{ safety_backup: string }>("restore_backup", { path });
