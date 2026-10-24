@@ -4,6 +4,7 @@ from .capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from .backups import BackupError, LocalBackupService
 from .conversation import ConversationMessage, ConversationRole, DeterministicResponder, LocalAIResponder
 from .ollama import OllamaClient, OllamaError
+from .memory import LocalMemoryIndex, MemoryEntry, MemoryError
 from .approvals import ApprovalError, ApprovalStore, AuthorizedAction
 from .receipts import EffectState, ExecutionReceipt
 from .runtime import ApprovalRequest, ConversationResult, CoreRuntime, RuntimeError
@@ -41,6 +42,9 @@ __all__ = [
     "LocalTaskExecutor",
     "OllamaClient",
     "OllamaError",
+    "LocalMemoryIndex",
+    "MemoryEntry",
+    "MemoryError",
     "LocalRoutineExecutor",
     "CoreRuntime",
     "RuntimeError",

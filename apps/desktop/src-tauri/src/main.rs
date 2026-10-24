@@ -145,6 +145,10 @@ struct AuditLog { entries: Vec<AuditEntry> }
 #[derive(Deserialize, Serialize)]
 struct SearchResult { notes: Vec<NoteListItem>, tasks: Vec<TaskItem> }
 #[derive(Deserialize, Serialize)]
+struct MemoryEntry { id: String, source: String, title: String, excerpt: String }
+#[derive(Deserialize)]
+struct MemorySearchResult { entries: Vec<MemoryEntry> }
+#[derive(Deserialize, Serialize)]
 struct RoutineItem { id: String, title: String, frequency: String }
 #[derive(Deserialize)]
 struct RoutineList { routines: Vec<RoutineItem> }
@@ -380,6 +384,13 @@ async fn search_local(state: State<'_, AppState>, query: String, status: String)
  response.json().await.map_err(|_| "Resposta inválida do core local.".into())
 }
 #[tauri::command]
+async fn search_memory(state: State<'_, AppState>, query: String) -> Result<Vec<MemoryEntry>, String> {
+ let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+ let mut url=endpoint(&client,"/v1/memory/search")?; url.query_pairs_mut().append_pair("q",&query);
+ let response=client.client.get(url).bearer_auth(&client.token).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Memória local indisponível.")?;
+ Ok(response.json::<MemorySearchResult>().await.map_err(|_| "Resposta inválida do core local.")?.entries)
+}
+#[tauri::command]
 async fn list_routines(state: State<'_, AppState>) -> Result<Vec<RoutineItem>, String> {
  let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
  let response=client.client.get(endpoint(&client,"/v1/routines")?).bearer_auth(&client.token).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Rotinas indisponíveis.")?;
@@ -509,7 +520,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }

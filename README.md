@@ -71,3 +71,10 @@ O endpoint é aceito somente em loopback. A IA local recebe apenas o texto do
 turno e gera texto: ela não recebe ferramentas, permissões de arquivo, acesso
 à rede nem autorização para executar ações. Se o Ollama não estiver disponível,
 o Jarvis inicia normalmente e responde pelo modo determinístico.
+
+## Memória local
+
+A seção **Memória local** da interface recupera contexto apenas quando você faz
+uma busca. Ela mantém um índice SQLite versionado de notas, tarefas e até 100
+mensagens recentes, dentro do diretório de dados do Jarvis. Os resultados não
+são enviados automaticamente para o Ollama e fazem parte do backup local.
