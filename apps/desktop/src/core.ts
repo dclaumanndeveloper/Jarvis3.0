@@ -63,3 +63,5 @@ export const proposeRoutine = (title:string, frequency:string) => invoke<NotePro
 export const proposeRoutineTask = (routineId:string) => invoke<NoteProposal>("propose_routine_task", {routineId});
 export const confirmRoutineCreation = (approvalId:string) => invoke<NoteReceipt>("confirm_routine_creation", {approvalId});
 export const confirmRoutineTask = (approvalId:string) => invoke<NoteReceipt>("confirm_routine_task", {approvalId});
+export type AlertItem = { id:string; title:string; due_date:string; kind:"overdue"|"today"|"upcoming" };
+export const getLocalAlerts = () => invoke<AlertItem[]>("local_alerts");

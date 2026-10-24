@@ -63,3 +63,10 @@ class LocalTaskExecutorTests(unittest.TestCase):
             executor(ActionProposal("tasks", "complete", {"task_id": created.id}, "Concluir."))
             self.assertEqual(executor.search("café", "open"), ())
             self.assertEqual(len(executor.search("café", "completed")), 1)
+
+    def test_alerts_classify_open_deadlines(self):
+        with TemporaryDirectory() as temporary:
+            executor = LocalTaskExecutor(Path(temporary).resolve())
+            for title, due in (("vencida", "2026-10-23"), ("hoje", "2026-10-24"), ("futura", "2026-10-28"), ("longe", "2026-11-01")):
+                executor(ActionProposal("tasks", "create", {"title": title, "due_date": due}, "Criar."))
+            self.assertEqual([item["kind"] for item in executor.alerts(today=date(2026, 10, 24))], ["overdue", "today", "upcoming"])
