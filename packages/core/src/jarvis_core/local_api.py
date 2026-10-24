@@ -1,0 +1,161 @@
+"""API HTTP local para adaptadores desktop; nunca exposta fora do loopback."""
+
+from __future__ import annotations
+
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import ipaddress
+import json
+from secrets import compare_digest, token_urlsafe
+from threading import Thread
+from typing import Any
+
+from .capabilities import CapabilityRegistry
+from .runtime import CoreRuntime
+
+
+class LocalApiError(ValueError):
+    """A configuração da API local não atende ao limite de segurança."""
+
+
+class _LocalHTTPServer(HTTPServer):
+    allow_reuse_address = True
+
+
+class LocalApiServer:
+    """Servidor de loopback com token efêmero e processamento serializado.
+
+    A escolha de ``HTTPServer`` (em vez de ThreadingHTTPServer) garante que o
+    runtime em memória não seja acessado simultaneamente por requisições da UI.
+    UI e core devem preferir IPC quando Tauri estiver disponível; HTTP local é
+    um adaptador temporário e autenticado, não uma API remota pública.
+    """
+
+    _MAX_BODY_BYTES = 64 * 1024
+
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, host: str = "127.0.0.1", port: int = 0):
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError as exc:
+            raise LocalApiError("Host da API local deve ser um IP de loopback.") from exc
+        if not address.is_loopback:
+            raise LocalApiError("API local não pode escutar fora do loopback.")
+        if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
+            raise LocalApiError("Porta local inválida.")
+        self._runtime = runtime
+        self._capabilities = capabilities
+        self._host = host
+        self._port = port
+        self._token = token_urlsafe(32)
+        self._server: _LocalHTTPServer | None = None
+        self._thread: Thread | None = None
+
+    @property
+    def token(self) -> str:
+        """Segredo de sessão para entrega direta ao adaptador desktop; não registre."""
+        return self._token
+
+    @property
+    def url(self) -> str:
+        if self._server is None:
+            raise LocalApiError("API local ainda não foi iniciada.")
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}"
+
+    def start(self) -> None:
+        if self._server is not None:
+            raise LocalApiError("API local já está iniciada.")
+        server = _LocalHTTPServer((self._host, self._port), self._handler())
+        self._server = server
+        self._thread = Thread(target=server.serve_forever, name="jarvis-local-api", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        if self._server is None:
+            return
+        server, thread = self._server, self._thread
+        self._server, self._thread = None, None
+        server.shutdown()
+        server.server_close()
+        if thread is not None:
+            thread.join(timeout=2)
+
+    def _handler(self):
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            server_version = "JarvisLocalAPI/0.1"
+            sys_version = ""
+
+            def log_message(self, _format: str, *_args: object) -> None:
+                # HTTP headers, including Authorization, must never reach logs.
+                return
+
+            def do_GET(self) -> None:
+                if not self._authorized():
+                    return
+                if self.path == "/v1/health":
+                    return self._json(
+                        HTTPStatus.OK,
+                        {
+                            "status": "ok",
+                            "capabilities": [
+                                {"name": item.name, "state": item.state, "detail": item.detail}
+                                for item in outer._capabilities.snapshot()
+                            ],
+                        },
+                    )
+                self._json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+
+            def do_POST(self) -> None:
+                if not self._authorized():
+                    return
+                if self.path != "/v1/turns":
+                    return self._json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+                payload = self._body()
+                if payload is None:
+                    return
+                text = payload.get("text") if isinstance(payload, dict) else None
+                try:
+                    turn = outer._runtime.receive(text)
+                except (TypeError, ValueError):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_turn"})
+                self._json(HTTPStatus.CREATED, {"id": turn.id, "status": turn.status})
+
+            def _authorized(self) -> bool:
+                prefix = "Bearer "
+                value = self.headers.get("Authorization", "")
+                if not value.startswith(prefix) or not compare_digest(value[len(prefix) :], outer._token):
+                    self._json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
+                    return False
+                return True
+
+            def _body(self) -> dict[str, Any] | None:
+                try:
+                    length = int(self.headers.get("Content-Length", ""))
+                except ValueError:
+                    self._json(HTTPStatus.BAD_REQUEST, {"error": "invalid_content_length"})
+                    return None
+                if not 0 <= length <= outer._MAX_BODY_BYTES:
+                    self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "body_too_large"})
+                    return None
+                try:
+                    value = json.loads(self.rfile.read(length))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    self._json(HTTPStatus.BAD_REQUEST, {"error": "invalid_json"})
+                    return None
+                if not isinstance(value, dict):
+                    self._json(HTTPStatus.BAD_REQUEST, {"error": "json_object_required"})
+                    return None
+                return value
+
+            def _json(self, status: HTTPStatus, payload: dict[str, Any]) -> None:
+                body = json.dumps(payload, separators=(",", ":")).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+        return Handler

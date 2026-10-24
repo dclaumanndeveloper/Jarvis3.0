@@ -13,7 +13,7 @@ capacidade removida por estar ausente do primeiro release: ela permanece
 | Memória e RAG | `jarvis/services/memory` | planejada | migração de dados com versão e rollback |
 | Voz, wake word e TTS | `jarvis/services/voice` | planejada | worker separado do processo principal |
 | Visão, câmera e tela | `jarvis/services/vision` | planejada | decodificação e modelos em worker limitado |
-| HUD desktop e painéis | `jarvis/hud` | planejada | interface vira adaptador do core |
+| HUD desktop e painéis | `jarvis/hud` | em andamento | API local autenticada expõe health e turnos; UI Tauri ainda pendente |
 | Telegram, calendário, pesquisa e MCP | `jarvis/services/integrations` | planejada | cada integração requer capability e autorização |
 | Plugins e skills | `jarvis/services/plugins`, `services/agents` | planejada | fonte, hash e permissão explícitos |
 | Saúde, produtividade, projetos e agenda | `jarvis/services/health`, `productivity` | planejada | preservar dados e fluxos antes de ativar UI |
