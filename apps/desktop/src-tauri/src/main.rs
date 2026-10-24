@@ -133,6 +133,8 @@ struct BackupCreated { path: String }
 struct BackupPreview { created_at: Option<String>, files: Vec<String> }
 #[derive(Deserialize, Serialize)]
 struct BackupRestore { safety_backup: String }
+#[derive(Serialize)]
+struct VoiceStatus { ready: bool, detail: String }
 #[derive(Deserialize, Serialize)]
 struct AuditEntry { kind: String, state: String, message: String, occurred_at: String }
 #[derive(Deserialize)]
@@ -402,6 +404,27 @@ async fn create_backup(state: State<'_, AppState>) -> Result<BackupCreated, Stri
  let response=client.client.post(endpoint(&client,"/v1/backups")?).bearer_auth(&client.token).json(&serde_json::json!({})).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Backup recusado pelo core.")?;
  response.json().await.map_err(|_| "Resposta inválida do core local.".into())
 }
+fn whisper_configuration() -> Result<(PathBuf, PathBuf), String> {
+    let binary = PathBuf::from(env::var("JARVIS_WHISPER_CLI").map_err(|_| "Defina JARVIS_WHISPER_CLI para usar transcrição local.")?);
+    let model = PathBuf::from(env::var("JARVIS_WHISPER_MODEL").map_err(|_| "Defina JARVIS_WHISPER_MODEL para usar transcrição local.")?);
+    if !binary.is_absolute() || !binary.is_file() || !model.is_absolute() || !model.is_file() { return Err("O executável ou modelo local do Whisper não foi encontrado.".into()); }
+    Ok((binary, model))
+}
+#[tauri::command]
+fn voice_status() -> VoiceStatus { match whisper_configuration() { Ok(_) => VoiceStatus{ready:true,detail:"Worker Whisper local pronto.".into()}, Err(detail) => VoiceStatus{ready:false,detail} } }
+#[tauri::command]
+fn transcribe_voice(audio: Vec<u8>) -> Result<String, String> {
+    if audio.len() < 44 || audio.len() > 25 * 1024 * 1024 || &audio[..4] != b"RIFF" || &audio[8..12] != b"WAVE" { return Err("Áudio WAV inválido ou excede 25 MB.".into()); }
+    let (binary, model) = whisper_configuration()?;
+    let directory = create_session_dir().ok_or("Não foi possível criar diretório temporário de voz.")?;
+    let wav = directory.join("push-to-talk.wav"); fs::write(&wav, audio).map_err(|_| "Não foi possível preparar áudio local.")?;
+    let result = Command::new(binary).args(["-m"]).arg(model).args(["-f"]).arg(&wav).args(["-nt"]).stdin(Stdio::null()).output().map_err(|_| "Não foi possível iniciar o worker Whisper local.")?;
+    let _ = fs::remove_dir_all(directory);
+    if !result.status.success() { return Err("O worker Whisper local falhou ao transcrever.".into()); }
+    let text = String::from_utf8_lossy(&result.stdout).trim().to_string();
+    if text.is_empty() || text.len() > 10_000 { return Err("O worker não retornou uma transcrição válida.".into()); }
+    Ok(text)
+}
 async fn backup_request<T: for<'a> Deserialize<'a>>(state: State<'_, AppState>, path: &str, backup_path: String) -> Result<T, String> {
  let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
  let response=client.client.post(endpoint(&client,path)?).bearer_auth(&client.token).json(&serde_json::json!({"path":backup_path})).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Backup inválido ou recusado pelo core.")?;
@@ -464,7 +487,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
