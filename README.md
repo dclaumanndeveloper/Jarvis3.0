@@ -78,3 +78,6 @@ A seção **Memória local** da interface recupera contexto apenas quando você 
 uma busca. Ela mantém um índice SQLite versionado de notas, tarefas e até 100
 mensagens recentes, dentro do diretório de dados do Jarvis. Os resultados não
 são enviados automaticamente para o Ollama e fazem parte do backup local.
+Para usá-los com a IA, selecione os itens, revise a prévia e confirme: o
+contexto aprovado vale somente para a próxima pergunta e não pode ser
+reutilizado.

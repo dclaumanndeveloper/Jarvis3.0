@@ -69,9 +69,11 @@ class CoreRuntime:
         self._store.save_turn(turn)
         return turn
 
-    def process_turn(self, text: str) -> ConversationResult:
+    def process_turn(self, text: str, *, context: str = "") -> ConversationResult:
+        if not isinstance(context, str) or len(context) > 6_000:
+            raise ValueError("Contexto de conversa inválido.")
         turn = self.receive(text)
-        content, kind = self._responder.reply_with_kind(turn.text)
+        content, kind = self._responder.reply_with_context(turn.text, context)
         response = ConversationMessage(turn.id, ConversationRole.ASSISTANT, content, kind)
         messages = (ConversationMessage(turn.id, ConversationRole.USER, turn.text), response)
         responded = Turn(turn.text, TurnStatus.RESPONDED, turn.id)

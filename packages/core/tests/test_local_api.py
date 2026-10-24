@@ -9,6 +9,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
+from jarvis_core.conversation import DeterministicResponder, LocalAIResponder
 from jarvis_core.local_api import LocalApiError, LocalApiServer
 from jarvis_core.notes import LocalNoteExecutor
 from jarvis_core.memory import LocalMemoryIndex
@@ -120,13 +121,22 @@ class LocalApiTests(unittest.TestCase):
     def test_memory_search_rebuilds_a_local_snapshot_before_returning_results(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
-            capabilities = CapabilityRegistry(["notes", "tasks"])
+            capabilities = CapabilityRegistry(["notes", "tasks", "local_ai"])
             capabilities.publish(CapabilityStatus("notes", CapabilityState.READY, "Notas locais."))
             capabilities.publish(CapabilityStatus("tasks", CapabilityState.READY, "Tarefas locais."))
+            capabilities.publish(CapabilityStatus("local_ai", CapabilityState.READY, "Modelo local."))
             notes, tasks = LocalNoteExecutor(root / "notes"), LocalTaskExecutor(root / "tasks")
             notes(ActionProposal("notes", "create", {"content": "Comprar café."}, "Salvar nota"))
             tasks(ActionProposal("tasks", "create", {"title": "Moer café", "due_date": None}, "Criar tarefa"))
-            runtime = CoreRuntime(capabilities)
+            class Client:
+                context = ""
+
+                def generate(self, _text, *, context=""):
+                    self.context = context
+                    return "Resposta local."
+
+            client = Client()
+            runtime = CoreRuntime(capabilities, responder=LocalAIResponder(DeterministicResponder(capabilities), client))
             runtime.process_turn("Lembrar do café")
             server = LocalApiServer(runtime, capabilities, notes=notes, tasks=tasks, memory=LocalMemoryIndex(root / "memory.sqlite3"))
             server.start()
@@ -138,5 +148,27 @@ class LocalApiTests(unittest.TestCase):
                 with urlopen(request, timeout=2) as response:
                     body = json.loads(response.read())
                 self.assertEqual({entry["source"] for entry in body["entries"]}, {"note", "task", "conversation"})
+                selected = [next(entry["id"] for entry in body["entries"] if entry["source"] == "note")]
+                status, proposal = self._request(server, "/v1/context-proposals", {"entry_ids": selected})
+                self.assertEqual(status, 201)
+                status, confirmed = self._request(server, f"/v1/context-proposals/{proposal['approval_id']}/confirm", {"token": proposal["token"]})
+                self.assertEqual(status, 200)
+                status, turn = self._request(server, "/v1/turns", {"text": "O que devo comprar?", "context_id": confirmed["context_id"]})
+                self.assertEqual(status, 201)
+                self.assertEqual(turn["response"]["kind"], "local_ai")
+                self.assertIn("Comprar café", client.context)
+                with self.assertRaises(HTTPError):
+                    self._request(server, "/v1/turns", {"text": "Reutilizar", "context_id": confirmed["context_id"]})
             finally:
                 server.stop()
+
+    @staticmethod
+    def _request(server, path, payload):
+        request = Request(
+            server.url + path,
+            data=json.dumps(payload).encode(),
+            method="POST",
+            headers={"Authorization": f"Bearer {server.token}", "Content-Type": "application/json"},
+        )
+        with urlopen(request, timeout=2) as response:
+            return response.status, json.loads(response.read())

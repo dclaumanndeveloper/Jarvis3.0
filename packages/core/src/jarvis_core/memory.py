@@ -123,3 +123,16 @@ class LocalMemoryIndex:
                 parameters,
             ).fetchall()
         return tuple(MemoryEntry(row["id"], row["source"], row["title"], row["excerpt"]) for row in rows)
+
+    def entries(self, entry_ids: list[str]) -> tuple[MemoryEntry, ...]:
+        """Resolve IDs do snapshot atual, sem aceitar conteúdo enviado pela UI."""
+        if not 1 <= len(entry_ids) <= 8 or len(set(entry_ids)) != len(entry_ids):
+            return ()
+        placeholders = ", ".join("?" for _ in entry_ids)
+        with self._connection() as connection:
+            rows = connection.execute(
+                f"SELECT id, source, title, excerpt FROM memory_entries WHERE id IN ({placeholders})",
+                tuple(entry_ids),
+            ).fetchall()
+        by_id = {row["id"]: MemoryEntry(row["id"], row["source"], row["title"], row["excerpt"]) for row in rows}
+        return tuple(by_id[entry_id] for entry_id in entry_ids if entry_id in by_id)
