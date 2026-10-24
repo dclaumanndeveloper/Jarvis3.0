@@ -5,6 +5,7 @@ from .backups import BackupError, LocalBackupService
 from .conversation import ConversationMessage, ConversationRole, DeterministicResponder, LocalAIResponder
 from .ollama import OllamaClient, OllamaError
 from .memory import LocalMemoryIndex, MemoryEntry, MemoryError
+from .projects import Project, ProjectCatalog, ProjectError
 from .approvals import ApprovalError, ApprovalStore, AuthorizedAction
 from .receipts import EffectState, ExecutionReceipt
 from .runtime import ApprovalRequest, ConversationResult, CoreRuntime, RuntimeError
@@ -45,6 +46,9 @@ __all__ = [
     "LocalMemoryIndex",
     "MemoryEntry",
     "MemoryError",
+    "Project",
+    "ProjectCatalog",
+    "ProjectError",
     "LocalRoutineExecutor",
     "CoreRuntime",
     "RuntimeError",

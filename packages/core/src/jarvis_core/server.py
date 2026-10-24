@@ -22,6 +22,7 @@ from .routines import LocalRoutineExecutor
 from .ollama import OllamaClient, OllamaError
 from .conversation import DeterministicResponder, LocalAIResponder
 from .memory import LocalMemoryIndex
+from .projects import ProjectCatalog
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -50,6 +51,8 @@ def _write_handshake(path: Path, server: LocalApiServer) -> None:
 def start_server(handshake_file: Path) -> LocalApiServer:
     """Compõe o core mínimo, inicia loopback e grava o material de sessão."""
     settings = Settings.from_environ(os.environ, home=Path.home())
+    projects = ProjectCatalog(settings.data_dir)
+    workspace = projects.workspace(projects.active().id)
     capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory"))
     capabilities.publish(CapabilityStatus("notes", CapabilityState.READY, "Notas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("tasks", CapabilityState.READY, "Tarefas locais aguardam sua confirmação."))
@@ -65,12 +68,12 @@ def start_server(handshake_file: Path) -> LocalApiServer:
             responder = LocalAIResponder(responder, client)
         except OllamaError:
             capabilities.publish(CapabilityStatus("local_ai", CapabilityState.DEGRADED, "Ollama local indisponível; fallback determinístico ativo."))
-    runtime = CoreRuntime(capabilities, store=SQLiteRuntimeStore(settings.data_dir / "runtime.sqlite3"), responder=responder)
-    notes = LocalNoteExecutor(settings.data_dir / "notes")
-    tasks = LocalTaskExecutor(settings.data_dir / "tasks")
+    runtime = CoreRuntime(capabilities, store=SQLiteRuntimeStore(workspace / "runtime.sqlite3"), responder=responder)
+    notes = LocalNoteExecutor(workspace / "notes")
+    tasks = LocalTaskExecutor(workspace / "tasks")
     runtime.register_executor("notes", notes)
     runtime.register_executor("tasks", tasks)
-    routines = LocalRoutineExecutor(settings.data_dir / "routines")
+    routines = LocalRoutineExecutor(workspace / "routines")
     runtime.register_executor("routines", routines)
     server = LocalApiServer(
         runtime,
@@ -78,8 +81,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         notes=notes,
         tasks=tasks,
         routines=routines,
-        backups=LocalBackupService(settings.data_dir),
-        memory=LocalMemoryIndex(settings.data_dir / "memory.sqlite3"),
+        backups=LocalBackupService(workspace),
+        memory=LocalMemoryIndex(workspace / "memory.sqlite3"),
     )
     server.start()
     try:
