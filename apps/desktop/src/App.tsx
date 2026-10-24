@@ -23,6 +23,7 @@ export function App() {
   const [taskTitle, setTaskTitle] = useState("");
   const [taskDueDate, setTaskDueDate] = useState("");
   const [taskFilter, setTaskFilter] = useState<"all" | "open" | "completed">("all");
+  const [agendaDate, setAgendaDate] = useState("");
   const [taskProposal, setTaskProposal] = useState<NoteProposal | null>(null);
   const [taskProposalKind, setTaskProposalKind] = useState<"create" | "complete" | "update" | "delete" | null>(null);
   const [productivity, setProductivity] = useState<Productivity | null>(null);
@@ -230,6 +231,15 @@ export function App() {
         </ul>
         {openedNote && <pre className="note-content">{openedNote}</pre>}
         {deleteProposal && <div className="proposal" role="status"><p>{deleteProposal.summary}</p><button type="button" className="danger" onClick={() => void onConfirmDeletion()} disabled={busy}>Confirmar exclusão</button></div>}
+      </section>
+
+      <section aria-labelledby="agenda-heading">
+        <h2 id="agenda-heading">Agenda local</h2>
+        <label htmlFor="agenda-date">Data</label>
+        <input id="agenda-date" type="date" value={agendaDate} onChange={(event) => { setAgendaDate(event.target.value); setTaskDueDate(event.target.value); }} />
+        {!agendaDate ? <p>Escolha uma data para visualizar os prazos e preencher o prazo de uma nova tarefa.</p> : <ul className="saved-notes">
+          {tasks.filter((task) => task.due_date === agendaDate).length === 0 ? <li>Nenhuma tarefa com prazo nesta data.</li> : tasks.filter((task) => task.due_date === agendaDate).map((task) => <li key={task.id}><span className={task.status === "completed" ? "completed" : ""}>{task.title}</span><small>{task.status === "open" ? "Aberta" : "Concluída"}</small></li>)}
+        </ul>}
       </section>
 
       <section aria-labelledby="tasks-heading">
