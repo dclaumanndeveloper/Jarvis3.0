@@ -462,6 +462,7 @@ fn main() {
     });
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), _process: process })
         .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
