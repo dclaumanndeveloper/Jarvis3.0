@@ -26,3 +26,13 @@ a biblioteca padrão:
 ```bash
 python -m unittest discover -s packages/core/tests -v
 ```
+# Voz local opcional
+
+Para usar a transcrição local, instale o `whisper-cli` do projeto whisper.cpp e obtenha um modelo GGUF local. Antes de iniciar o desktop, defina caminhos absolutos:
+
+```powershell
+$env:JARVIS_WHISPER_CLI = "C:\\caminho\\whisper-cli.exe"
+$env:JARVIS_WHISPER_MODEL = "C:\\caminho\\ggml-base.bin"
+```
+
+O Jarvis envia o áudio WAV apenas para esse processo local. Revise a transcrição antes de enviá-la ao core.
