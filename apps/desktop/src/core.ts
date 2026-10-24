@@ -57,3 +57,9 @@ export const restoreBackup = (path: string) => invoke<{ safety_backup: string }>
 export type AuditEntry = { kind: string; state: string; message: string; occurred_at: string };
 export const getAuditLog = () => invoke<AuditEntry[]>("audit_log");
 export const searchLocal = (query: string, status: string) => invoke<{ notes: NoteListItem[]; tasks: TaskItem[] }>("search_local", { query, status });
+export type RoutineItem = { id: string; title: string; frequency: "weekly" | "monthly" };
+export const listRoutines = () => invoke<RoutineItem[]>("list_routines");
+export const proposeRoutine = (title:string, frequency:string) => invoke<NoteProposal>("propose_routine", {title, frequency});
+export const proposeRoutineTask = (routineId:string) => invoke<NoteProposal>("propose_routine_task", {routineId});
+export const confirmRoutineCreation = (approvalId:string) => invoke<NoteReceipt>("confirm_routine_creation", {approvalId});
+export const confirmRoutineTask = (approvalId:string) => invoke<NoteReceipt>("confirm_routine_task", {approvalId});

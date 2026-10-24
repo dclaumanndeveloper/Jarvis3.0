@@ -11,6 +11,7 @@ from .notes import LocalNoteExecutor
 from .settings import Settings, SettingsError
 from .storage import ApprovalAudit, InMemoryRuntimeStore, SQLiteRuntimeStore, StorageError
 from .tasks import LocalTaskExecutor
+from .routines import LocalRoutineExecutor
 from .turns import ActionProposal, Turn, TurnStatus
 
 __all__ = [
@@ -36,6 +37,7 @@ __all__ = [
     "LocalApiServer",
     "LocalNoteExecutor",
     "LocalTaskExecutor",
+    "LocalRoutineExecutor",
     "CoreRuntime",
     "RuntimeError",
     "Settings",

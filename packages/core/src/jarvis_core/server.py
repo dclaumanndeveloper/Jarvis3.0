@@ -18,6 +18,7 @@ from .settings import Settings
 from .storage import SQLiteRuntimeStore
 from .tasks import LocalTaskExecutor
 from .backups import LocalBackupService
+from .routines import LocalRoutineExecutor
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -46,15 +47,18 @@ def _write_handshake(path: Path, server: LocalApiServer) -> None:
 def start_server(handshake_file: Path) -> LocalApiServer:
     """Compõe o core mínimo, inicia loopback e grava o material de sessão."""
     settings = Settings.from_environ(os.environ, home=Path.home())
-    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks"))
+    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines"))
     runtime = CoreRuntime(capabilities, store=SQLiteRuntimeStore(settings.data_dir / "runtime.sqlite3"))
     capabilities.publish(CapabilityStatus("notes", CapabilityState.READY, "Notas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("tasks", CapabilityState.READY, "Tarefas locais aguardam sua confirmação."))
+    capabilities.publish(CapabilityStatus("routines", CapabilityState.READY, "Rotinas locais aguardam sua confirmação."))
     notes = LocalNoteExecutor(settings.data_dir / "notes")
     tasks = LocalTaskExecutor(settings.data_dir / "tasks")
     runtime.register_executor("notes", notes)
     runtime.register_executor("tasks", tasks)
-    server = LocalApiServer(runtime, capabilities, notes=notes, tasks=tasks, backups=LocalBackupService(settings.data_dir))
+    routines = LocalRoutineExecutor(settings.data_dir / "routines")
+    runtime.register_executor("routines", routines)
+    server = LocalApiServer(runtime, capabilities, notes=notes, tasks=tasks, routines=routines, backups=LocalBackupService(settings.data_dir))
     server.start()
     try:
         _write_handshake(handshake_file, server)
