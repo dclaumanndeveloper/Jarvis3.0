@@ -9,6 +9,7 @@ import json
 from secrets import compare_digest, token_urlsafe
 from threading import Thread
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from .capabilities import CapabilityRegistry
 from .runtime import CoreRuntime
@@ -94,7 +95,8 @@ class LocalApiServer:
             def do_GET(self) -> None:
                 if not self._authorized():
                     return
-                if self.path == "/v1/health":
+                route = urlparse(self.path)
+                if route.path == "/v1/health":
                     return self._json(
                         HTTPStatus.OK,
                         {
@@ -105,6 +107,19 @@ class LocalApiServer:
                             ],
                         },
                     )
+                if route.path == "/v1/conversation":
+                    raw_limit = parse_qs(route.query).get("limit", ["100"])[0]
+                    try:
+                        limit = int(raw_limit)
+                        if not 1 <= limit <= 100:
+                            raise ValueError
+                        messages = outer._runtime.recent_messages(limit)
+                    except (TypeError, ValueError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_limit"})
+                    return self._json(HTTPStatus.OK, {"messages": [
+                        {"id": item.id, "turn_id": item.turn_id, "role": item.role, "content": item.content, "kind": item.kind}
+                        for item in messages
+                    ]})
                 self._json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
 
             def do_POST(self) -> None:
@@ -117,10 +132,13 @@ class LocalApiServer:
                     return
                 text = payload.get("text") if isinstance(payload, dict) else None
                 try:
-                    turn = outer._runtime.receive(text)
+                    result = outer._runtime.process_turn(text)
                 except (TypeError, ValueError):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_turn"})
-                self._json(HTTPStatus.CREATED, {"id": turn.id, "status": turn.status})
+                self._json(HTTPStatus.CREATED, {"id": result.turn.id, "status": result.turn.status, "response": {
+                    "id": result.response.id, "turn_id": result.response.turn_id, "role": result.response.role,
+                    "content": result.response.content, "kind": result.response.kind,
+                }})
 
             def _authorized(self) -> bool:
                 prefix = "Bearer "

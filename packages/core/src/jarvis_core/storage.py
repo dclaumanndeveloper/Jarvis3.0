@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 from typing import Iterator, Protocol
 
+from .conversation import ConversationMessage, ConversationRole
 from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal, Turn, TurnStatus
 
@@ -25,6 +26,10 @@ class RuntimeStore(Protocol):
 
     def complete_turn(self, turn: Turn, receipt: ExecutionReceipt) -> None: ...
 
+    def complete_conversation(self, turn: Turn, messages: tuple[ConversationMessage, ...]) -> None: ...
+
+    def recent_messages(self, limit: int = 100) -> tuple[ConversationMessage, ...]: ...
+
     def record_approval(self, approval_id: str, turn_id: str, proposal: ActionProposal) -> None: ...
 
     def consume_approval(self, approval_id: str) -> None: ...
@@ -39,6 +44,7 @@ class InMemoryRuntimeStore:
         self.turns: dict[str, Turn] = {}
         self.receipts: dict[str, list[ExecutionReceipt]] = {}
         self.approvals: dict[str, str] = {}
+        self.messages: list[ConversationMessage] = []
 
     def save_turn(self, turn: Turn) -> None:
         self.turns[turn.id] = turn
@@ -49,6 +55,15 @@ class InMemoryRuntimeStore:
     def complete_turn(self, turn: Turn, receipt: ExecutionReceipt) -> None:
         self.turns[turn.id] = turn
         self.receipts.setdefault(turn.id, []).append(receipt)
+
+    def complete_conversation(self, turn: Turn, messages: tuple[ConversationMessage, ...]) -> None:
+        self.turns[turn.id] = turn
+        self.messages.extend(messages)
+
+    def recent_messages(self, limit: int = 100) -> tuple[ConversationMessage, ...]:
+        if not 1 <= limit <= 100:
+            raise StorageError("Limite de mensagens inválido.")
+        return tuple(self.messages[-limit:])
 
     def record_approval(self, approval_id: str, turn_id: str, proposal: ActionProposal) -> None:
         self.approvals[approval_id] = "issued"
@@ -73,7 +88,7 @@ class ApprovalAudit:
 class SQLiteRuntimeStore:
     """Pequeno journal local; cada mutação abre sua transação e fecha a conexão."""
 
-    _SCHEMA_VERSION = 1
+    _SCHEMA_VERSION = 2
 
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
@@ -140,7 +155,29 @@ class SQLiteRuntimeStore:
                             state TEXT NOT NULL,
                             updated_at TEXT NOT NULL
                         );
-                        PRAGMA user_version = 1;
+                        CREATE TABLE messages (
+                            id TEXT PRIMARY KEY,
+                            turn_id TEXT NOT NULL REFERENCES turns(id),
+                            role TEXT NOT NULL,
+                            content TEXT NOT NULL,
+                            kind TEXT NOT NULL,
+                            created_at TEXT NOT NULL
+                        );
+                        PRAGMA user_version = 2;
+                        """
+                    )
+                elif version == 1:
+                    connection.executescript(
+                        """
+                        CREATE TABLE messages (
+                            id TEXT PRIMARY KEY,
+                            turn_id TEXT NOT NULL REFERENCES turns(id),
+                            role TEXT NOT NULL,
+                            content TEXT NOT NULL,
+                            kind TEXT NOT NULL,
+                            created_at TEXT NOT NULL
+                        );
+                        PRAGMA user_version = 2;
                         """
                     )
         except sqlite3.Error as exc:
@@ -187,6 +224,32 @@ class SQLiteRuntimeStore:
                 "INSERT INTO receipts(id, turn_id, state, message, evidence_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (receipt.id, turn.id, receipt.state, receipt.message, evidence, self._now()),
             )
+
+    def complete_conversation(self, turn: Turn, messages: tuple[ConversationMessage, ...]) -> None:
+        if turn.status is not TurnStatus.RESPONDED or len(messages) != 2 or any(message.turn_id != turn.id for message in messages):
+            raise StorageError("Conclusão de conversa inválida.")
+        with self._connection() as connection, connection:
+            connection.execute(
+                """INSERT INTO turns(id, text, status, updated_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET text=excluded.text, status=excluded.status, updated_at=excluded.updated_at""",
+                (turn.id, turn.text, turn.status, self._now()),
+            )
+            connection.executemany(
+                "INSERT INTO messages(id, turn_id, role, content, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                [(message.id, message.turn_id, message.role, message.content, message.kind, self._now()) for message in messages],
+            )
+
+    def recent_messages(self, limit: int = 100) -> tuple[ConversationMessage, ...]:
+        if not 1 <= limit <= 100:
+            raise StorageError("Limite de mensagens inválido.")
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT id, turn_id, role, content, kind FROM messages ORDER BY created_at, rowid LIMIT ?", (limit,)
+            ).fetchall()
+        try:
+            return tuple(ConversationMessage(row["turn_id"], ConversationRole(row["role"]), row["content"], row["kind"], row["id"]) for row in rows)
+        except ValueError as exc:
+            raise StorageError("Mensagem persistida inválida.") from exc
 
     def record_approval(self, approval_id: str, turn_id: str, proposal: ActionProposal) -> None:
         with self._connection() as connection, connection:

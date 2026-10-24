@@ -43,11 +43,16 @@ class LocalApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["capabilities"][0]["state"], "degraded")
 
-    def test_turn_endpoint_creates_a_turn_but_does_not_execute_any_action(self):
+    def test_turn_endpoint_returns_a_deterministic_response_and_persists_history(self):
         status, body = self.request("/v1/turns", method="POST", token=self.server.token, payload={"text": "olá"})
 
         self.assertEqual(status, 201)
-        self.assertEqual(body["status"], "received")
+        self.assertEqual(body["status"], "responded")
+        self.assertEqual(body["response"]["role"], "assistant")
+        self.assertIn("nenhuma ação externa", body["response"]["content"])
+        status, history = self.request("/v1/conversation", token=self.server.token)
+        self.assertEqual(status, 200)
+        self.assertEqual([message["role"] for message in history["messages"]], ["user", "assistant"])
 
     def test_rejects_non_loopback_bind_address(self):
         with self.assertRaises(LocalApiError):
