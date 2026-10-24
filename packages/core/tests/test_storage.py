@@ -1,4 +1,5 @@
 from pathlib import Path
+import sqlite3
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -52,6 +53,37 @@ class SQLiteRuntimeStoreTests(unittest.TestCase):
         self.assertEqual(SQLiteRuntimeStore(self.path).approval_audit(request.approval_id).state, "invalidated")
         with self.assertRaises(ApprovalError):
             restarted.confirm_and_execute(request)
+
+    def test_conversation_survives_runtime_restart(self):
+        first = self.runtime()
+        result = first.process_turn("ajuda")
+
+        restarted = self.runtime()
+
+        self.assertEqual(restarted.turn(result.turn.id).status, TurnStatus.RESPONDED)
+        messages = restarted.recent_messages()
+        self.assertEqual([message.content for message in messages[:1]], ["ajuda"])
+        self.assertEqual(messages[-1].role, "assistant")
+
+    def test_version_one_database_is_migrated_without_losing_turns(self):
+        connection = sqlite3.connect(self.path)
+        connection.executescript(
+            """
+            CREATE TABLE turns (id TEXT PRIMARY KEY, text TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL);
+            CREATE TABLE receipts (id TEXT PRIMARY KEY, turn_id TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL, evidence_json TEXT NOT NULL, created_at TEXT NOT NULL);
+            CREATE TABLE approval_audit (id TEXT PRIMARY KEY, turn_id TEXT NOT NULL, proposal_id TEXT NOT NULL, capability TEXT NOT NULL, action TEXT NOT NULL, state TEXT NOT NULL, updated_at TEXT NOT NULL);
+            INSERT INTO turns VALUES ('legacy', 'texto antigo', 'received', '2026-01-01T00:00:00+00:00');
+            PRAGMA user_version = 1;
+            """
+        )
+        connection.close()
+
+        migrated = SQLiteRuntimeStore(self.path)
+
+        self.assertEqual(migrated.get_turn("legacy").text, "texto antigo")
+        with sqlite3.connect(self.path) as verification:
+            self.assertEqual(verification.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertIsNotNone(verification.execute("SELECT name FROM sqlite_master WHERE name='messages'").fetchone())
 
     def test_corrupted_database_is_rejected_without_repairing_it(self):
         self.path.write_text("not a sqlite database", encoding="utf-8")

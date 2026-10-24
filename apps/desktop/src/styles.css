@@ -16,6 +16,13 @@ section { background: #131a30; border: 1px solid #263052; border-radius: 12px; m
 .capabilities small { color: #b9c3df; grid-column: 1 / -1; }
 .state { border-radius: 999px; font-size: .75rem; font-weight: 700; padding: 3px 8px; }
 .state-ready { background: #14532d; }.state-degraded { background: #713f12; }.state-disabled { background: #374151; }.state-failed { background: #7f1d1d; }
+.conversation { display: grid; gap: 10px; max-height: 360px; overflow-y: auto; }
+.conversation > p { color: #b9c3df; margin: 0; }
+.message { border-radius: 8px; max-width: 85%; padding: 10px 12px; }
+.message strong { display: block; font-size: .8rem; margin-bottom: 4px; }
+.message p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.message-user { background: #273459; justify-self: end; }
+.message-assistant { background: #0c1020; justify-self: start; }
 form { display: grid; gap: 10px; }
 textarea { background: #0c1020; border: 1px solid #44527d; border-radius: 8px; color: inherit; font: inherit; min-height: 110px; padding: 12px; resize: vertical; }
 form button { justify-self: start; }
