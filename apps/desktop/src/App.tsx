@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, TaskItem, confirmNote, confirmNoteDeletion, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, getConversationHistory, getCoreHealth, getProductivity, listNotes, listTasks, previewBackup, proposeNote, proposeNoteDeletion, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, submitTurn } from "./core";
+import { AuditEntry, Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, TaskItem, confirmNote, confirmNoteDeletion, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, getAuditLog, getConversationHistory, getCoreHealth, getProductivity, listNotes, listTasks, previewBackup, proposeNote, proposeNoteDeletion, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, submitTurn } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -28,6 +28,7 @@ export function App() {
   const [productivity, setProductivity] = useState<Productivity | null>(null);
   const [backupPath, setBackupPath] = useState("");
   const [backupPreview, setBackupPreview] = useState<{ created_at: string | null; files: string[] } | null>(null);
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
 
   async function refreshNotes() {
     setNotes(await listNotes());
@@ -42,6 +43,7 @@ export function App() {
       await refreshNotes();
       await refreshTasks();
       setProductivity(await getProductivity());
+      setAuditEntries(await getAuditLog());
       setNotice("Core local conectado.");
     } catch {
       setNotice("Core local indisponível. Nenhuma ação será executada.");
@@ -165,6 +167,7 @@ export function App() {
       <section><h2>Backup local</h2><p>Exporta notas, tarefas e banco local para um ZIP.</p><button type="button" onClick={() => void onBackup()}>Criar backup ZIP</button><hr /><label htmlFor="restore-path">Restaurar de um ZIP</label><input id="restore-path" value={backupPath} onChange={(event) => setBackupPath(event.target.value)} placeholder="C:\\caminho\\backup.zip" /><button type="button" onClick={() => void onPreviewBackup()} disabled={!backupPath.trim()}>Ver prévia</button>{backupPreview && <div className="proposal"><p>Backup de {backupPreview.created_at ?? "data desconhecida"}, com {backupPreview.files.length} arquivos.</p><button type="button" className="danger" onClick={() => void onRestoreBackup()}>Confirmar restauração</button></div>}</section>
 
       {productivity && <section aria-labelledby="productivity-heading"><h2 id="productivity-heading">Produtividade local</h2><div className="metrics"><span>Abertas: {productivity.open}</span><span>Concluídas: {productivity.completed}</span><span>Vencidas: {productivity.overdue}</span><span>Hoje: {productivity.due_today}</span><span>Próximos 7 dias: {productivity.due_next_7_days}</span></div></section>}
+      <section aria-labelledby="audit-heading"><h2 id="audit-heading">Auditoria local</h2><ul className="audit">{auditEntries.length === 0 ? <li>Nenhuma ação registrada.</li> : auditEntries.map((entry, index) => <li key={`${entry.occurred_at}-${index}`}><strong>{entry.kind} · {entry.state}</strong><span>{entry.message}</span><small>{entry.occurred_at}</small></li>)}</ul></section>
 
       <section aria-labelledby="capabilities-heading">
         <h2 id="capabilities-heading">Capabilities</h2>
