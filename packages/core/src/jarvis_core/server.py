@@ -47,8 +47,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes"))
     runtime = CoreRuntime(capabilities, store=SQLiteRuntimeStore(settings.data_dir / "runtime.sqlite3"))
     capabilities.publish(CapabilityStatus("notes", CapabilityState.READY, "Notas locais aguardam sua confirmação."))
-    runtime.register_executor("notes", LocalNoteExecutor(settings.data_dir / "notes"))
-    server = LocalApiServer(runtime, capabilities)
+    notes = LocalNoteExecutor(settings.data_dir / "notes")
+    runtime.register_executor("notes", notes)
+    server = LocalApiServer(runtime, capabilities, notes=notes)
     server.start()
     try:
         _write_handshake(handshake_file, server)

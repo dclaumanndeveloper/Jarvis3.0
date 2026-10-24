@@ -25,6 +25,11 @@ section { background: #131a30; border: 1px solid #263052; border-radius: 12px; m
 .message-assistant { background: #0c1020; justify-self: start; }
 .proposal { background: #0c1020; border-left: 3px solid #7c9cff; margin-top: 14px; padding: 12px; }
 .proposal p { margin-bottom: 10px; }
+.saved-notes { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.saved-notes li { display: flex; gap: 8px; }
+.saved-notes li button:first-child { flex: 1; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.danger { background: #d6616b; }
+.note-content { background: #0c1020; border-radius: 8px; margin: 14px 0 0; overflow-x: auto; padding: 12px; white-space: pre-wrap; }
 form { display: grid; gap: 10px; }
 textarea { background: #0c1020; border: 1px solid #44527d; border-radius: 8px; color: inherit; font: inherit; min-height: 110px; padding: 12px; resize: vertical; }
 form button { justify-self: start; }

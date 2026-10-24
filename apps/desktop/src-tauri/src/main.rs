@@ -110,6 +110,15 @@ struct NoteReceipt {
     message: String,
 }
 
+#[derive(Deserialize, Serialize)]
+struct NoteListItem { id: String, preview: String }
+
+#[derive(Deserialize)]
+struct NoteList { notes: Vec<NoteListItem> }
+
+#[derive(Deserialize, Serialize)]
+struct NoteContent { content: String }
+
 #[derive(Deserialize)]
 struct Handshake {
     url: String,
@@ -259,6 +268,45 @@ async fn confirm_note(state: State<'_, AppState>, approval_id: String) -> Result
     response.json().await.map_err(|_| "Resposta inválida do core local.".into())
 }
 
+#[tauri::command]
+async fn list_notes(state: State<'_, AppState>) -> Result<Vec<NoteListItem>, String> {
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.get(endpoint(&client, "/v1/notes")?).bearer_auth(&client.token).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Notas locais indisponíveis.")?;
+    Ok(response.json::<NoteList>().await.map_err(|_| "Resposta inválida do core local.")?.notes)
+}
+
+#[tauri::command]
+async fn read_note(state: State<'_, AppState>, note_id: String) -> Result<NoteContent, String> {
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.get(endpoint(&client, &format!("/v1/notes/{note_id}"))?).bearer_auth(&client.token).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Nota não encontrada.")?;
+    response.json().await.map_err(|_| "Resposta inválida do core local.".into())
+}
+
+#[tauri::command]
+async fn propose_note_deletion(state: State<'_, AppState>, note_id: String) -> Result<NoteProposal, String> {
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.post(endpoint(&client, "/v1/note-deletions")?).bearer_auth(&client.token)
+        .json(&serde_json::json!({ "note_id": note_id })).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Não foi possível preparar a exclusão.")?;
+    let wire = response.json::<NoteApprovalWire>().await.map_err(|_| "Resposta inválida do core local.")?;
+    state.note_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?
+        .insert(wire.approval_id.clone(), NoteApproval { token: wire.token });
+    Ok(NoteProposal { approval_id: wire.approval_id, proposal_id: wire.proposal.id, summary: wire.proposal.summary })
+}
+
+#[tauri::command]
+async fn confirm_note_deletion(state: State<'_, AppState>, approval_id: String) -> Result<NoteReceipt, String> {
+    let token = state.note_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?
+        .remove(&approval_id).ok_or("Aprovação ausente ou expirada.")?.token;
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.post(endpoint(&client, &format!("/v1/note-deletions/{approval_id}/confirm"))?)
+        .bearer_auth(&client.token).json(&serde_json::json!({ "token": token })).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Aprovação recusada pelo core.")?;
+    response.json().await.map_err(|_| "Resposta inválida do core local.".into())
+}
+
 fn main() {
     let launched = core_client_from_environment().map(|client| (client, None)).or_else(|| {
         launch_core_from_environment().map(|(client, process)| (client, Some(process)))
@@ -266,7 +314,7 @@ fn main() {
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
         .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note])
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }

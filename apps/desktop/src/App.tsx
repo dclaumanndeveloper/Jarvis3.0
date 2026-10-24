@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Capability, ConversationMessage, NoteProposal, confirmNote, getConversationHistory, getCoreHealth, proposeNote, submitTurn } from "./core";
+import { Capability, ConversationMessage, NoteListItem, NoteProposal, confirmNote, confirmNoteDeletion, getConversationHistory, getCoreHealth, listNotes, proposeNote, proposeNoteDeletion, readNote, submitTurn } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -16,12 +16,20 @@ export function App() {
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [note, setNote] = useState("");
   const [proposal, setProposal] = useState<NoteProposal | null>(null);
+  const [notes, setNotes] = useState<NoteListItem[]>([]);
+  const [openedNote, setOpenedNote] = useState<string | null>(null);
+  const [deleteProposal, setDeleteProposal] = useState<NoteProposal | null>(null);
+
+  async function refreshNotes() {
+    setNotes(await listNotes());
+  }
 
   async function refresh() {
     try {
       const health = await getCoreHealth();
       setCapabilities(health.capabilities);
       setMessages(await getConversationHistory());
+      await refreshNotes();
       setNotice("Core local conectado.");
     } catch {
       setNotice("Core local indisponível. Nenhuma ação será executada.");
@@ -48,10 +56,33 @@ export function App() {
       setNotice(receipt.message);
       setNote("");
       setProposal(null);
+      await refreshNotes();
     } catch {
       setProposal(null);
       setNotice("A aprovação da nota falhou ou expirou.");
     } finally { setBusy(false); }
+  }
+
+  async function onOpenNote(noteId: string) {
+    try { setOpenedNote((await readNote(noteId)).content); } catch { setNotice("Não foi possível abrir a nota."); }
+  }
+
+  async function onProposeDeletion(noteId: string) {
+    if (busy) return;
+    setBusy(true);
+    try { setDeleteProposal(await proposeNoteDeletion(noteId)); setNotice("Confirme para excluir a nota local."); }
+    catch { setNotice("Não foi possível preparar a exclusão."); }
+    finally { setBusy(false); }
+  }
+
+  async function onConfirmDeletion() {
+    if (!deleteProposal || busy) return;
+    setBusy(true);
+    try {
+      const receipt = await confirmNoteDeletion(deleteProposal.approval_id);
+      setNotice(receipt.message); setDeleteProposal(null); setOpenedNote(null); await refreshNotes();
+    } catch { setDeleteProposal(null); setNotice("A exclusão falhou ou expirou."); }
+    finally { setBusy(false); }
   }
 
   useEffect(() => {
@@ -134,6 +165,18 @@ export function App() {
           <p>{proposal.summary}</p>
           <button type="button" onClick={() => void onConfirmNote()} disabled={busy}>Confirmar e salvar</button>
         </div>}
+      </section>
+
+      <section aria-labelledby="saved-notes-heading">
+        <h2 id="saved-notes-heading">Notas salvas</h2>
+        <ul className="saved-notes">
+          {notes.length === 0 ? <li>Nenhuma nota salva.</li> : notes.map((saved) => <li key={saved.id}>
+            <button type="button" onClick={() => void onOpenNote(saved.id)}>{saved.preview || "Nota sem texto"}</button>
+            <button type="button" className="danger" onClick={() => void onProposeDeletion(saved.id)} disabled={busy || deleteProposal !== null}>Excluir</button>
+          </li>)}
+        </ul>
+        {openedNote && <pre className="note-content">{openedNote}</pre>}
+        {deleteProposal && <div className="proposal" role="status"><p>{deleteProposal.summary}</p><button type="button" className="danger" onClick={() => void onConfirmDeletion()} disabled={busy}>Confirmar exclusão</button></div>}
       </section>
     </main>
   );
