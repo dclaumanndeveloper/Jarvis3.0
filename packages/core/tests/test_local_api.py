@@ -11,8 +11,11 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from jarvis_core.local_api import LocalApiError, LocalApiServer
 from jarvis_core.notes import LocalNoteExecutor
+from jarvis_core.memory import LocalMemoryIndex
 from jarvis_core.runtime import CoreRuntime
 from jarvis_core.receipts import EffectState, ExecutionReceipt
+from jarvis_core.tasks import LocalTaskExecutor
+from jarvis_core.turns import ActionProposal
 
 
 class LocalApiTests(unittest.TestCase):
@@ -111,5 +114,29 @@ class LocalApiTests(unittest.TestCase):
                 _, deletion = call("/v1/note-deletions", method="POST", payload={"note_id": note_id})
                 call(f"/v1/note-deletions/{deletion['approval_id']}/confirm", method="POST", payload={"token": deletion["token"]})
                 self.assertEqual(call("/v1/notes")[1]["notes"], [])
+            finally:
+                server.stop()
+
+    def test_memory_search_rebuilds_a_local_snapshot_before_returning_results(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            capabilities = CapabilityRegistry(["notes", "tasks"])
+            capabilities.publish(CapabilityStatus("notes", CapabilityState.READY, "Notas locais."))
+            capabilities.publish(CapabilityStatus("tasks", CapabilityState.READY, "Tarefas locais."))
+            notes, tasks = LocalNoteExecutor(root / "notes"), LocalTaskExecutor(root / "tasks")
+            notes(ActionProposal("notes", "create", {"content": "Comprar café."}, "Salvar nota"))
+            tasks(ActionProposal("tasks", "create", {"title": "Moer café", "due_date": None}, "Criar tarefa"))
+            runtime = CoreRuntime(capabilities)
+            runtime.process_turn("Lembrar do café")
+            server = LocalApiServer(runtime, capabilities, notes=notes, tasks=tasks, memory=LocalMemoryIndex(root / "memory.sqlite3"))
+            server.start()
+            try:
+                request = Request(
+                    server.url + "/v1/memory/search?q=caf%C3%A9",
+                    headers={"Authorization": f"Bearer {server.token}"},
+                )
+                with urlopen(request, timeout=2) as response:
+                    body = json.loads(response.read())
+                self.assertEqual({entry["source"] for entry in body["entries"]}, {"note", "task", "conversation"})
             finally:
                 server.stop()

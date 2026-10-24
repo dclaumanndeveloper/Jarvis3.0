@@ -21,6 +21,7 @@ from .backups import LocalBackupService
 from .routines import LocalRoutineExecutor
 from .runtime import ApprovalRequest, CoreRuntime, RuntimeError
 from .turns import ActionProposal
+from .memory import LocalMemoryIndex, MemoryError
 
 
 class LocalApiError(ValueError):
@@ -42,7 +43,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -57,6 +58,7 @@ class LocalApiServer:
         self._tasks = tasks
         self._backups = backups
         self._routines = routines
+        self._memory = memory
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -144,6 +146,19 @@ class LocalApiServer:
                     if outer._notes is None or outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "search_unavailable"})
                     return self._json(HTTPStatus.OK, {"notes": list(outer._notes.search(query)), "tasks": list(outer._tasks.search(query, status))})
+                if route.path == "/v1/memory/search":
+                    query = parse_qs(route.query).get("q", [""])[0]
+                    if outer._memory is None or outer._notes is None or outer._tasks is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
+                    try:
+                        outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100))
+                        entries = outer._memory.search(query)
+                    except (MemoryError, ValueError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_memory_query"})
+                    return self._json(HTTPStatus.OK, {"entries": [
+                        {"id": entry.id, "source": entry.source, "title": entry.title, "excerpt": entry.excerpt}
+                        for entry in entries
+                    ]})
                 if route.path == "/v1/routines":
                     if outer._routines is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "routines_unavailable"})
                     return self._json(HTTPStatus.OK, {"routines": list(outer._routines.list())})
