@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Capability, ConversationMessage, NoteListItem, NoteProposal, TaskItem, confirmNote, confirmNoteDeletion, confirmTaskCompletion, confirmTaskCreation, getConversationHistory, getCoreHealth, listNotes, listTasks, proposeNote, proposeNoteDeletion, proposeTask, proposeTaskCompletion, readNote, submitTurn } from "./core";
+import { Capability, ConversationMessage, NoteListItem, NoteProposal, TaskItem, confirmNote, confirmNoteDeletion, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, getConversationHistory, getCoreHealth, listNotes, listTasks, proposeNote, proposeNoteDeletion, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, submitTurn } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -24,7 +24,7 @@ export function App() {
   const [taskDueDate, setTaskDueDate] = useState("");
   const [taskFilter, setTaskFilter] = useState<"all" | "open" | "completed">("all");
   const [taskProposal, setTaskProposal] = useState<NoteProposal | null>(null);
-  const [taskProposalKind, setTaskProposalKind] = useState<"create" | "complete" | null>(null);
+  const [taskProposalKind, setTaskProposalKind] = useState<"create" | "complete" | "update" | "delete" | null>(null);
 
   async function refreshNotes() {
     setNotes(await listNotes());
@@ -57,10 +57,16 @@ export function App() {
     catch { setNotice("Não foi possível preparar a conclusão."); }
     finally { setBusy(false); }
   }
+  async function onEditTask(task: TaskItem) {
+    const title = window.prompt("Título da tarefa", task.title); if (!title?.trim()) return;
+    const dueDate = window.prompt("Prazo (AAAA-MM-DD), em branco para remover", task.due_date) ?? task.due_date;
+    setBusy(true); try { setTaskProposal(await proposeTaskUpdate(task.id, title.trim(), dueDate)); setTaskProposalKind("update"); setNotice("Confirme para atualizar a tarefa."); } catch { setNotice("Não foi possível preparar a atualização."); } finally { setBusy(false); }
+  }
+  async function onDeleteTask(taskId: string) { setBusy(true); try { setTaskProposal(await proposeTaskDeletion(taskId)); setTaskProposalKind("delete"); setNotice("Confirme para excluir a tarefa."); } catch { setNotice("Não foi possível preparar a exclusão."); } finally { setBusy(false); } }
   async function onConfirmTask() {
     if (!taskProposal || !taskProposalKind || busy) return; setBusy(true);
     try {
-      const receipt = taskProposalKind === "create" ? await confirmTaskCreation(taskProposal.approval_id) : await confirmTaskCompletion(taskProposal.approval_id);
+      const receipt = taskProposalKind === "create" ? await confirmTaskCreation(taskProposal.approval_id) : taskProposalKind === "complete" ? await confirmTaskCompletion(taskProposal.approval_id) : taskProposalKind === "update" ? await confirmTaskUpdate(taskProposal.approval_id) : await confirmTaskDeletion(taskProposal.approval_id);
       setNotice(receipt.message); setTaskTitle(""); setTaskDueDate(""); setTaskProposal(null); setTaskProposalKind(null); await refreshTasks();
     } catch { setTaskProposal(null); setTaskProposalKind(null); setNotice("A aprovação da tarefa falhou ou expirou."); }
     finally { setBusy(false); }
@@ -223,6 +229,7 @@ export function App() {
           {tasks.filter((task) => taskFilter === "all" || task.status === taskFilter).length === 0 ? <li>Nenhuma tarefa neste filtro.</li> : tasks.filter((task) => taskFilter === "all" || task.status === taskFilter).map((task) => <li key={task.id}>
             <span className={task.status === "completed" ? "completed" : ""}>{task.title}{task.due_date ? ` — prazo: ${task.due_date}` : ""}</span>
             {task.status === "open" && <button type="button" onClick={() => void onCompleteTask(task.id)} disabled={busy || taskProposal !== null}>Concluir</button>}
+            <button type="button" onClick={() => void onEditTask(task)} disabled={busy || taskProposal !== null}>Editar</button><button type="button" className="danger" onClick={() => void onDeleteTask(task.id)} disabled={busy || taskProposal !== null}>Excluir</button>
           </li>)}
         </ul>
         {taskProposal && <div className="proposal" role="status"><p>{taskProposal.summary}</p><button type="button" onClick={() => void onConfirmTask()} disabled={busy}>Confirmar</button></div>}

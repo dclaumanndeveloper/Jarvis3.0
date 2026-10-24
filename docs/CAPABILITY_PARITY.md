@@ -8,7 +8,7 @@ capacidade removida por estar ausente do primeiro release: ela permanece
 | --- | --- | --- | --- |
 | Conversa, contexto e turnos | `jarvis/application`, `jarvis/core` | em andamento | conversa determinística, histórico SQLite, UI local e utilitários aritméticos restritos; IA e ações seguem desativadas |
 | Comandos e confirmação | `jarvis/commands`, `execution_service.py` | em andamento | fluxo capability → proposta → token → recibo ligado a notas locais, incluindo exclusão confirmada; demais adaptadores reais ainda pendentes |
-| Planos, tarefas e rotinas | `jarvis/application/task_*.py` | em andamento | tarefas locais têm prazo opcional, filtros e conclusão confirmada; rotinas seguem planejadas |
+| Planos, tarefas e rotinas | `jarvis/application/task_*.py` | em andamento | tarefas locais têm prazo, filtros, edição e exclusão confirmadas; rotinas seguem planejadas |
 | IA cloud/local/Ollama | `jarvis/ai` | planejada | capability isolada; cloud não autoriza ações |
 | Memória e RAG | `jarvis/services/memory` | planejada | migração de dados com versão e rollback |
 | Voz, wake word e TTS | `jarvis/services/voice` | planejada | worker separado do processo principal |
