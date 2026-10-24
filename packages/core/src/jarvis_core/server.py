@@ -1,0 +1,73 @@
+"""Processo sidecar local que publica o core via handshake efêmero."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import secrets
+import time
+
+from .capabilities import CapabilityRegistry
+from .local_api import LocalApiServer
+from .runtime import CoreRuntime
+from .settings import Settings
+from .storage import SQLiteRuntimeStore
+
+
+def _write_handshake(path: Path, server: LocalApiServer) -> None:
+    """Publica URL/token atomicamente; o consumidor deve apagar o arquivo após ler."""
+    if not path.is_absolute():
+        raise ValueError("Arquivo de handshake deve usar caminho absoluto.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "url": server.url,
+        "token": server.token,
+        "issued_at": datetime.now(timezone.utc).isoformat(),
+    }
+    temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        temporary.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+        try:
+            os.chmod(temporary, 0o600)
+        except OSError:
+            # Windows ACLs are inherited from the private session directory.
+            pass
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def start_server(handshake_file: Path) -> LocalApiServer:
+    """Compõe o core mínimo, inicia loopback e grava o material de sessão."""
+    settings = Settings.from_environ(os.environ, home=Path.home())
+    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop"))
+    runtime = CoreRuntime(capabilities, store=SQLiteRuntimeStore(settings.data_dir / "runtime.sqlite3"))
+    server = LocalApiServer(runtime, capabilities)
+    server.start()
+    try:
+        _write_handshake(handshake_file, server)
+    except Exception:
+        server.stop()
+        raise
+    return server
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Inicia o sidecar local do Jarvis 3.")
+    parser.add_argument("--handshake-file", required=True, type=Path)
+    arguments = parser.parse_args()
+    server = start_server(arguments.handshake_file)
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.stop()
+
+
+if __name__ == "__main__":
+    main()
