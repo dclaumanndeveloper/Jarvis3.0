@@ -29,3 +29,8 @@ export type ConversationMessage = {
 export const getCoreHealth = () => invoke<CoreHealth>("core_health");
 export const submitTurn = (text: string) => invoke<TurnCreated>("submit_turn", { text });
 export const getConversationHistory = () => invoke<ConversationMessage[]>("conversation_history");
+
+export type NoteProposal = { approval_id: string; proposal_id: string; summary: string };
+export type NoteReceipt = { state: "confirmed" | "failed" | "uncertain"; message: string };
+export const proposeNote = (content: string) => invoke<NoteProposal>("propose_note", { content });
+export const confirmNote = (approvalId: string) => invoke<NoteReceipt>("confirm_note", { approvalId });

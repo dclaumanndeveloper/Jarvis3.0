@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Capability, ConversationMessage, getConversationHistory, getCoreHealth, submitTurn } from "./core";
+import { Capability, ConversationMessage, NoteProposal, confirmNote, getConversationHistory, getCoreHealth, proposeNote, submitTurn } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -14,6 +14,8 @@ export function App() {
   const [notice, setNotice] = useState("Conectando ao core local…");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const [note, setNote] = useState("");
+  const [proposal, setProposal] = useState<NoteProposal | null>(null);
 
   async function refresh() {
     try {
@@ -24,6 +26,32 @@ export function App() {
     } catch {
       setNotice("Core local indisponível. Nenhuma ação será executada.");
     }
+  }
+
+  async function onProposeNote(event: FormEvent) {
+    event.preventDefault();
+    if (!note.trim() || busy) return;
+    setBusy(true);
+    try {
+      setProposal(await proposeNote(note.trim()));
+      setNotice("Proposta criada. Confirme para salvar a nota localmente.");
+    } catch {
+      setNotice("Não foi possível preparar a nota local.");
+    } finally { setBusy(false); }
+  }
+
+  async function onConfirmNote() {
+    if (!proposal || busy) return;
+    setBusy(true);
+    try {
+      const receipt = await confirmNote(proposal.approval_id);
+      setNotice(receipt.message);
+      setNote("");
+      setProposal(null);
+    } catch {
+      setProposal(null);
+      setNotice("A aprovação da nota falhou ou expirou.");
+    } finally { setBusy(false); }
   }
 
   useEffect(() => {
@@ -93,6 +121,19 @@ export function App() {
           <textarea id="turn" value={text} onChange={(event) => setText(event.target.value)} maxLength={10_000} />
           <button type="submit" disabled={busy || !text.trim()}>{busy ? "Enviando…" : "Enviar"}</button>
         </form>
+      </section>
+
+      <section aria-labelledby="note-heading">
+        <h2 id="note-heading">Nota local</h2>
+        <form onSubmit={onProposeNote}>
+          <label htmlFor="note">Conteúdo da nota</label>
+          <textarea id="note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={10_000} />
+          <button type="submit" disabled={busy || !note.trim() || proposal !== null}>Preparar nota</button>
+        </form>
+        {proposal && <div className="proposal" role="status">
+          <p>{proposal.summary}</p>
+          <button type="button" onClick={() => void onConfirmNote()} disabled={busy}>Confirmar e salvar</button>
+        </div>}
       </section>
     </main>
   );
