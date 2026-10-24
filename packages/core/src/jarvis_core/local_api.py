@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from .capabilities import CapabilityRegistry
+from .notes import LocalNoteExecutor
 from .runtime import ApprovalRequest, CoreRuntime, RuntimeError
 from .turns import ActionProposal
 
@@ -35,7 +36,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -46,6 +47,7 @@ class LocalApiServer:
             raise LocalApiError("Porta local inválida.")
         self._runtime = runtime
         self._capabilities = capabilities
+        self._notes = notes
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -122,6 +124,17 @@ class LocalApiServer:
                         {"id": item.id, "turn_id": item.turn_id, "role": item.role, "content": item.content, "kind": item.kind}
                         for item in messages
                     ]})
+                if route.path == "/v1/notes":
+                    if outer._notes is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
+                    return self._json(HTTPStatus.OK, {"notes": list(outer._notes.list())})
+                if route.path.startswith("/v1/notes/"):
+                    if outer._notes is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
+                    content = outer._notes.read(route.path.removeprefix("/v1/notes/"))
+                    if content is None:
+                        return self._json(HTTPStatus.NOT_FOUND, {"error": "note_not_found"})
+                    return self._json(HTTPStatus.OK, {"content": content})
                 self._json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
 
             def do_POST(self) -> None:
@@ -130,7 +143,11 @@ class LocalApiServer:
                 route = urlparse(self.path)
                 if route.path == "/v1/note-proposals":
                     return self._create_note_proposal()
+                if route.path == "/v1/note-deletions":
+                    return self._create_delete_proposal()
                 if route.path.startswith("/v1/note-proposals/") and route.path.endswith("/confirm"):
+                    return self._confirm_note(route.path)
+                if route.path.startswith("/v1/note-deletions/") and route.path.endswith("/confirm"):
                     return self._confirm_note(route.path)
                 if route.path != "/v1/turns":
                     return self._json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
@@ -162,7 +179,7 @@ class LocalApiServer:
                 return self._json(HTTPStatus.CREATED, self._approval_payload(request))
 
             def _confirm_note(self, path: str) -> None:
-                approval_id = path.removeprefix("/v1/note-proposals/").removesuffix("/confirm")
+                approval_id = path.rsplit("/", 1)[0].rsplit("/", 1)[-1]
                 payload = self._body()
                 token = payload.get("token") if isinstance(payload, dict) else None
                 request = outer._note_requests.get(approval_id)
@@ -174,6 +191,20 @@ class LocalApiServer:
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
                 outer._note_requests.pop(approval_id, None)
                 return self._json(HTTPStatus.OK, {"id": receipt.id, "state": receipt.state, "message": receipt.message})
+
+            def _create_delete_proposal(self) -> None:
+                payload = self._body()
+                note_id = payload.get("note_id") if isinstance(payload, dict) else None
+                if outer._notes is None or not isinstance(note_id, str) or outer._notes.read(note_id) is None:
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_note"})
+                try:
+                    turn = outer._runtime.receive(f"Excluir nota local: {note_id}")
+                    proposal = ActionProposal("notes", "delete", {"note_id": note_id}, "Excluir esta nota do armazenamento local.")
+                    request = outer._runtime.request_approval(turn.id, proposal)
+                except (TypeError, ValueError, RuntimeError):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_note"})
+                outer._note_requests[request.approval_id] = request
+                return self._json(HTTPStatus.CREATED, self._approval_payload(request))
 
             @staticmethod
             def _approval_payload(request: ApprovalRequest) -> dict[str, Any]:
