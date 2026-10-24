@@ -1,6 +1,7 @@
 """Núcleo portátil do Jarvis 3.0."""
 
 from .capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
+from .backups import BackupError, LocalBackupService
 from .conversation import ConversationMessage, ConversationRole, DeterministicResponder
 from .approvals import ApprovalError, ApprovalStore, AuthorizedAction
 from .receipts import EffectState, ExecutionReceipt
@@ -16,6 +17,8 @@ __all__ = [
     "CapabilityRegistry",
     "CapabilityState",
     "CapabilityStatus",
+    "BackupError",
+    "LocalBackupService",
     "ConversationMessage",
     "ConversationResult",
     "ConversationRole",
