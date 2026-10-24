@@ -54,3 +54,5 @@ export const getProductivity = () => invoke<Productivity>("productivity_summary"
 export const createBackup = () => invoke<{ path: string }>("create_backup");
 export const previewBackup = (path: string) => invoke<{ created_at: string | null; files: string[] }>("preview_backup", { path });
 export const restoreBackup = (path: string) => invoke<{ safety_backup: string }>("restore_backup", { path });
+export type AuditEntry = { kind: string; state: string; message: string; occurred_at: string };
+export const getAuditLog = () => invoke<AuditEntry[]>("audit_log");
