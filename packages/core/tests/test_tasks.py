@@ -1,6 +1,7 @@
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from datetime import date
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
@@ -46,3 +47,10 @@ class LocalTaskExecutorTests(unittest.TestCase):
             self.assertEqual(executor.list()[0]["title"], "Nova")
             self.assertEqual(executor(ActionProposal("tasks", "delete", {"task_id": created.id}, "Excluir.")).state, EffectState.CONFIRMED)
             self.assertEqual(executor.list(), ())
+
+    def test_summary_counts_deadlines_without_mutating_tasks(self):
+        with TemporaryDirectory() as temporary:
+            executor = LocalTaskExecutor(Path(temporary).resolve())
+            for title, due in (("vencida", "2026-10-23"), ("hoje", "2026-10-24"), ("semana", "2026-10-30")):
+                executor(ActionProposal("tasks", "create", {"title": title, "due_date": due}, "Criar."))
+            self.assertEqual(executor.summary(today=date(2026, 10, 24)), {"open": 3, "completed": 0, "overdue": 1, "due_today": 1, "due_next_7_days": 1})
