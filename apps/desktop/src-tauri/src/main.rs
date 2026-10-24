@@ -164,7 +164,7 @@ struct ContextProposal { approval_id: String, entries: Vec<MemoryEntry> }
 struct ContextConfirmation { context_id: String, message: String }
 #[derive(Deserialize)]
 struct MemoryList { entries: Vec<MemoryEntry> }
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct MemorySettings { conversation_retention: u32 }
 #[derive(Deserialize)]
 struct MemoryExclusionWire { approval_id: String, token: String, entry: MemoryEntry }
