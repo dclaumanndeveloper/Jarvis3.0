@@ -6,7 +6,7 @@ capacidade removida por estar ausente do primeiro release: ela permanece
 
 | Capacidade do 2.0 | Fonte no 2.0 | Estado no 3.0 | Regra de migração |
 | --- | --- | --- | --- |
-| Conversa, contexto e turnos | `jarvis/application`, `jarvis/core` | em andamento | contratos de turno adicionados; adaptadores ainda pendentes |
+| Conversa, contexto e turnos | `jarvis/application`, `jarvis/core` | em andamento | contratos e journal SQLite adicionados; adaptadores ainda pendentes |
 | Comandos e confirmação | `jarvis/commands`, `execution_service.py` | em andamento | fluxo capability → proposta → token → recibo adicionado; adaptadores reais ainda pendentes |
 | Planos, tarefas e rotinas | `jarvis/application/task_*.py` | planejada | nunca reexecutar efeito incerto automaticamente |
 | IA cloud/local/Ollama | `jarvis/ai` | planejada | capability isolada; cloud não autoriza ações |
@@ -17,7 +17,7 @@ capacidade removida por estar ausente do primeiro release: ela permanece
 | Telegram, calendário, pesquisa e MCP | `jarvis/services/integrations` | planejada | cada integração requer capability e autorização |
 | Plugins e skills | `jarvis/services/plugins`, `services/agents` | planejada | fonte, hash e permissão explícitos |
 | Saúde, produtividade, projetos e agenda | `jarvis/services/health`, `productivity` | planejada | preservar dados e fluxos antes de ativar UI |
-| Backup, restauração e observabilidade | `jarvis/services/storage`, `observability` | planejada | migrar com testes de corrupção e recuperação |
+| Backup, restauração e observabilidade | `jarvis/services/storage`, `observability` | em andamento | journal SQLite detecta corrupção e preserva o arquivo; backup/restauração ainda pendentes |
 
 ## Critério para marcar uma capacidade como migrada
 

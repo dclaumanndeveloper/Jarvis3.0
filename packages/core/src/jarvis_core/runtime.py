@@ -9,6 +9,7 @@ from .approvals import ApprovalStore
 from .capabilities import CapabilityRegistry, CapabilityState
 from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal, Turn, TurnStatus
+from .storage import InMemoryRuntimeStore, RuntimeStore
 
 
 class ActionExecutor(Protocol):
@@ -40,15 +41,22 @@ class CoreRuntime:
     produzido um efeito antes de lançar.
     """
 
-    def __init__(self, capabilities: CapabilityRegistry, approvals: ApprovalStore | None = None) -> None:
+    def __init__(
+        self, capabilities: CapabilityRegistry, approvals: ApprovalStore | None = None, store: RuntimeStore | None = None
+    ) -> None:
         self._capabilities = capabilities
         self._approvals = approvals or ApprovalStore()
+        self._store = store or InMemoryRuntimeStore()
+        # Tokens are intentionally memory-only. A restarted runtime must not
+        # revive prior consent even if its audit history remains available.
+        self._store.invalidate_pending_approvals()
         self._turns: dict[str, Turn] = {}
         self._executors: dict[str, ActionExecutor] = {}
 
     def receive(self, text: str) -> Turn:
         turn = Turn(text)
         self._turns[turn.id] = turn
+        self._store.save_turn(turn)
         return turn
 
     def register_executor(self, capability: str, executor: ActionExecutor) -> None:
@@ -64,11 +72,14 @@ class CoreRuntime:
             raise RuntimeError("A capability não possui executor registrado.")
         approval_id, token = self._approvals.issue(proposal)
         self._turns[turn.id] = Turn(turn.text, TurnStatus.AWAITING_APPROVAL, turn.id)
+        self._store.save_turn(self._turns[turn.id])
+        self._store.record_approval(approval_id, turn.id, proposal)
         return ApprovalRequest(turn.id, proposal, approval_id, token)
 
     def confirm_and_execute(self, request: ApprovalRequest) -> ExecutionReceipt:
         turn = self._turn(request.turn_id, TurnStatus.AWAITING_APPROVAL)
         authorized = self._approvals.confirm(request.proposal, request.approval_id, request.token)
+        self._store.consume_approval(authorized.approval_id)
         status = self._capabilities.status(authorized.proposal.capability)
         if status.state is not CapabilityState.READY:
             receipt = ExecutionReceipt(
@@ -79,16 +90,18 @@ class CoreRuntime:
         else:
             receipt = self._dispatch(authorized.proposal)
         self._turns[turn.id] = Turn(turn.text, TurnStatus.RESPONDED, turn.id)
+        self._store.complete_turn(self._turns[turn.id], receipt)
         return receipt
 
     def turn(self, turn_id: str) -> Turn:
-        return self._turns[turn_id]
+        turn = self._turns.get(turn_id) or self._store.get_turn(turn_id)
+        if turn is None:
+            raise RuntimeError("Turno inexistente.")
+        self._turns[turn.id] = turn
+        return turn
 
     def _turn(self, turn_id: str, expected: TurnStatus) -> Turn:
-        try:
-            turn = self._turns[turn_id]
-        except KeyError as exc:
-            raise RuntimeError("Turno inexistente.") from exc
+        turn = self.turn(turn_id)
         if turn.status is not expected:
             raise RuntimeError("Turno não está no estado esperado.")
         return turn
