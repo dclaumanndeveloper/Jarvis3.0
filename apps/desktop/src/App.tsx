@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { AuditEntry, Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, RoutineItem, TaskItem, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, getAuditLog, getConversationHistory, getCoreHealth, getProductivity, listNotes, listRoutines, listTasks, previewBackup, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, submitTurn } from "./core";
+import { AlertItem, AuditEntry, Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, RoutineItem, TaskItem, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getProductivity, listNotes, listRoutines, listTasks, previewBackup, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, submitTurn } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -33,6 +33,7 @@ export function App() {
   const [searchText, setSearchText] = useState("");
   const [searchResult, setSearchResult] = useState<{ notes: NoteListItem[]; tasks: TaskItem[] } | null>(null);
   const [routines, setRoutines] = useState<RoutineItem[]>([]); const [routineTitle,setRoutineTitle]=useState(""); const [routineFrequency,setRoutineFrequency]=useState("weekly"); const [routineProposal,setRoutineProposal]=useState<NoteProposal|null>(null); const [routineMode,setRoutineMode]=useState<"create"|"task"|null>(null);
+  const [alerts, setAlerts] = useState<AlertItem[]>([]); const [dismissedAlerts, setDismissedAlerts] = useState<Set<string>>(new Set());
 
   async function refreshNotes() {
     setNotes(await listNotes());
@@ -49,6 +50,7 @@ export function App() {
       setProductivity(await getProductivity());
       setAuditEntries(await getAuditLog());
       setRoutines(await listRoutines());
+      setAlerts(await getLocalAlerts());
       setNotice("Core local conectado.");
     } catch {
       setNotice("Core local indisponível. Nenhuma ação será executada.");
@@ -178,6 +180,7 @@ export function App() {
       <section><h2>Backup local</h2><p>Exporta notas, tarefas e banco local para um ZIP.</p><button type="button" onClick={() => void onBackup()}>Criar backup ZIP</button><hr /><label htmlFor="restore-path">Restaurar de um ZIP</label><input id="restore-path" value={backupPath} onChange={(event) => setBackupPath(event.target.value)} placeholder="C:\\caminho\\backup.zip" /><button type="button" onClick={() => void onPreviewBackup()} disabled={!backupPath.trim()}>Ver prévia</button>{backupPreview && <div className="proposal"><p>Backup de {backupPreview.created_at ?? "data desconhecida"}, com {backupPreview.files.length} arquivos.</p><button type="button" className="danger" onClick={() => void onRestoreBackup()}>Confirmar restauração</button></div>}</section>
 
       {productivity && <section aria-labelledby="productivity-heading"><h2 id="productivity-heading">Produtividade local</h2><div className="metrics"><span>Abertas: {productivity.open}</span><span>Concluídas: {productivity.completed}</span><span>Vencidas: {productivity.overdue}</span><span>Hoje: {productivity.due_today}</span><span>Próximos 7 dias: {productivity.due_next_7_days}</span></div></section>}
+      <section><h2>Alertas locais</h2><ul className="audit">{alerts.filter((alert)=>!dismissedAlerts.has(alert.id)).length===0?<li>Nenhum alerta ativo.</li>:alerts.filter((alert)=>!dismissedAlerts.has(alert.id)).map((alert)=><li key={alert.id}><strong>{alert.kind === "overdue" ? "Vencida" : alert.kind === "today" ? "Hoje" : "Próxima"}</strong><span>{alert.title} · prazo: {alert.due_date}</span><button type="button" onClick={()=>setDismissedAlerts((current)=>new Set([...current,alert.id]))}>Dispensar nesta sessão</button></li>)}</ul></section>
       <section aria-labelledby="audit-heading"><h2 id="audit-heading">Auditoria local</h2><ul className="audit">{auditEntries.length === 0 ? <li>Nenhuma ação registrada.</li> : auditEntries.map((entry, index) => <li key={`${entry.occurred_at}-${index}`}><strong>{entry.kind} · {entry.state}</strong><span>{entry.message}</span><small>{entry.occurred_at}</small></li>)}</ul></section>
 
       <section aria-labelledby="capabilities-heading">
