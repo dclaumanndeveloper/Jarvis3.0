@@ -5,6 +5,7 @@ from __future__ import annotations
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from datetime import datetime
+from dataclasses import dataclass
 import ipaddress
 import json
 from pathlib import Path
@@ -26,6 +27,12 @@ from .memory import LocalMemoryIndex, MemoryError
 
 class LocalApiError(ValueError):
     """A configuração da API local não atende ao limite de segurança."""
+
+
+@dataclass(frozen=True, slots=True)
+class _ContextRequest:
+    token: str
+    context: str
 
 
 class _LocalHTTPServer(HTTPServer):
@@ -65,6 +72,8 @@ class LocalApiServer:
         self._server: _LocalHTTPServer | None = None
         self._thread: Thread | None = None
         self._note_requests: dict[str, ApprovalRequest] = {}
+        self._context_requests: dict[str, _ContextRequest] = {}
+        self._confirmed_contexts: dict[str, str] = {}
 
     @property
     def token(self) -> str:
@@ -199,6 +208,8 @@ class LocalApiServer:
                     return self._json(HTTPStatus.CREATED, {"path": str(path)})
                 if route.path == "/v1/note-proposals":
                     return self._create_note_proposal()
+                if route.path == "/v1/context-proposals":
+                    return self._create_context_proposal()
                 if route.path == "/v1/routine-proposals": return self._routine_create()
                 if route.path == "/v1/routine-deletions": return self._routine_delete()
                 if route.path == "/v1/routine-task-proposals": return self._routine_task()
@@ -224,20 +235,76 @@ class LocalApiServer:
                     return self._confirm_note(route.path)
                 if route.path.startswith("/v1/routine-") and route.path.endswith("/confirm"):
                     return self._confirm_note(route.path)
+                if route.path.startswith("/v1/context-proposals/") and route.path.endswith("/confirm"):
+                    return self._confirm_context(route.path)
+                if route.path.startswith("/v1/contexts/") and route.path.endswith("/discard"):
+                    return self._discard_context(route.path)
                 if route.path != "/v1/turns":
                     return self._json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
                 payload = self._body()
                 if payload is None:
                     return
                 text = payload.get("text") if isinstance(payload, dict) else None
+                context_id = payload.get("context_id") if isinstance(payload, dict) else None
+                if context_id is not None and not isinstance(context_id, str):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
+                context = "" if context_id is None else outer._confirmed_contexts.pop(context_id, None)
+                if context is None:
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
                 try:
-                    result = outer._runtime.process_turn(text)
+                    result = outer._runtime.process_turn(text, context=context)
                 except (TypeError, ValueError):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_turn"})
                 self._json(HTTPStatus.CREATED, {"id": result.turn.id, "status": result.turn.status, "response": {
                     "id": result.response.id, "turn_id": result.response.turn_id, "role": result.response.role,
                     "content": result.response.content, "kind": result.response.kind,
                 }})
+
+            def _create_context_proposal(self) -> None:
+                payload = self._body()
+                entry_ids = payload.get("entry_ids") if isinstance(payload, dict) else None
+                if (
+                    outer._memory is None or outer._notes is None or outer._tasks is None
+                    or not isinstance(entry_ids, list) or not 1 <= len(entry_ids) <= 8
+                    or any(not isinstance(entry_id, str) or len(entry_id) > 100 for entry_id in entry_ids)
+                ):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
+                if outer._capabilities.status("local_ai").state.value != "ready":
+                    return self._json(HTTPStatus.CONFLICT, {"error": "local_ai_unavailable"})
+                try:
+                    outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100))
+                    selected = outer._memory.entries(entry_ids)
+                except MemoryError:
+                    return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
+                if len(selected) != len(set(entry_ids)):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
+                context = "\n\n".join(f"[{entry.source}] {entry.title}:\n{entry.excerpt}" for entry in selected)
+                if not context or len(context) > 6_000:
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
+                approval_id, token = token_urlsafe(16), token_urlsafe(32)
+                outer._context_requests[approval_id] = _ContextRequest(token, context)
+                return self._json(HTTPStatus.CREATED, {
+                    "approval_id": approval_id,
+                    "token": token,
+                    "entries": [{"id": entry.id, "source": entry.source, "title": entry.title, "excerpt": entry.excerpt} for entry in selected],
+                })
+
+            def _confirm_context(self, path: str) -> None:
+                approval_id = path.rsplit("/", 1)[0].rsplit("/", 1)[-1]
+                payload = self._body()
+                token = payload.get("token") if isinstance(payload, dict) else None
+                request = outer._context_requests.pop(approval_id, None)
+                if request is None or not isinstance(token, str) or not compare_digest(token, request.token):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
+                context_id = token_urlsafe(24)
+                outer._confirmed_contexts[context_id] = request.context
+                return self._json(HTTPStatus.OK, {"context_id": context_id, "message": "Contexto confirmado para a próxima pergunta."})
+
+            def _discard_context(self, path: str) -> None:
+                context_id = path.rsplit("/", 1)[0].rsplit("/", 1)[-1]
+                if outer._confirmed_contexts.pop(context_id, None) is None:
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
+                return self._json(HTTPStatus.OK, {"message": "Contexto descartado."})
 
             def _backup_preview(self) -> None:
                 payload = self._body(); path = payload.get("path") if isinstance(payload, dict) else None
