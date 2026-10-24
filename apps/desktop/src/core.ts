@@ -13,9 +13,19 @@ export type CoreHealth = {
 
 export type TurnCreated = {
   id: string;
-  status: "received";
+  status: "responded";
+  response: ConversationMessage;
+};
+
+export type ConversationMessage = {
+  id: string;
+  turn_id: string;
+  role: "user" | "assistant";
+  content: string;
+  kind: "deterministic";
 };
 
 // The token and URL remain in Rust memory. React only invokes named commands.
 export const getCoreHealth = () => invoke<CoreHealth>("core_health");
 export const submitTurn = (text: string) => invoke<TurnCreated>("submit_turn", { text });
+export const getConversationHistory = () => invoke<ConversationMessage[]>("conversation_history");

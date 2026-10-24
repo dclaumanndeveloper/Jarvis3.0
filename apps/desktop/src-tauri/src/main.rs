@@ -51,6 +51,21 @@ struct CoreHealth {
 struct TurnCreated {
     id: String,
     status: String,
+    response: ConversationMessage,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ConversationMessage {
+    id: String,
+    turn_id: String,
+    role: String,
+    content: String,
+    kind: String,
+}
+
+#[derive(Deserialize)]
+struct ConversationHistory {
+    messages: Vec<ConversationMessage>,
 }
 
 #[derive(Serialize)]
@@ -166,6 +181,21 @@ async fn submit_turn(state: State<'_, AppState>, text: String) -> Result<TurnCre
     response.json().await.map_err(|_| "Resposta inválida do core local.".into())
 }
 
+#[tauri::command]
+async fn conversation_history(state: State<'_, AppState>) -> Result<Vec<ConversationMessage>, String> {
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client
+        .client
+        .get(endpoint(&client, "/v1/conversation?limit=100")?)
+        .bearer_auth(&client.token)
+        .send()
+        .await
+        .map_err(|_| "Core local indisponível.")?
+        .error_for_status()
+        .map_err(|_| "Core local recusou a solicitação.")?;
+    Ok(response.json::<ConversationHistory>().await.map_err(|_| "Resposta inválida do core local.")?.messages)
+}
+
 fn main() {
     let launched = core_client_from_environment().map(|client| (client, None)).or_else(|| {
         launch_core_from_environment().map(|(client, process)| (client, Some(process)))
@@ -173,7 +203,7 @@ fn main() {
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
         .manage(AppState { core: Mutex::new(core), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn])
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }

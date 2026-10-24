@@ -7,6 +7,7 @@ from typing import Protocol
 
 from .approvals import ApprovalStore
 from .capabilities import CapabilityRegistry, CapabilityState
+from .conversation import ConversationMessage, ConversationRole, DeterministicResponder
 from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal, Turn, TurnStatus
 from .storage import InMemoryRuntimeStore, RuntimeStore
@@ -28,6 +29,12 @@ class ApprovalRequest:
     token: str = field(repr=False)
 
 
+@dataclass(frozen=True, slots=True)
+class ConversationResult:
+    turn: Turn
+    response: ConversationMessage
+
+
 class RuntimeError(ValueError):
     """O fluxo solicitado viola o ciclo de vida seguro de um turno."""
 
@@ -42,11 +49,13 @@ class CoreRuntime:
     """
 
     def __init__(
-        self, capabilities: CapabilityRegistry, approvals: ApprovalStore | None = None, store: RuntimeStore | None = None
+        self, capabilities: CapabilityRegistry, approvals: ApprovalStore | None = None, store: RuntimeStore | None = None,
+        responder: DeterministicResponder | None = None,
     ) -> None:
         self._capabilities = capabilities
         self._approvals = approvals or ApprovalStore()
         self._store = store or InMemoryRuntimeStore()
+        self._responder = responder or DeterministicResponder(capabilities)
         # Tokens are intentionally memory-only. A restarted runtime must not
         # revive prior consent even if its audit history remains available.
         self._store.invalidate_pending_approvals()
@@ -58,6 +67,18 @@ class CoreRuntime:
         self._turns[turn.id] = turn
         self._store.save_turn(turn)
         return turn
+
+    def process_turn(self, text: str) -> ConversationResult:
+        turn = self.receive(text)
+        response = ConversationMessage(turn.id, ConversationRole.ASSISTANT, self._responder.reply(turn.text))
+        messages = (ConversationMessage(turn.id, ConversationRole.USER, turn.text), response)
+        responded = Turn(turn.text, TurnStatus.RESPONDED, turn.id)
+        self._store.complete_conversation(responded, messages)
+        self._turns[turn.id] = responded
+        return ConversationResult(responded, response)
+
+    def recent_messages(self, limit: int = 100) -> tuple[ConversationMessage, ...]:
+        return self._store.recent_messages(limit)
 
     def register_executor(self, capability: str, executor: ActionExecutor) -> None:
         if not isinstance(capability, str) or not capability.isidentifier() or not callable(executor):

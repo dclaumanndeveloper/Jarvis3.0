@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Capability, getCoreHealth, submitTurn } from "./core";
+import { Capability, ConversationMessage, getConversationHistory, getCoreHealth, submitTurn } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -13,11 +13,13 @@ export function App() {
   const [text, setText] = useState("");
   const [notice, setNotice] = useState("Conectando ao core local…");
   const [busy, setBusy] = useState(false);
+  const [messages, setMessages] = useState<ConversationMessage[]>([]);
 
   async function refresh() {
     try {
       const health = await getCoreHealth();
       setCapabilities(health.capabilities);
+      setMessages(await getConversationHistory());
       setNotice("Core local conectado.");
     } catch {
       setNotice("Core local indisponível. Nenhuma ação será executada.");
@@ -35,8 +37,11 @@ export function App() {
     setBusy(true);
     try {
       const turn = await submitTurn(request);
+      setMessages((current) => [...current, {
+        id: `${turn.id}-user`, turn_id: turn.id, role: "user", content: request, kind: "deterministic"
+      }, turn.response]);
       setText("");
-      setNotice(`Turno ${turn.id.slice(0, 8)} recebido; ainda não há ação automática.`);
+      setNotice(`Turno ${turn.id.slice(0, 8)} respondido localmente; nenhuma ação foi executada.`);
     } catch {
       setNotice("Não foi possível enviar o turno ao core local.");
     } finally {
@@ -67,6 +72,18 @@ export function App() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section aria-labelledby="conversation-heading">
+        <h2 id="conversation-heading">Conversa local</h2>
+        <div className="conversation" aria-labelledby="conversation-heading" aria-live="polite">
+          {messages.length === 0 ? <p>Nenhuma conversa anterior nesta sessão.</p> : messages.map((message) => (
+            <article key={message.id} className={`message message-${message.role}`}>
+              <strong>{message.role === "user" ? "Você" : "Jarvis"}</strong>
+              <p>{message.content}</p>
+            </article>
+          ))}
+        </div>
       </section>
 
       <section aria-labelledby="turn-heading">
