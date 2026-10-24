@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { AlertItem, AuditEntry, Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, RoutineItem, TaskItem, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getProductivity, listNotes, listRoutines, listTasks, previewBackup, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, submitTurn } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
@@ -34,6 +35,8 @@ export function App() {
   const [searchResult, setSearchResult] = useState<{ notes: NoteListItem[]; tasks: TaskItem[] } | null>(null);
   const [routines, setRoutines] = useState<RoutineItem[]>([]); const [routineTitle,setRoutineTitle]=useState(""); const [routineFrequency,setRoutineFrequency]=useState("weekly"); const [routineProposal,setRoutineProposal]=useState<NoteProposal|null>(null); const [routineMode,setRoutineMode]=useState<"create"|"task"|null>(null);
   const [alerts, setAlerts] = useState<AlertItem[]>([]); const [dismissedAlerts, setDismissedAlerts] = useState<Set<string>>(new Set());
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => localStorage.getItem("jarvis.notifications") === "true");
+  const [notifiedAlerts, setNotifiedAlerts] = useState<Set<string>>(new Set());
 
   async function refreshNotes() {
     setNotes(await listNotes());
@@ -145,6 +148,22 @@ export function App() {
     void refresh();
   }, []);
 
+  useEffect(() => {
+    if (!notificationsEnabled) return;
+    const active = alerts.filter((alert) => alert.kind === "overdue" || alert.kind === "today").filter((alert) => !notifiedAlerts.has(alert.id));
+    active.forEach((alert) => sendNotification({ title: "Jarvis 3", body: `${alert.kind === "overdue" ? "Tarefa vencida" : "Prazo hoje"}: ${alert.title}` }));
+    if (active.length) setNotifiedAlerts((current) => new Set([...current, ...active.map((alert) => alert.id)]));
+  }, [alerts, notificationsEnabled, notifiedAlerts]);
+
+  async function onNotifications(enabled: boolean) {
+    if (enabled) {
+      const granted = await isPermissionGranted() || await requestPermission() === "granted";
+      if (!granted) { setNotice("Permissão de notificação não concedida."); return; }
+    }
+    localStorage.setItem("jarvis.notifications", String(enabled)); setNotificationsEnabled(enabled);
+  }
+  async function onTestNotification() { if (notificationsEnabled) sendNotification({ title: "Jarvis 3", body: "Notificações locais estão ativas." }); }
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     const request = text.trim();
@@ -181,6 +200,7 @@ export function App() {
 
       {productivity && <section aria-labelledby="productivity-heading"><h2 id="productivity-heading">Produtividade local</h2><div className="metrics"><span>Abertas: {productivity.open}</span><span>Concluídas: {productivity.completed}</span><span>Vencidas: {productivity.overdue}</span><span>Hoje: {productivity.due_today}</span><span>Próximos 7 dias: {productivity.due_next_7_days}</span></div></section>}
       <section><h2>Alertas locais</h2><ul className="audit">{alerts.filter((alert)=>!dismissedAlerts.has(alert.id)).length===0?<li>Nenhum alerta ativo.</li>:alerts.filter((alert)=>!dismissedAlerts.has(alert.id)).map((alert)=><li key={alert.id}><strong>{alert.kind === "overdue" ? "Vencida" : alert.kind === "today" ? "Hoje" : "Próxima"}</strong><span>{alert.title} · prazo: {alert.due_date}</span><button type="button" onClick={()=>setDismissedAlerts((current)=>new Set([...current,alert.id]))}>Dispensar nesta sessão</button></li>)}</ul></section>
+      <section><h2>Notificações locais</h2><label className="toggle"><input type="checkbox" checked={notificationsEnabled} onChange={(event) => void onNotifications(event.target.checked)} /> Ativar notificações do Windows</label><button type="button" onClick={() => void onTestNotification()} disabled={!notificationsEnabled}>Testar notificação</button></section>
       <section aria-labelledby="audit-heading"><h2 id="audit-heading">Auditoria local</h2><ul className="audit">{auditEntries.length === 0 ? <li>Nenhuma ação registrada.</li> : auditEntries.map((entry, index) => <li key={`${entry.occurred_at}-${index}`}><strong>{entry.kind} · {entry.state}</strong><span>{entry.message}</span><small>{entry.occurred_at}</small></li>)}</ul></section>
 
       <section aria-labelledby="capabilities-heading">
