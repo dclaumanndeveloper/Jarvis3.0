@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Capability, ConversationMessage, NoteListItem, NoteProposal, confirmNote, confirmNoteDeletion, getConversationHistory, getCoreHealth, listNotes, proposeNote, proposeNoteDeletion, readNote, submitTurn } from "./core";
+import { Capability, ConversationMessage, NoteListItem, NoteProposal, TaskItem, confirmNote, confirmNoteDeletion, confirmTaskCompletion, confirmTaskCreation, getConversationHistory, getCoreHealth, listNotes, listTasks, proposeNote, proposeNoteDeletion, proposeTask, proposeTaskCompletion, readNote, submitTurn } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -19,10 +19,15 @@ export function App() {
   const [notes, setNotes] = useState<NoteListItem[]>([]);
   const [openedNote, setOpenedNote] = useState<string | null>(null);
   const [deleteProposal, setDeleteProposal] = useState<NoteProposal | null>(null);
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskProposal, setTaskProposal] = useState<NoteProposal | null>(null);
+  const [taskProposalKind, setTaskProposalKind] = useState<"create" | "complete" | null>(null);
 
   async function refreshNotes() {
     setNotes(await listNotes());
   }
+  async function refreshTasks() { setTasks(await listTasks()); }
 
   async function refresh() {
     try {
@@ -30,10 +35,33 @@ export function App() {
       setCapabilities(health.capabilities);
       setMessages(await getConversationHistory());
       await refreshNotes();
+      await refreshTasks();
       setNotice("Core local conectado.");
     } catch {
       setNotice("Core local indisponível. Nenhuma ação será executada.");
     }
+  }
+
+  async function onProposeTask(event: FormEvent) {
+    event.preventDefault(); if (!taskTitle.trim() || busy) return;
+    setBusy(true);
+    try { setTaskProposal(await proposeTask(taskTitle.trim())); setTaskProposalKind("create"); setNotice("Confirme para criar a tarefa local."); }
+    catch { setNotice("Não foi possível preparar a tarefa."); }
+    finally { setBusy(false); }
+  }
+  async function onCompleteTask(taskId: string) {
+    if (busy) return; setBusy(true);
+    try { setTaskProposal(await proposeTaskCompletion(taskId)); setTaskProposalKind("complete"); setNotice("Confirme para concluir a tarefa."); }
+    catch { setNotice("Não foi possível preparar a conclusão."); }
+    finally { setBusy(false); }
+  }
+  async function onConfirmTask() {
+    if (!taskProposal || !taskProposalKind || busy) return; setBusy(true);
+    try {
+      const receipt = taskProposalKind === "create" ? await confirmTaskCreation(taskProposal.approval_id) : await confirmTaskCompletion(taskProposal.approval_id);
+      setNotice(receipt.message); setTaskTitle(""); setTaskProposal(null); setTaskProposalKind(null); await refreshTasks();
+    } catch { setTaskProposal(null); setTaskProposalKind(null); setNotice("A aprovação da tarefa falhou ou expirou."); }
+    finally { setBusy(false); }
   }
 
   async function onProposeNote(event: FormEvent) {
@@ -177,6 +205,22 @@ export function App() {
         </ul>
         {openedNote && <pre className="note-content">{openedNote}</pre>}
         {deleteProposal && <div className="proposal" role="status"><p>{deleteProposal.summary}</p><button type="button" className="danger" onClick={() => void onConfirmDeletion()} disabled={busy}>Confirmar exclusão</button></div>}
+      </section>
+
+      <section aria-labelledby="tasks-heading">
+        <h2 id="tasks-heading">Tarefas locais</h2>
+        <form onSubmit={onProposeTask}>
+          <label htmlFor="task">Nova tarefa</label>
+          <input id="task" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} maxLength={500} />
+          <button type="submit" disabled={busy || !taskTitle.trim() || taskProposal !== null}>Preparar tarefa</button>
+        </form>
+        <ul className="saved-notes">
+          {tasks.length === 0 ? <li>Nenhuma tarefa salva.</li> : tasks.map((task) => <li key={task.id}>
+            <span className={task.status === "completed" ? "completed" : ""}>{task.title}</span>
+            {task.status === "open" && <button type="button" onClick={() => void onCompleteTask(task.id)} disabled={busy || taskProposal !== null}>Concluir</button>}
+          </li>)}
+        </ul>
+        {taskProposal && <div className="proposal" role="status"><p>{taskProposal.summary}</p><button type="button" onClick={() => void onConfirmTask()} disabled={busy}>Confirmar</button></div>}
       </section>
     </main>
   );
