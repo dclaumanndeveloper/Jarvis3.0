@@ -125,6 +125,9 @@ struct TaskItem { id: String, title: String, status: String, due_date: String }
 #[derive(Deserialize)]
 struct TaskList { tasks: Vec<TaskItem> }
 
+#[derive(Deserialize, Serialize)]
+struct Productivity { open: u32, completed: u32, overdue: u32, due_today: u32, due_next_7_days: u32 }
+
 #[derive(Deserialize)]
 struct Handshake {
     url: String,
@@ -332,6 +335,14 @@ async fn list_tasks(state: State<'_, AppState>) -> Result<Vec<TaskItem>, String>
 }
 
 #[tauri::command]
+async fn productivity_summary(state: State<'_, AppState>) -> Result<Productivity, String> {
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.get(endpoint(&client, "/v1/productivity")?).bearer_auth(&client.token).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Painel indisponível.")?;
+    response.json().await.map_err(|_| "Resposta inválida do core local.".into())
+}
+
+#[tauri::command]
 async fn propose_task(state: State<'_, AppState>, title: String, due_date: Option<String>) -> Result<NoteProposal, String> {
     if title.trim().is_empty() || title.len() > 500 { return Err("Tarefa inválida.".into()); }
     task_proposal(state, "/v1/task-proposals", serde_json::json!({ "title": title.trim(), "due_date": due_date.filter(|value| !value.is_empty()) })).await
@@ -382,7 +393,7 @@ fn main() {
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
         .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
