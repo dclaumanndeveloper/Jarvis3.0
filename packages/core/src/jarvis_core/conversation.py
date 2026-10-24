@@ -28,7 +28,7 @@ class ConversationMessage:
     def __post_init__(self) -> None:
         if not isinstance(self.turn_id, str) or not self.turn_id or not isinstance(self.content, str) or not self.content.strip():
             raise ValueError("Mensagem de conversa inválida.")
-        if len(self.content) > 10_000 or self.kind != "deterministic":
+        if len(self.content) > 10_000 or self.kind not in {"deterministic", "local_ai"}:
             raise ValueError("Mensagem de conversa excede o contrato local.")
 
 
@@ -53,6 +53,9 @@ class DeterministicResponder:
         if any(query.startswith(word) for word in ("oi", "olá", "ola", "bom dia", "boa tarde", "boa noite")):
             return f"Olá. {self._availability_note()}"
         return f"Recebi sua solicitação. {self._availability_note()}"
+
+    def reply_with_kind(self, text: str) -> tuple[str, str]:
+        return self.reply(text), "deterministic"
 
     def _capability_summary(self) -> str:
         snapshot = self._capabilities.snapshot()
@@ -85,6 +88,28 @@ class DeterministicResponder:
         if query and all(character in "0123456789.+-*/%() pie" for character in query):
             return query.replace(" ", "").replace(",", ".")
         return None
+
+
+class LocalAIResponder:
+    """Usa inferência local somente para texto; falhas retornam ao modo seguro."""
+
+    _DETERMINISTIC_QUERIES = ("calcule", "quanto é", "status", "capability", "hora", "data", "ajuda")
+
+    def __init__(self, fallback: DeterministicResponder, client: object) -> None:
+        self._fallback = fallback
+        self._client = client
+
+    def reply_with_kind(self, text: str) -> tuple[str, str]:
+        if any(token in text.casefold() for token in self._DETERMINISTIC_QUERIES):
+            return self._fallback.reply_with_kind(text)
+        try:
+            response = self._client.generate(text)  # type: ignore[attr-defined]
+        except Exception:
+            return self._fallback.reply_with_kind(text)
+        return response, "local_ai"
+
+    def reply(self, text: str) -> str:
+        return self.reply_with_kind(text)[0]
 
 
 class _SafeArithmetic:

@@ -6,7 +6,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
-from jarvis_core.conversation import DeterministicResponder
+from jarvis_core.conversation import DeterministicResponder, LocalAIResponder
 from jarvis_core.runtime import CoreRuntime
 from jarvis_core.storage import InMemoryRuntimeStore
 from jarvis_core.turns import TurnStatus
@@ -53,3 +53,24 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(result.turn.status, TurnStatus.RESPONDED)
         self.assertFalse(called)
         self.assertEqual([message.role for message in runtime.recent_messages()], ["user", "assistant"])
+
+    def test_local_ai_response_is_labeled_without_gaining_action_access(self):
+        class Client:
+            def generate(self, text):
+                self.text = text
+                return "Resposta do modelo local."
+
+        responder = LocalAIResponder(DeterministicResponder(self.registry), Client())
+        content, kind = responder.reply_with_kind("explique a fotossíntese")
+
+        self.assertEqual(content, "Resposta do modelo local.")
+        self.assertEqual(kind, "local_ai")
+
+    def test_local_ai_failure_and_calculation_fall_back_to_deterministic_mode(self):
+        class UnavailableClient:
+            def generate(self, _text):
+                raise RuntimeError("offline")
+
+        responder = LocalAIResponder(DeterministicResponder(self.registry), UnavailableClient())
+        self.assertEqual(responder.reply_with_kind("explique algo")[1], "deterministic")
+        self.assertIn("4", responder.reply("calcule 2 + 2"))
