@@ -71,7 +71,8 @@ class CoreRuntime:
 
     def process_turn(self, text: str) -> ConversationResult:
         turn = self.receive(text)
-        response = ConversationMessage(turn.id, ConversationRole.ASSISTANT, self._responder.reply(turn.text))
+        content, kind = self._responder.reply_with_kind(turn.text)
+        response = ConversationMessage(turn.id, ConversationRole.ASSISTANT, content, kind)
         messages = (ConversationMessage(turn.id, ConversationRole.USER, turn.text), response)
         responded = Turn(turn.text, TurnStatus.RESPONDED, turn.id)
         self._store.complete_conversation(responded, messages)

@@ -19,6 +19,8 @@ from .storage import SQLiteRuntimeStore
 from .tasks import LocalTaskExecutor
 from .backups import LocalBackupService
 from .routines import LocalRoutineExecutor
+from .ollama import OllamaClient, OllamaError
+from .conversation import DeterministicResponder, LocalAIResponder
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -48,11 +50,20 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     """Compõe o core mínimo, inicia loopback e grava o material de sessão."""
     settings = Settings.from_environ(os.environ, home=Path.home())
     capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines"))
-    runtime = CoreRuntime(capabilities, store=SQLiteRuntimeStore(settings.data_dir / "runtime.sqlite3"))
     capabilities.publish(CapabilityStatus("notes", CapabilityState.READY, "Notas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("tasks", CapabilityState.READY, "Tarefas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("routines", CapabilityState.READY, "Rotinas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("voice", CapabilityState.READY, "Push-to-talk local disponível; transcrição ainda não ativada."))
+    responder = DeterministicResponder(capabilities)
+    if settings.local_ai_enabled:
+        client = OllamaClient(settings.ollama_url, settings.ollama_model)
+        try:
+            client.health()
+            capabilities.publish(CapabilityStatus("local_ai", CapabilityState.READY, f"Ollama local: {settings.ollama_model}."))
+            responder = LocalAIResponder(responder, client)
+        except OllamaError:
+            capabilities.publish(CapabilityStatus("local_ai", CapabilityState.DEGRADED, "Ollama local indisponível; fallback determinístico ativo."))
+    runtime = CoreRuntime(capabilities, store=SQLiteRuntimeStore(settings.data_dir / "runtime.sqlite3"), responder=responder)
     notes = LocalNoteExecutor(settings.data_dir / "notes")
     tasks = LocalTaskExecutor(settings.data_dir / "tasks")
     runtime.register_executor("notes", notes)
