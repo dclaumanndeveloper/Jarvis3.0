@@ -119,6 +119,12 @@ struct NoteList { notes: Vec<NoteListItem> }
 #[derive(Deserialize, Serialize)]
 struct NoteContent { content: String }
 
+#[derive(Deserialize, Serialize)]
+struct TaskItem { id: String, title: String, status: String }
+
+#[derive(Deserialize)]
+struct TaskList { tasks: Vec<TaskItem> }
+
 #[derive(Deserialize)]
 struct Handshake {
     url: String,
@@ -307,6 +313,54 @@ async fn confirm_note_deletion(state: State<'_, AppState>, approval_id: String) 
     response.json().await.map_err(|_| "Resposta inválida do core local.".into())
 }
 
+async fn task_proposal(state: State<'_, AppState>, path: &str, body: serde_json::Value) -> Result<NoteProposal, String> {
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.post(endpoint(&client, path)?).bearer_auth(&client.token).json(&body).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "O core recusou a tarefa.")?;
+    let wire = response.json::<NoteApprovalWire>().await.map_err(|_| "Resposta inválida do core local.")?;
+    state.note_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?
+        .insert(wire.approval_id.clone(), NoteApproval { token: wire.token });
+    Ok(NoteProposal { approval_id: wire.approval_id, proposal_id: wire.proposal.id, summary: wire.proposal.summary })
+}
+
+#[tauri::command]
+async fn list_tasks(state: State<'_, AppState>) -> Result<Vec<TaskItem>, String> {
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.get(endpoint(&client, "/v1/tasks")?).bearer_auth(&client.token).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Tarefas locais indisponíveis.")?;
+    Ok(response.json::<TaskList>().await.map_err(|_| "Resposta inválida do core local.")?.tasks)
+}
+
+#[tauri::command]
+async fn propose_task(state: State<'_, AppState>, title: String) -> Result<NoteProposal, String> {
+    if title.trim().is_empty() || title.len() > 500 { return Err("Tarefa inválida.".into()); }
+    task_proposal(state, "/v1/task-proposals", serde_json::json!({ "title": title.trim() })).await
+}
+
+#[tauri::command]
+async fn propose_task_completion(state: State<'_, AppState>, task_id: String) -> Result<NoteProposal, String> {
+    task_proposal(state, "/v1/task-completions", serde_json::json!({ "task_id": task_id })).await
+}
+
+async fn confirm_task(state: State<'_, AppState>, approval_id: String, path: String) -> Result<NoteReceipt, String> {
+    let token = state.note_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.remove(&approval_id)
+        .ok_or("Aprovação ausente ou expirada.")?.token;
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.post(endpoint(&client, &path)?).bearer_auth(&client.token).json(&serde_json::json!({ "token": token })).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Aprovação recusada pelo core.")?;
+    response.json().await.map_err(|_| "Resposta inválida do core local.".into())
+}
+
+#[tauri::command]
+async fn confirm_task_creation(state: State<'_, AppState>, approval_id: String) -> Result<NoteReceipt, String> {
+    confirm_task(state, approval_id.clone(), format!("/v1/task-proposals/{approval_id}/confirm")).await
+}
+
+#[tauri::command]
+async fn confirm_task_completion(state: State<'_, AppState>, approval_id: String) -> Result<NoteReceipt, String> {
+    confirm_task(state, approval_id.clone(), format!("/v1/task-completions/{approval_id}/confirm")).await
+}
+
 fn main() {
     let launched = core_client_from_environment().map(|client| (client, None)).or_else(|| {
         launch_core_from_environment().map(|(client, process)| (client, Some(process)))
@@ -314,7 +368,7 @@ fn main() {
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
         .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion])
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, propose_task, propose_task_completion, confirm_task_creation, confirm_task_completion])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
