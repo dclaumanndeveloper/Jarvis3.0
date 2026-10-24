@@ -34,3 +34,8 @@ export type NoteProposal = { approval_id: string; proposal_id: string; summary: 
 export type NoteReceipt = { state: "confirmed" | "failed" | "uncertain"; message: string };
 export const proposeNote = (content: string) => invoke<NoteProposal>("propose_note", { content });
 export const confirmNote = (approvalId: string) => invoke<NoteReceipt>("confirm_note", { approvalId });
+export type NoteListItem = { id: string; preview: string };
+export const listNotes = () => invoke<NoteListItem[]>("list_notes");
+export const readNote = (noteId: string) => invoke<{ content: string }>("read_note", { noteId });
+export const proposeNoteDeletion = (noteId: string) => invoke<NoteProposal>("propose_note_deletion", { noteId });
+export const confirmNoteDeletion = (approvalId: string) => invoke<NoteReceipt>("confirm_note_deletion", { approvalId });
