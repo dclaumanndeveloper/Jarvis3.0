@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { AlertItem, AuditEntry, Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, RoutineItem, TaskItem, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getProductivity, listNotes, listRoutines, listTasks, previewBackup, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, submitTurn } from "./core";
+import { AlertItem, AuditEntry, Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, RoutineItem, TaskItem, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getProductivity, getVoiceStatus, listNotes, listRoutines, listTasks, previewBackup, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, submitTurn, transcribeVoice } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -8,6 +8,13 @@ const stateLabel: Record<Capability["state"], string> = {
   disabled: "Desativada",
   failed: "Falhou"
 };
+
+async function wavFromBlob(blob: Blob): Promise<number[]> {
+  const context = new AudioContext(); const buffer = await context.decodeAudioData(await blob.arrayBuffer()); const samples = buffer.getChannelData(0); const output = new ArrayBuffer(44 + samples.length * 2); const view = new DataView(output);
+  const write = (offset: number, value: string) => [...value].forEach((character, index) => view.setUint8(offset + index, character.charCodeAt(0)));
+  write(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); write(8, "WAVEfmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, buffer.sampleRate, true); view.setUint32(28, buffer.sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); write(36, "data"); view.setUint32(40, samples.length * 2, true);
+  samples.forEach((sample, index) => view.setInt16(44 + index * 2, Math.max(-1, Math.min(1, sample)) * 0x7fff, true)); await context.close(); return Array.from(new Uint8Array(output));
+}
 
 export function App() {
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
@@ -39,6 +46,7 @@ export function App() {
   const [notifiedAlerts, setNotifiedAlerts] = useState<Set<string>>(new Set());
   const [voiceEnabled, setVoiceEnabled] = useState(() => localStorage.getItem("jarvis.voice") === "true");
   const [recording, setRecording] = useState(false);
+  const [voiceDetail, setVoiceDetail] = useState("Verificando worker local…");
   const recorder = useRef<MediaRecorder | null>(null);
 
   async function refreshNotes() {
@@ -57,6 +65,7 @@ export function App() {
       setAuditEntries(await getAuditLog());
       setRoutines(await listRoutines());
       setAlerts(await getLocalAlerts());
+      setVoiceDetail((await getVoiceStatus()).detail);
       setNotice("Core local conectado.");
     } catch {
       setNotice("Core local indisponível. Nenhuma ação será executada.");
@@ -175,8 +184,9 @@ export function App() {
   async function startRecording() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const value = new MediaRecorder(stream);
-      value.onstop = () => { stream.getTracks().forEach((track) => track.stop()); setRecording(false); setNotice("Áudio local descartado; a transcrição ainda não está ativada."); };
+      const chunks: Blob[] = []; const value = new MediaRecorder(stream);
+      value.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+      value.onstop = async () => { stream.getTracks().forEach((track) => track.stop()); setRecording(false); try { setNotice("Transcrevendo localmente…"); const transcription = await transcribeVoice(await wavFromBlob(new Blob(chunks, { type: value.mimeType }))); setText(transcription); setNotice("Transcrição pronta. Revise e envie quando desejar."); } catch { setNotice("Não foi possível transcrever. Verifique o worker Whisper local."); } };
       value.start(); recorder.current = value; setRecording(true);
     } catch { setNotice("Não foi possível iniciar o microfone."); }
   }
@@ -220,7 +230,7 @@ export function App() {
       {productivity && <section aria-labelledby="productivity-heading"><h2 id="productivity-heading">Produtividade local</h2><div className="metrics"><span>Abertas: {productivity.open}</span><span>Concluídas: {productivity.completed}</span><span>Vencidas: {productivity.overdue}</span><span>Hoje: {productivity.due_today}</span><span>Próximos 7 dias: {productivity.due_next_7_days}</span></div></section>}
       <section><h2>Alertas locais</h2><ul className="audit">{alerts.filter((alert)=>!dismissedAlerts.has(alert.id)).length===0?<li>Nenhum alerta ativo.</li>:alerts.filter((alert)=>!dismissedAlerts.has(alert.id)).map((alert)=><li key={alert.id}><strong>{alert.kind === "overdue" ? "Vencida" : alert.kind === "today" ? "Hoje" : "Próxima"}</strong><span>{alert.title} · prazo: {alert.due_date}</span><button type="button" onClick={()=>setDismissedAlerts((current)=>new Set([...current,alert.id]))}>Dispensar nesta sessão</button></li>)}</ul></section>
       <section><h2>Notificações locais</h2><label className="toggle"><input type="checkbox" checked={notificationsEnabled} onChange={(event) => void onNotifications(event.target.checked)} /> Ativar notificações do Windows</label><button type="button" onClick={() => void onTestNotification()} disabled={!notificationsEnabled}>Testar notificação</button></section>
-      <section><h2>Voz local</h2><p>Push-to-talk: o microfone só é aberto enquanto você segura o botão. Nesta fase, o áudio é descartado após a captura.</p><label className="toggle"><input type="checkbox" checked={voiceEnabled} onChange={(event) => void onVoiceEnabled(event.target.checked)} /> Ativar microfone local</label><button type="button" disabled={!voiceEnabled} onPointerDown={() => void startRecording()} onPointerUp={stopRecording} onPointerLeave={stopRecording}>{recording ? "Gravando… solte para parar" : "Segure para falar"}</button></section>
+      <section><h2>Voz local</h2><p>{voiceDetail}</p><p>Push-to-talk: o microfone só é aberto enquanto você segura o botão. A transcrição é preenchida no campo de conversa para sua revisão.</p><label className="toggle"><input type="checkbox" checked={voiceEnabled} onChange={(event) => void onVoiceEnabled(event.target.checked)} /> Ativar microfone local</label><button type="button" disabled={!voiceEnabled} onPointerDown={() => void startRecording()} onPointerUp={stopRecording} onPointerLeave={stopRecording}>{recording ? "Gravando… solte para parar" : "Segure para falar"}</button></section>
       <section aria-labelledby="audit-heading"><h2 id="audit-heading">Auditoria local</h2><ul className="audit">{auditEntries.length === 0 ? <li>Nenhuma ação registrada.</li> : auditEntries.map((entry, index) => <li key={`${entry.occurred_at}-${index}`}><strong>{entry.kind} · {entry.state}</strong><span>{entry.message}</span><small>{entry.occurred_at}</small></li>)}</ul></section>
 
       <section aria-labelledby="capabilities-heading">
