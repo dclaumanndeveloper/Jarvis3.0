@@ -15,6 +15,9 @@ boot.
 Consulte [o inventário de paridade](docs/CAPABILITY_PARITY.md) antes de migrar
 qualquer recurso do 2.0.
 
+O shell desktop está em [`apps/desktop`](apps/desktop/README.md). Ele usa
+Tauri + React/Vite como SPA estática; Node existe apenas no fluxo de build.
+
 ## Desenvolvimento
 
 O runtime de produção requer Python 3.14. Os testes desta fundação usam apenas
