@@ -137,7 +137,7 @@ async fn core_health(state: State<'_, AppState>) -> Result<CoreHealth, String> {
     let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
     let response = client
         .client
-        .get(endpoint(client, "/v1/health")?)
+        .get(endpoint(&client, "/v1/health")?)
         .bearer_auth(&client.token)
         .send()
         .await
@@ -155,7 +155,7 @@ async fn submit_turn(state: State<'_, AppState>, text: String) -> Result<TurnCre
     let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
     let response = client
         .client
-        .post(endpoint(client, "/v1/turns")?)
+        .post(endpoint(&client, "/v1/turns")?)
         .bearer_auth(&client.token)
         .json(&TurnRequest { text: &text })
         .send()
