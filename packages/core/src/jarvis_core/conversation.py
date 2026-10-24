@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+import math
 from uuid import uuid4
 
 from .capabilities import CapabilityRegistry
@@ -39,12 +41,15 @@ class DeterministicResponder:
 
     def reply(self, text: str) -> str:
         query = text.casefold().strip()
+        calculation = self._calculation(query)
+        if calculation is not None:
+            return f"Resultado local: {calculation}. {self._availability_note()}"
         if any(word in query for word in ("capability", "capabilities", "status", "diagnóstico", "diagnostico")):
             return f"Estado local: {self._capability_summary()}. {self._availability_note()}"
         if any(word in query for word in ("hora", "horas", "data")):
             return f"Agora é {self._now().strftime('%d/%m/%Y %H:%M')}. {self._availability_note()}"
         if any(word in query for word in ("ajuda", "help")):
-            return f"Posso informar status das capabilities, data e hora. {self._availability_note()}"
+            return f"Posso calcular expressões simples, informar status das capabilities, data e hora. {self._availability_note()}"
         if any(query.startswith(word) for word in ("oi", "olá", "ola", "bom dia", "boa tarde", "boa noite")):
             return f"Olá. {self._availability_note()}"
         return f"Recebi sua solicitação. {self._availability_note()}"
@@ -57,3 +62,71 @@ class DeterministicResponder:
 
     def _availability_note(self) -> str:
         return "IA e automações continuam desativadas; nenhuma ação externa foi executada."
+
+    def _calculation(self, query: str) -> str | None:
+        """Avalia somente aritmética literal, com limites contra abuso de CPU/memória."""
+        expression = self._expression_from_query(query)
+        if expression is None:
+            return None
+        try:
+            value = _SafeArithmetic().evaluate(expression)
+        except (ArithmeticError, SyntaxError, ValueError):
+            return "não foi possível calcular essa expressão com segurança"
+        return format(value, ".12g")
+
+    @staticmethod
+    def _expression_from_query(query: str) -> str | None:
+        if query in {"raiz de pi", "raiz quadrada de pi", "sqrt(pi)"}:
+            return "pi ** 0.5"
+        for prefix in ("calcule ", "calcular ", "quanto é ", "quanto e "):
+            if query.startswith(prefix):
+                return query.removeprefix(prefix).replace(",", ".")
+        # Bare expressions are convenient but remain constrained by the parser below.
+        if query and all(character in "0123456789.+-*/%() pie" for character in query):
+            return query.replace(" ", "").replace(",", ".")
+        return None
+
+
+class _SafeArithmetic:
+    """Interpretador AST sem atributos, chamadas, nomes arbitrários ou efeitos."""
+
+    _MAX_INPUT = 120
+    _MAX_ABSOLUTE = 10**100
+
+    def evaluate(self, expression: str) -> float:
+        if not expression or len(expression) > self._MAX_INPUT:
+            raise ValueError("Expressão fora do limite.")
+        tree = ast.parse(expression, mode="eval")
+        value = self._node(tree.body)
+        if not isinstance(value, (int, float)):
+            raise ValueError("Resultado inválido.")
+        if not math.isfinite(value) or abs(value) > self._MAX_ABSOLUTE:
+            raise ValueError("Resultado fora do limite.")
+        return value
+
+    def _node(self, node: ast.AST) -> float:
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            return float(node.value)
+        if isinstance(node, ast.Name) and node.id in {"pi", "e"}:
+            return math.pi if node.id == "pi" else math.e
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+            value = self._node(node.operand)
+            return value if isinstance(node.op, ast.UAdd) else -value
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow)):
+            left, right = self._node(node.left), self._node(node.right)
+            if isinstance(node.op, ast.Add):
+                return left + right
+            if isinstance(node.op, ast.Sub):
+                return left - right
+            if isinstance(node.op, ast.Mult):
+                return left * right
+            if isinstance(node.op, ast.Div):
+                return left / right
+            if isinstance(node.op, ast.FloorDiv):
+                return left // right
+            if isinstance(node.op, ast.Mod):
+                return left % right
+            if abs(right) > 1_000 or (abs(left) > 1 and abs(right) > 100):
+                raise ValueError("Expoente fora do limite.")
+            return left**right
+        raise ValueError("Expressão não permitida.")

@@ -27,6 +27,16 @@ class ConversationTests(unittest.TestCase):
         responder = DeterministicResponder(self.registry, now=lambda: datetime(2026, 10, 24, 9, 5))
         self.assertIn("24/10/2026 09:05", responder.reply("que horas são?"))
 
+    def test_calculates_local_arithmetic_and_constants(self):
+        responder = DeterministicResponder(self.registry)
+        self.assertIn("4", responder.reply("calcule 2 + 2"))
+        self.assertIn("1.77245385091", responder.reply("raiz de pi"))
+
+    def test_rejects_code_like_calculation_without_evaluating_it(self):
+        reply = DeterministicResponder(self.registry).reply("calcule __import__('os').system('bad')")
+        self.assertIn("não foi possível calcular", reply)
+        self.assertIn("nenhuma ação externa", reply)
+
     def test_process_turn_records_user_and_assistant_without_dispatching_executor(self):
         store = InMemoryRuntimeStore()
         runtime = CoreRuntime(self.registry, store=store)
