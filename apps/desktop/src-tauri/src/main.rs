@@ -120,7 +120,7 @@ struct NoteList { notes: Vec<NoteListItem> }
 struct NoteContent { content: String }
 
 #[derive(Deserialize, Serialize)]
-struct TaskItem { id: String, title: String, status: String }
+struct TaskItem { id: String, title: String, status: String, due_date: String }
 
 #[derive(Deserialize)]
 struct TaskList { tasks: Vec<TaskItem> }
@@ -332,9 +332,9 @@ async fn list_tasks(state: State<'_, AppState>) -> Result<Vec<TaskItem>, String>
 }
 
 #[tauri::command]
-async fn propose_task(state: State<'_, AppState>, title: String) -> Result<NoteProposal, String> {
+async fn propose_task(state: State<'_, AppState>, title: String, due_date: Option<String>) -> Result<NoteProposal, String> {
     if title.trim().is_empty() || title.len() > 500 { return Err("Tarefa inválida.".into()); }
-    task_proposal(state, "/v1/task-proposals", serde_json::json!({ "title": title.trim() })).await
+    task_proposal(state, "/v1/task-proposals", serde_json::json!({ "title": title.trim(), "due_date": due_date.filter(|value| !value.is_empty()) })).await
 }
 
 #[tauri::command]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+from datetime import date
 
 from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal
@@ -33,18 +34,21 @@ class LocalTaskExecutor:
             item = self._read(path.stem)
             if item is not None:
                 tasks.append(item)
-        return tuple(sorted(tasks, key=lambda item: (item["status"] == "completed", item["id"])))
+        return tuple(sorted(tasks, key=lambda item: (item["status"] == "completed", item["due_date"] or "9999-12-31", item["id"])))
 
     def _create(self, proposal: ActionProposal) -> ExecutionReceipt:
         title = proposal.parameters.get("title")
         if not isinstance(title, str) or not title.strip() or len(title) > 500:
             return self._failed("Título da tarefa inválido.")
+        due_date = proposal.parameters.get("due_date")
+        if due_date is not None and (not isinstance(due_date, str) or not self._valid_due_date(due_date)):
+            return self._failed("Prazo da tarefa inválido.")
         self._directory.mkdir(parents=True, exist_ok=True)
         path = self._path(proposal.id)
         assert path is not None
         try:
             with path.open("x", encoding="utf-8") as file:
-                json.dump({"id": proposal.id, "title": title.strip(), "status": "open"}, file, ensure_ascii=False)
+                json.dump({"id": proposal.id, "title": title.strip(), "status": "open", "due_date": due_date}, file, ensure_ascii=False)
         except FileExistsError:
             return self._failed("Uma tarefa com este identificador já existe.")
         return ExecutionReceipt(EffectState.CONFIRMED, "Tarefa local criada.", {"state_verified": True, "task_id": proposal.id})
@@ -75,7 +79,10 @@ class LocalTaskExecutor:
             return None
         if not isinstance(data.get("title"), str) or not data["title"].strip() or len(data["title"]) > 500:
             return None
-        return {"id": data["id"], "title": data["title"], "status": data["status"]}
+        due_date = data.get("due_date")
+        if due_date is not None and (not isinstance(due_date, str) or not self._valid_due_date(due_date)):
+            return None
+        return {"id": data["id"], "title": data["title"], "status": data["status"], "due_date": due_date or ""}
 
     def _path(self, task_id: object) -> Path | None:
         return self._directory / f"{task_id}.json" if isinstance(task_id, str) and re.fullmatch(r"[0-9a-f]{32}", task_id) else None
@@ -83,3 +90,11 @@ class LocalTaskExecutor:
     @staticmethod
     def _failed(message: str) -> ExecutionReceipt:
         return ExecutionReceipt(EffectState.FAILED, message, {"execution_skipped": True})
+
+    @staticmethod
+    def _valid_due_date(value: str) -> bool:
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            return False
+        return len(value) == 10

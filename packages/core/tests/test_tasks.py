@@ -14,9 +14,10 @@ class LocalTaskExecutorTests(unittest.TestCase):
     def test_creates_and_completes_a_task(self):
         with TemporaryDirectory() as temporary:
             executor = LocalTaskExecutor(Path(temporary).resolve())
-            created = ActionProposal("tasks", "create", {"title": "Ler documentação"}, "Criar tarefa.")
+            created = ActionProposal("tasks", "create", {"title": "Ler documentação", "due_date": "2026-12-31"}, "Criar tarefa.")
             self.assertEqual(executor(created).state, EffectState.CONFIRMED)
             self.assertEqual(executor.list()[0]["status"], "open")
+            self.assertEqual(executor.list()[0]["due_date"], "2026-12-31")
 
             completion = ActionProposal("tasks", "complete", {"task_id": created.id}, "Concluir tarefa.")
             self.assertEqual(executor(completion).state, EffectState.CONFIRMED)
@@ -28,3 +29,10 @@ class LocalTaskExecutorTests(unittest.TestCase):
                 ActionProposal("tasks", "complete", {"task_id": "../outside"}, "Concluir tarefa.")
             )
             self.assertEqual(receipt.state, EffectState.FAILED)
+
+    def test_rejects_invalid_due_date_without_writing(self):
+        with TemporaryDirectory() as temporary:
+            executor = LocalTaskExecutor(Path(temporary).resolve())
+            receipt = executor(ActionProposal("tasks", "create", {"title": "Data", "due_date": "amanhã"}, "Criar tarefa."))
+            self.assertEqual(receipt.state, EffectState.FAILED)
+            self.assertEqual(executor.list(), ())
