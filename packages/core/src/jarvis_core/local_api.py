@@ -155,6 +155,10 @@ class LocalApiServer:
                     return self._create_delete_proposal()
                 if route.path == "/v1/task-completions":
                     return self._create_completion_proposal()
+                if route.path == "/v1/task-updates":
+                    return self._create_update_proposal()
+                if route.path == "/v1/task-deletions":
+                    return self._create_delete_task_proposal()
                 if route.path.startswith("/v1/note-proposals/") and route.path.endswith("/confirm"):
                     return self._confirm_note(route.path)
                 if route.path.startswith("/v1/note-deletions/") and route.path.endswith("/confirm"):
@@ -162,6 +166,8 @@ class LocalApiServer:
                 if route.path.startswith("/v1/task-proposals/") and route.path.endswith("/confirm"):
                     return self._confirm_note(route.path)
                 if route.path.startswith("/v1/task-completions/") and route.path.endswith("/confirm"):
+                    return self._confirm_note(route.path)
+                if route.path.startswith("/v1/task-updates/") and route.path.endswith("/confirm") or route.path.startswith("/v1/task-deletions/") and route.path.endswith("/confirm"):
                     return self._confirm_note(route.path)
                 if route.path != "/v1/turns":
                     return self._json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
@@ -234,6 +240,22 @@ class LocalApiServer:
                 if outer._tasks is None or not isinstance(task_id, str) or not any(item["id"] == task_id and item["status"] == "open" for item in outer._tasks.list()):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_task"})
                 return self._task_request("complete", {"task_id": task_id}, "Marcar esta tarefa local como concluída.")
+
+            def _create_update_proposal(self) -> None:
+                payload = self._body()
+                task_id = payload.get("task_id") if isinstance(payload, dict) else None
+                title = payload.get("title") if isinstance(payload, dict) else None
+                due_date = payload.get("due_date") if isinstance(payload, dict) else None
+                if outer._tasks is None or not isinstance(task_id, str) or not isinstance(title, str) or not title.strip() or len(title) > 500 or due_date is not None and not isinstance(due_date, str):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_task"})
+                return self._task_request("update", {"task_id": task_id, "title": title.strip(), "due_date": due_date}, "Atualizar esta tarefa local.")
+
+            def _create_delete_task_proposal(self) -> None:
+                payload = self._body()
+                task_id = payload.get("task_id") if isinstance(payload, dict) else None
+                if outer._tasks is None or not isinstance(task_id, str) or not any(item["id"] == task_id for item in outer._tasks.list()):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_task"})
+                return self._task_request("delete", {"task_id": task_id}, "Excluir esta tarefa do armazenamento local.")
 
             def _task_request(self, action: str, parameters: dict[str, object], summary: str) -> None:
                 try:

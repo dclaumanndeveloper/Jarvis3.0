@@ -342,6 +342,14 @@ async fn propose_task_completion(state: State<'_, AppState>, task_id: String) ->
     task_proposal(state, "/v1/task-completions", serde_json::json!({ "task_id": task_id })).await
 }
 
+#[tauri::command]
+async fn propose_task_deletion(state: State<'_, AppState>, task_id: String) -> Result<NoteProposal, String> { task_proposal(state, "/v1/task-deletions", serde_json::json!({"task_id": task_id})).await }
+
+#[tauri::command]
+async fn propose_task_update(state: State<'_, AppState>, task_id: String, title: String, due_date: Option<String>) -> Result<NoteProposal, String> {
+    task_proposal(state, "/v1/task-updates", serde_json::json!({"task_id": task_id, "title": title, "due_date": due_date.filter(|v| !v.is_empty())})).await
+}
+
 async fn confirm_task(state: State<'_, AppState>, approval_id: String, path: String) -> Result<NoteReceipt, String> {
     let token = state.note_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.remove(&approval_id)
         .ok_or("Aprovação ausente ou expirada.")?.token;
@@ -361,6 +369,12 @@ async fn confirm_task_completion(state: State<'_, AppState>, approval_id: String
     confirm_task(state, approval_id.clone(), format!("/v1/task-completions/{approval_id}/confirm")).await
 }
 
+#[tauri::command]
+async fn confirm_task_deletion(state: State<'_, AppState>, approval_id: String) -> Result<NoteReceipt, String> { confirm_task(state, approval_id.clone(), format!("/v1/task-deletions/{approval_id}/confirm")).await }
+
+#[tauri::command]
+async fn confirm_task_update(state: State<'_, AppState>, approval_id: String) -> Result<NoteReceipt, String> { confirm_task(state, approval_id.clone(), format!("/v1/task-updates/{approval_id}/confirm")).await }
+
 fn main() {
     let launched = core_client_from_environment().map(|client| (client, None)).or_else(|| {
         launch_core_from_environment().map(|(client, process)| (client, Some(process)))
@@ -368,7 +382,7 @@ fn main() {
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
         .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, propose_task, propose_task_completion, confirm_task_creation, confirm_task_completion])
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
