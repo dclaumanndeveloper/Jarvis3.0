@@ -17,7 +17,7 @@ qualquer recurso do 2.0.
 
 ## Desenvolvimento
 
-O runtime de produção requer Python 3.13. Os testes desta fundação usam apenas
+O runtime de produção requer Python 3.14. Os testes desta fundação usam apenas
 a biblioteca padrão:
 
 ```bash
