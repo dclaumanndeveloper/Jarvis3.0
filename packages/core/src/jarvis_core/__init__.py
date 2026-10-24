@@ -2,7 +2,8 @@
 
 from .capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from .backups import BackupError, LocalBackupService
-from .conversation import ConversationMessage, ConversationRole, DeterministicResponder
+from .conversation import ConversationMessage, ConversationRole, DeterministicResponder, LocalAIResponder
+from .ollama import OllamaClient, OllamaError
 from .approvals import ApprovalError, ApprovalStore, AuthorizedAction
 from .receipts import EffectState, ExecutionReceipt
 from .runtime import ApprovalRequest, ConversationResult, CoreRuntime, RuntimeError
@@ -24,6 +25,7 @@ __all__ = [
     "ConversationResult",
     "ConversationRole",
     "DeterministicResponder",
+    "LocalAIResponder",
     "ApprovalError",
     "ApprovalStore",
     "ActionProposal",
@@ -37,6 +39,8 @@ __all__ = [
     "LocalApiServer",
     "LocalNoteExecutor",
     "LocalTaskExecutor",
+    "OllamaClient",
+    "OllamaError",
     "LocalRoutineExecutor",
     "CoreRuntime",
     "RuntimeError",

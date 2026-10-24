@@ -47,3 +47,27 @@ $env:JARVIS_PIPER_MODEL = "C:\\caminho\\voz.onnx"
 ```
 
 O botão **Ouvir** envia apenas o texto escolhido ao Piper local, reproduz o WAV temporário e o remove ao terminar.
+
+## IA local opcional (Ollama)
+
+A inferência de texto continua desligada por padrão. Para ativá-la, instale o
+[Ollama](https://ollama.com/), baixe um modelo local e inicie o serviço:
+
+```powershell
+ollama pull qwen2.5:3b
+ollama serve
+```
+
+No mesmo terminal que inicia o desktop, configure explicitamente a capability:
+
+```powershell
+$env:JARVIS_LOCAL_AI_ENABLED = "true"
+$env:JARVIS_OLLAMA_URL = "http://127.0.0.1:11434"
+$env:JARVIS_OLLAMA_MODEL = "qwen2.5:3b"
+npm run tauri dev
+```
+
+O endpoint é aceito somente em loopback. A IA local recebe apenas o texto do
+turno e gera texto: ela não recebe ferramentas, permissões de arquivo, acesso
+à rede nem autorização para executar ações. Se o Ollama não estiver disponível,
+o Jarvis inicia normalmente e responde pelo modo determinístico.

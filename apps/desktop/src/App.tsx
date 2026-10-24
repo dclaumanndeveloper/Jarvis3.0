@@ -257,6 +257,7 @@ export function App() {
           {messages.length === 0 ? <p>Nenhuma conversa anterior nesta sessão.</p> : messages.map((message) => (
             <article key={message.id} className={`message message-${message.role}`}>
               <strong>{message.role === "user" ? "Você" : "Jarvis"}</strong>
+              {message.role === "assistant" && <small>{message.kind === "local_ai" ? "IA local (Ollama)" : "Resposta local determinística"}</small>}
               <p>{message.content}</p>
               {message.role === "assistant" && <button type="button" onClick={() => void onSpeak(message.content)} disabled={speaking}>{speaking ? "Reproduzindo…" : "Ouvir"}</button>}
             </article>

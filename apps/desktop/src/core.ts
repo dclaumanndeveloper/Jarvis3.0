@@ -22,7 +22,7 @@ export type ConversationMessage = {
   turn_id: string;
   role: "user" | "assistant";
   content: string;
-  kind: "deterministic";
+  kind: "deterministic" | "local_ai";
 };
 
 // The token and URL remain in Rust memory. React only invokes named commands.
