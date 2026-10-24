@@ -56,3 +56,4 @@ export const previewBackup = (path: string) => invoke<{ created_at: string | nul
 export const restoreBackup = (path: string) => invoke<{ safety_backup: string }>("restore_backup", { path });
 export type AuditEntry = { kind: string; state: string; message: string; occurred_at: string };
 export const getAuditLog = () => invoke<AuditEntry[]>("audit_log");
+export const searchLocal = (query: string, status: string) => invoke<{ notes: NoteListItem[]; tasks: TaskItem[] }>("search_local", { query, status });

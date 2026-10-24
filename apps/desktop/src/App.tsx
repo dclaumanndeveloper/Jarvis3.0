@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { AuditEntry, Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, TaskItem, confirmNote, confirmNoteDeletion, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, getAuditLog, getConversationHistory, getCoreHealth, getProductivity, listNotes, listTasks, previewBackup, proposeNote, proposeNoteDeletion, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, submitTurn } from "./core";
+import { AuditEntry, Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, TaskItem, confirmNote, confirmNoteDeletion, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, getAuditLog, getConversationHistory, getCoreHealth, getProductivity, listNotes, listTasks, previewBackup, proposeNote, proposeNoteDeletion, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, submitTurn } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -29,6 +29,8 @@ export function App() {
   const [backupPath, setBackupPath] = useState("");
   const [backupPreview, setBackupPreview] = useState<{ created_at: string | null; files: string[] } | null>(null);
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
+  const [searchText, setSearchText] = useState("");
+  const [searchResult, setSearchResult] = useState<{ notes: NoteListItem[]; tasks: TaskItem[] } | null>(null);
 
   async function refreshNotes() {
     setNotes(await listNotes());
@@ -50,6 +52,7 @@ export function App() {
     }
   }
   async function onBackup() { try { const backup=await createBackup(); setNotice(`Backup criado em: ${backup.path}`); } catch { setNotice("Não foi possível criar o backup."); } }
+  async function onSearch(event: FormEvent) { event.preventDefault(); if (!searchText.trim()) return; try { setSearchResult(await searchLocal(searchText.trim(), taskFilter)); } catch { setNotice("Busca local indisponível."); } }
   async function onPreviewBackup() { if (!backupPath.trim()) return; try { setBackupPreview(await previewBackup(backupPath.trim())); setNotice("Prévia validada. Confirme para restaurar."); } catch { setBackupPreview(null); setNotice("Backup inválido ou inacessível."); } }
   async function onRestoreBackup() { if (!backupPreview) return; try { const value=await restoreBackup(backupPath.trim()); setBackupPreview(null); setNotice(`Restauração concluída. Backup de segurança: ${value.safety_backup}`); await refresh(); } catch { setNotice("A restauração falhou; seus dados atuais não foram confirmados como alterados."); } }
 
@@ -164,6 +167,7 @@ export function App() {
       </header>
 
       <p className="notice" role="status">{notice}</p>
+      <section><h2>Busca local</h2><form onSubmit={onSearch}><input value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Buscar notas e tarefas" maxLength={200} /><button type="submit">Buscar</button></form>{searchResult && <div className="search-results"><p>Notas: {searchResult.notes.map((item) => item.preview).join(" · ") || "nenhuma"}</p><p>Tarefas: {searchResult.tasks.map((item) => item.title).join(" · ") || "nenhuma"}</p></div>}</section>
       <section><h2>Backup local</h2><p>Exporta notas, tarefas e banco local para um ZIP.</p><button type="button" onClick={() => void onBackup()}>Criar backup ZIP</button><hr /><label htmlFor="restore-path">Restaurar de um ZIP</label><input id="restore-path" value={backupPath} onChange={(event) => setBackupPath(event.target.value)} placeholder="C:\\caminho\\backup.zip" /><button type="button" onClick={() => void onPreviewBackup()} disabled={!backupPath.trim()}>Ver prévia</button>{backupPreview && <div className="proposal"><p>Backup de {backupPreview.created_at ?? "data desconhecida"}, com {backupPreview.files.length} arquivos.</p><button type="button" className="danger" onClick={() => void onRestoreBackup()}>Confirmar restauração</button></div>}</section>
 
       {productivity && <section aria-labelledby="productivity-heading"><h2 id="productivity-heading">Produtividade local</h2><div className="metrics"><span>Abertas: {productivity.open}</span><span>Concluídas: {productivity.completed}</span><span>Vencidas: {productivity.overdue}</span><span>Hoje: {productivity.due_today}</span><span>Próximos 7 dias: {productivity.due_next_7_days}</span></div></section>}

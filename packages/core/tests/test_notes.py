@@ -44,3 +44,9 @@ class LocalNoteExecutorTests(unittest.TestCase):
             self.assertEqual(receipt.state, EffectState.CONFIRMED)
             self.assertEqual(executor.list(), ())
             self.assertIsNone(executor.read("../fora"))
+
+    def test_searches_note_content_locally(self):
+        with TemporaryDirectory() as temporary:
+            executor = LocalNoteExecutor(Path(temporary).resolve())
+            executor(ActionProposal("notes", "create", {"content": "Comprar café"}, "Salvar."))
+            self.assertEqual(len(executor.search("CAFÉ")), 1)
