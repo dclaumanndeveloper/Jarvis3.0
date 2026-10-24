@@ -136,6 +136,12 @@ class LocalApiServer:
                         {"kind": item.kind, "state": item.state, "message": item.message, "occurred_at": item.occurred_at}
                         for item in outer._runtime.recent_activity(100)
                     ]})
+                if route.path == "/v1/search":
+                    query = parse_qs(route.query).get("q", [""])[0]
+                    status = parse_qs(route.query).get("status", ["all"])[0]
+                    if outer._notes is None or outer._tasks is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "search_unavailable"})
+                    return self._json(HTTPStatus.OK, {"notes": list(outer._notes.search(query)), "tasks": list(outer._tasks.search(query, status))})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
