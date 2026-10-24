@@ -57,3 +57,22 @@ class LocalMemoryIndexTests(unittest.TestCase):
         self.assertEqual(self.index.entries([entry_id])[0].id, entry_id)
         self.assertEqual(self.index.entries([entry_id, entry_id]), ())
         self.assertEqual(self.index.entries(["note:inexistente"]), ())
+
+    def test_exclusion_survives_refresh_and_can_be_restored(self):
+        proposal = ActionProposal("notes", "create", {"content": "Não indexar novamente."}, "Salvar nota")
+        self.notes(proposal)
+        self.index.refresh(self.notes, self.tasks, ())
+        entry_id = self.index.search("indexar")[0].id
+
+        self.assertTrue(self.index.exclude(entry_id))
+        self.index.refresh(self.notes, self.tasks, ())
+        self.assertEqual(self.index.search("indexar"), ())
+        self.assertTrue(self.index.include(entry_id))
+        self.index.refresh(self.notes, self.tasks, ())
+        self.assertEqual(self.index.search("indexar")[0].id, entry_id)
+
+    def test_conversation_retention_zero_keeps_original_messages_out_of_index(self):
+        message = ConversationMessage("turn-1", ConversationRole.USER, "Memória temporária")
+        self.index.set_conversation_retention(0)
+        self.index.refresh(self.notes, self.tasks, (message,))
+        self.assertEqual(self.index.search("temporária"), ())
