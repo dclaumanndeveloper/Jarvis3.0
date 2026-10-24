@@ -2,6 +2,7 @@ use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -135,6 +136,8 @@ struct BackupPreview { created_at: Option<String>, files: Vec<String> }
 struct BackupRestore { safety_backup: String }
 #[derive(Serialize)]
 struct VoiceStatus { ready: bool, detail: String }
+#[derive(Serialize)]
+struct SpeechStatus { ready: bool, detail: String }
 #[derive(Deserialize, Serialize)]
 struct AuditEntry { kind: String, state: String, message: String, occurred_at: String }
 #[derive(Deserialize)]
@@ -410,6 +413,12 @@ fn whisper_configuration() -> Result<(PathBuf, PathBuf), String> {
     if !binary.is_absolute() || !binary.is_file() || !model.is_absolute() || !model.is_file() { return Err("O executável ou modelo local do Whisper não foi encontrado.".into()); }
     Ok((binary, model))
 }
+fn piper_configuration() -> Result<(PathBuf, PathBuf), String> {
+    let binary = PathBuf::from(env::var("JARVIS_PIPER_CLI").map_err(|_| "Defina JARVIS_PIPER_CLI para usar fala local.")?);
+    let model = PathBuf::from(env::var("JARVIS_PIPER_MODEL").map_err(|_| "Defina JARVIS_PIPER_MODEL para usar fala local.")?);
+    if !binary.is_absolute() || !binary.is_file() || !model.is_absolute() || !model.is_file() { return Err("O executável ou modelo local do Piper não foi encontrado.".into()); }
+    Ok((binary, model))
+}
 #[tauri::command]
 fn voice_status() -> VoiceStatus { match whisper_configuration() { Ok(_) => VoiceStatus{ready:true,detail:"Worker Whisper local pronto.".into()}, Err(detail) => VoiceStatus{ready:false,detail} } }
 #[tauri::command]
@@ -424,6 +433,19 @@ fn transcribe_voice(audio: Vec<u8>) -> Result<String, String> {
     let text = String::from_utf8_lossy(&result.stdout).trim().to_string();
     if text.is_empty() || text.len() > 10_000 { return Err("O worker não retornou uma transcrição válida.".into()); }
     Ok(text)
+}
+#[tauri::command]
+fn speech_status() -> SpeechStatus { match piper_configuration() { Ok(_) => SpeechStatus{ready:true,detail:"Worker Piper local pronto.".into()}, Err(detail) => SpeechStatus{ready:false,detail} } }
+#[tauri::command]
+fn speak_text(text: String) -> Result<(), String> {
+    if text.trim().is_empty() || text.len() > 10_000 { return Err("Texto para fala inválido.".into()); }
+    let (binary, model) = piper_configuration()?; let directory = create_session_dir().ok_or("Não foi possível criar diretório temporário de fala.")?; let wav = directory.join("speech.wav");
+    let mut worker = Command::new(binary).arg("--model").arg(model).arg("--output_file").arg(&wav).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_| "Não foi possível iniciar o worker Piper local.")?;
+    worker.stdin.take().ok_or("Worker Piper sem entrada.")?.write_all(text.as_bytes()).map_err(|_| "Não foi possível enviar texto ao Piper.")?;
+    if !worker.wait().map_err(|_| "Worker Piper interrompido.")?.success() || !wav.is_file() { let _=fs::remove_dir_all(directory); return Err("O worker Piper local falhou ao gerar áudio.".into()); }
+    #[cfg(target_os = "windows")]
+    { let safe = wav.display().to_string().replace('\'', "''"); let status = Command::new("powershell.exe").args(["-NoProfile", "-Command", &format!("(New-Object Media.SoundPlayer '{}').PlaySync()", safe)]).status().map_err(|_| "Não foi possível reproduzir áudio local.")?; if !status.success() { let _=fs::remove_dir_all(directory); return Err("A reprodução local falhou.".into()); } }
+    let _ = fs::remove_dir_all(directory); Ok(())
 }
 async fn backup_request<T: for<'a> Deserialize<'a>>(state: State<'_, AppState>, path: &str, backup_path: String) -> Result<T, String> {
  let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
@@ -487,7 +509,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }

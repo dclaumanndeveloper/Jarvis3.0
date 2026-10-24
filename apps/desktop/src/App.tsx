@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { AlertItem, AuditEntry, Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, RoutineItem, TaskItem, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getProductivity, getVoiceStatus, listNotes, listRoutines, listTasks, previewBackup, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, submitTurn, transcribeVoice } from "./core";
+import { AlertItem, AuditEntry, Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, RoutineItem, TaskItem, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getProductivity, getSpeechStatus, getVoiceStatus, listNotes, listRoutines, listTasks, previewBackup, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, speakText, submitTurn, transcribeVoice } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -47,6 +47,8 @@ export function App() {
   const [voiceEnabled, setVoiceEnabled] = useState(() => localStorage.getItem("jarvis.voice") === "true");
   const [recording, setRecording] = useState(false);
   const [voiceDetail, setVoiceDetail] = useState("Verificando worker local…");
+  const [speechDetail, setSpeechDetail] = useState("Verificando fala local…");
+  const [speaking, setSpeaking] = useState(false);
   const recorder = useRef<MediaRecorder | null>(null);
 
   async function refreshNotes() {
@@ -66,6 +68,7 @@ export function App() {
       setRoutines(await listRoutines());
       setAlerts(await getLocalAlerts());
       setVoiceDetail((await getVoiceStatus()).detail);
+      setSpeechDetail((await getSpeechStatus()).detail);
       setNotice("Core local conectado.");
     } catch {
       setNotice("Core local indisponível. Nenhuma ação será executada.");
@@ -191,6 +194,7 @@ export function App() {
     } catch { setNotice("Não foi possível iniciar o microfone."); }
   }
   function stopRecording() { recorder.current?.stop(); recorder.current = null; }
+  async function onSpeak(textToSpeak: string) { if (speaking) return; setSpeaking(true); try { await speakText(textToSpeak); } catch { setNotice("Não foi possível reproduzir a fala local. Verifique o Piper."); } finally { setSpeaking(false); } }
   async function onTestNotification() { if (notificationsEnabled) sendNotification({ title: "Jarvis 3", body: "Notificações locais estão ativas." }); }
 
   async function onSubmit(event: FormEvent) {
@@ -231,6 +235,7 @@ export function App() {
       <section><h2>Alertas locais</h2><ul className="audit">{alerts.filter((alert)=>!dismissedAlerts.has(alert.id)).length===0?<li>Nenhum alerta ativo.</li>:alerts.filter((alert)=>!dismissedAlerts.has(alert.id)).map((alert)=><li key={alert.id}><strong>{alert.kind === "overdue" ? "Vencida" : alert.kind === "today" ? "Hoje" : "Próxima"}</strong><span>{alert.title} · prazo: {alert.due_date}</span><button type="button" onClick={()=>setDismissedAlerts((current)=>new Set([...current,alert.id]))}>Dispensar nesta sessão</button></li>)}</ul></section>
       <section><h2>Notificações locais</h2><label className="toggle"><input type="checkbox" checked={notificationsEnabled} onChange={(event) => void onNotifications(event.target.checked)} /> Ativar notificações do Windows</label><button type="button" onClick={() => void onTestNotification()} disabled={!notificationsEnabled}>Testar notificação</button></section>
       <section><h2>Voz local</h2><p>{voiceDetail}</p><p>Push-to-talk: o microfone só é aberto enquanto você segura o botão. A transcrição é preenchida no campo de conversa para sua revisão.</p><label className="toggle"><input type="checkbox" checked={voiceEnabled} onChange={(event) => void onVoiceEnabled(event.target.checked)} /> Ativar microfone local</label><button type="button" disabled={!voiceEnabled} onPointerDown={() => void startRecording()} onPointerUp={stopRecording} onPointerLeave={stopRecording}>{recording ? "Gravando… solte para parar" : "Segure para falar"}</button></section>
+      <section><h2>Fala local</h2><p>{speechDetail}</p><p>Use “Ouvir” em uma resposta do Jarvis. Nenhuma resposta é reproduzida automaticamente.</p></section>
       <section aria-labelledby="audit-heading"><h2 id="audit-heading">Auditoria local</h2><ul className="audit">{auditEntries.length === 0 ? <li>Nenhuma ação registrada.</li> : auditEntries.map((entry, index) => <li key={`${entry.occurred_at}-${index}`}><strong>{entry.kind} · {entry.state}</strong><span>{entry.message}</span><small>{entry.occurred_at}</small></li>)}</ul></section>
 
       <section aria-labelledby="capabilities-heading">
@@ -253,6 +258,7 @@ export function App() {
             <article key={message.id} className={`message message-${message.role}`}>
               <strong>{message.role === "user" ? "Você" : "Jarvis"}</strong>
               <p>{message.content}</p>
+              {message.role === "assistant" && <button type="button" onClick={() => void onSpeak(message.content)} disabled={speaking}>{speaking ? "Reproduzindo…" : "Ouvir"}</button>}
             </article>
           ))}
         </div>
