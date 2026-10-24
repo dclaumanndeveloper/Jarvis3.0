@@ -1,0 +1,54 @@
+from pathlib import Path
+import json
+import sys
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+import unittest
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
+
+from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
+from jarvis_core.local_api import LocalApiError, LocalApiServer
+from jarvis_core.runtime import CoreRuntime
+
+
+class LocalApiTests(unittest.TestCase):
+    def setUp(self):
+        self.capabilities = CapabilityRegistry(["voice"])
+        self.capabilities.publish(CapabilityStatus("voice", CapabilityState.DEGRADED, "Microfone ausente."))
+        self.server = LocalApiServer(CoreRuntime(self.capabilities), self.capabilities)
+        self.server.start()
+
+    def tearDown(self):
+        self.server.stop()
+
+    def request(self, path, *, method="GET", token=None, payload=None):
+        body = None if payload is None else json.dumps(payload).encode()
+        headers = {} if token is None else {"Authorization": f"Bearer {token}"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        request = Request(self.server.url + path, data=body, method=method, headers=headers)
+        with urlopen(request, timeout=2) as response:
+            return response.status, json.loads(response.read())
+
+    def test_all_routes_require_the_ephemeral_token(self):
+        with self.assertRaises(HTTPError) as raised:
+            self.request("/v1/health")
+
+        self.assertEqual(raised.exception.code, 401)
+
+    def test_health_exposes_capability_state_after_authentication(self):
+        status, body = self.request("/v1/health", token=self.server.token)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["capabilities"][0]["state"], "degraded")
+
+    def test_turn_endpoint_creates_a_turn_but_does_not_execute_any_action(self):
+        status, body = self.request("/v1/turns", method="POST", token=self.server.token, payload={"text": "olá"})
+
+        self.assertEqual(status, 201)
+        self.assertEqual(body["status"], "received")
+
+    def test_rejects_non_loopback_bind_address(self):
+        with self.assertRaises(LocalApiError):
+            LocalApiServer(CoreRuntime(self.capabilities), self.capabilities, host="0.0.0.0")
