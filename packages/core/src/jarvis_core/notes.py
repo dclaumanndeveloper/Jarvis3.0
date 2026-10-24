@@ -58,6 +58,12 @@ class LocalNoteExecutor:
             return None
         return path.read_text(encoding="utf-8")[:10_000].rstrip()
 
+    def search(self, query: str) -> tuple[dict[str, str], ...]:
+        normalized = query.casefold().strip()
+        if not normalized or len(normalized) > 200:
+            return ()
+        return tuple(item for item in self.list() if normalized in (self.read(item["id"]) or "").casefold())
+
     def _delete(self, proposal: ActionProposal) -> ExecutionReceipt:
         note_id = proposal.parameters.get("note_id")
         path = self._path(note_id)
