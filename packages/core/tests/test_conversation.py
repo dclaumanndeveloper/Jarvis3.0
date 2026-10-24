@@ -74,3 +74,17 @@ class ConversationTests(unittest.TestCase):
         responder = LocalAIResponder(DeterministicResponder(self.registry), UnavailableClient())
         self.assertEqual(responder.reply_with_kind("explique algo")[1], "deterministic")
         self.assertIn("4", responder.reply("calcule 2 + 2"))
+
+    def test_local_ai_receives_explicit_context_but_deterministic_does_not(self):
+        class Client:
+            context = ""
+
+            def generate(self, _text, *, context=""):
+                self.context = context
+                return "Resposta local."
+
+        client = Client()
+        responder = LocalAIResponder(DeterministicResponder(self.registry), client)
+        self.assertEqual(responder.reply_with_context("o que devo fazer?", "Nota: comprar café")[1], "local_ai")
+        self.assertEqual(client.context, "Nota: comprar café")
+        self.assertEqual(responder.reply_with_context("calcule 2 + 2", "Nota: ignorar")[1], "deterministic")

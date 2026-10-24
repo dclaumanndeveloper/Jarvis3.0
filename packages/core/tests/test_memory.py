@@ -47,3 +47,13 @@ class LocalMemoryIndexTests(unittest.TestCase):
         self.index.refresh(self.notes, self.tasks, ())
 
         self.assertEqual(self.index.search("segredo"), ())
+
+    def test_resolves_only_existing_unique_entry_ids(self):
+        proposal = ActionProposal("notes", "create", {"content": "Contexto aprovado."}, "Salvar nota")
+        self.notes(proposal)
+        self.index.refresh(self.notes, self.tasks, ())
+        entry_id = self.index.search("contexto")[0].id
+
+        self.assertEqual(self.index.entries([entry_id])[0].id, entry_id)
+        self.assertEqual(self.index.entries([entry_id, entry_id]), ())
+        self.assertEqual(self.index.entries(["note:inexistente"]), ())
