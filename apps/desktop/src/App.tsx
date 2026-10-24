@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, TaskItem, confirmNote, confirmNoteDeletion, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, getConversationHistory, getCoreHealth, getProductivity, listNotes, listTasks, proposeNote, proposeNoteDeletion, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, submitTurn } from "./core";
+import { Capability, ConversationMessage, NoteListItem, NoteProposal, Productivity, TaskItem, confirmNote, confirmNoteDeletion, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, getConversationHistory, getCoreHealth, getProductivity, listNotes, listTasks, proposeNote, proposeNoteDeletion, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, submitTurn } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -45,6 +45,7 @@ export function App() {
       setNotice("Core local indisponível. Nenhuma ação será executada.");
     }
   }
+  async function onBackup() { try { const backup=await createBackup(); setNotice(`Backup criado em: ${backup.path}`); } catch { setNotice("Não foi possível criar o backup."); } }
 
   async function onProposeTask(event: FormEvent) {
     event.preventDefault(); if (!taskTitle.trim() || busy) return;
@@ -157,6 +158,7 @@ export function App() {
       </header>
 
       <p className="notice" role="status">{notice}</p>
+      <section><h2>Backup local</h2><p>Exporta notas, tarefas e banco local para um ZIP.</p><button type="button" onClick={() => void onBackup()}>Criar backup ZIP</button></section>
 
       {productivity && <section aria-labelledby="productivity-heading"><h2 id="productivity-heading">Produtividade local</h2><div className="metrics"><span>Abertas: {productivity.open}</span><span>Concluídas: {productivity.completed}</span><span>Vencidas: {productivity.overdue}</span><span>Hoje: {productivity.due_today}</span><span>Próximos 7 dias: {productivity.due_next_7_days}</span></div></section>}
 

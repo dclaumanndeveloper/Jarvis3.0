@@ -51,3 +51,4 @@ export const confirmTaskDeletion = (approvalId: string) => invoke<NoteReceipt>("
 export const confirmTaskUpdate = (approvalId: string) => invoke<NoteReceipt>("confirm_task_update", { approvalId });
 export type Productivity = { open: number; completed: number; overdue: number; due_today: number; due_next_7_days: number };
 export const getProductivity = () => invoke<Productivity>("productivity_summary");
+export const createBackup = () => invoke<{ path: string }>("create_backup");
