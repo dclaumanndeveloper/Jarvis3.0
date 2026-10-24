@@ -52,6 +52,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     capabilities.publish(CapabilityStatus("notes", CapabilityState.READY, "Notas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("tasks", CapabilityState.READY, "Tarefas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("routines", CapabilityState.READY, "Rotinas locais aguardam sua confirmação."))
+    capabilities.publish(CapabilityStatus("voice", CapabilityState.READY, "Push-to-talk local disponível; transcrição ainda não ativada."))
     notes = LocalNoteExecutor(settings.data_dir / "notes")
     tasks = LocalTaskExecutor(settings.data_dir / "tasks")
     runtime.register_executor("notes", notes)
