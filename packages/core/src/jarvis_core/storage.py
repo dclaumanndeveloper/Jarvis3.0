@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
-from typing import Protocol
+from typing import Iterator, Protocol
 
 from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal, Turn, TurnStatus
@@ -82,17 +83,29 @@ class SQLiteRuntimeStore:
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
+        connection: sqlite3.Connection | None = None
         try:
             connection = sqlite3.connect(self.path)
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
+            return connection
         except sqlite3.Error as exc:
+            if connection is not None:
+                connection.close()
             raise StorageError("Não foi possível abrir o banco local.") from exc
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        return connection
+
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """Fecha o handle sempre; necessário para liberar arquivos no Windows."""
+        connection = self._connect()
+        try:
+            yield connection
+        finally:
+            connection.close()
 
     def _initialize(self) -> None:
         try:
-            with self._connect() as connection:
+            with self._connection() as connection, connection:
                 connection.execute("PRAGMA journal_mode = WAL")
                 connection.execute("PRAGMA synchronous = FULL")
                 integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
@@ -145,7 +158,7 @@ class SQLiteRuntimeStore:
             raise StorageError("Evidência do recibo não pode ser persistida com segurança.") from exc
 
     def save_turn(self, turn: Turn) -> None:
-        with self._connect() as connection:
+        with self._connection() as connection, connection:
             connection.execute(
                 """INSERT INTO turns(id, text, status, updated_at) VALUES (?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET text=excluded.text, status=excluded.status, updated_at=excluded.updated_at""",
@@ -153,7 +166,7 @@ class SQLiteRuntimeStore:
             )
 
     def get_turn(self, turn_id: str) -> Turn | None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             row = connection.execute("SELECT id, text, status FROM turns WHERE id = ?", (turn_id,)).fetchone()
         if row is None:
             return None
@@ -164,7 +177,7 @@ class SQLiteRuntimeStore:
 
     def complete_turn(self, turn: Turn, receipt: ExecutionReceipt) -> None:
         evidence = self._evidence(receipt)
-        with self._connect() as connection:
+        with self._connection() as connection, connection:
             connection.execute(
                 """INSERT INTO turns(id, text, status, updated_at) VALUES (?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET text=excluded.text, status=excluded.status, updated_at=excluded.updated_at""",
@@ -176,7 +189,7 @@ class SQLiteRuntimeStore:
             )
 
     def record_approval(self, approval_id: str, turn_id: str, proposal: ActionProposal) -> None:
-        with self._connect() as connection:
+        with self._connection() as connection, connection:
             connection.execute(
                 """INSERT INTO approval_audit(id, turn_id, proposal_id, capability, action, state, updated_at)
                 VALUES (?, ?, ?, ?, ?, 'issued', ?)""",
@@ -184,7 +197,7 @@ class SQLiteRuntimeStore:
             )
 
     def consume_approval(self, approval_id: str) -> None:
-        with self._connect() as connection:
+        with self._connection() as connection, connection:
             cursor = connection.execute(
                 "UPDATE approval_audit SET state='consumed', updated_at=? WHERE id=? AND state='issued'",
                 (self._now(), approval_id),
@@ -193,11 +206,11 @@ class SQLiteRuntimeStore:
                 raise StorageError("Auditoria de aprovação não pôde ser consumida.")
 
     def invalidate_pending_approvals(self) -> None:
-        with self._connect() as connection:
+        with self._connection() as connection, connection:
             connection.execute("UPDATE approval_audit SET state='invalidated', updated_at=? WHERE state='issued'", (self._now(),))
 
     def receipts_for_turn(self, turn_id: str) -> tuple[ExecutionReceipt, ...]:
-        with self._connect() as connection:
+        with self._connection() as connection:
             rows = connection.execute(
                 "SELECT id, state, message, evidence_json FROM receipts WHERE turn_id = ? ORDER BY created_at, id", (turn_id,)
             ).fetchall()
@@ -210,7 +223,7 @@ class SQLiteRuntimeStore:
             raise StorageError("Recibo persistido inválido.") from exc
 
     def approval_audit(self, approval_id: str) -> ApprovalAudit | None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 "SELECT id, turn_id, proposal_id, state FROM approval_audit WHERE id = ?", (approval_id,)
             ).fetchone()
