@@ -17,6 +17,7 @@ from .runtime import CoreRuntime
 from .settings import Settings
 from .storage import SQLiteRuntimeStore
 from .tasks import LocalTaskExecutor
+from .backups import LocalBackupService
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -53,7 +54,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     tasks = LocalTaskExecutor(settings.data_dir / "tasks")
     runtime.register_executor("notes", notes)
     runtime.register_executor("tasks", tasks)
-    server = LocalApiServer(runtime, capabilities, notes=notes, tasks=tasks)
+    server = LocalApiServer(runtime, capabilities, notes=notes, tasks=tasks, backups=LocalBackupService(settings.data_dir))
     server.start()
     try:
         _write_handshake(handshake_file, server)

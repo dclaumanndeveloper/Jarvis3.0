@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from datetime import datetime
 import ipaddress
 import json
 from secrets import compare_digest, token_urlsafe
@@ -14,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 from .capabilities import CapabilityRegistry
 from .notes import LocalNoteExecutor
 from .tasks import LocalTaskExecutor
+from .backups import LocalBackupService
 from .runtime import ApprovalRequest, CoreRuntime, RuntimeError
 from .turns import ActionProposal
 
@@ -37,7 +39,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, backups: LocalBackupService | None = None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -50,6 +52,7 @@ class LocalApiServer:
         self._capabilities = capabilities
         self._notes = notes
         self._tasks = tasks
+        self._backups = backups
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -151,6 +154,11 @@ class LocalApiServer:
                 if not self._authorized():
                     return
                 route = urlparse(self.path)
+                if route.path == "/v1/backups":
+                    if outer._backups is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "backups_unavailable"})
+                    path = outer._backups.create(outer._backups.data_dir / "backups" / f"jarvis3-{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip")
+                    return self._json(HTTPStatus.CREATED, {"path": str(path)})
                 if route.path == "/v1/note-proposals":
                     return self._create_note_proposal()
                 if route.path == "/v1/task-proposals":
