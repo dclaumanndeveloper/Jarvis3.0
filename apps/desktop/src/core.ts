@@ -49,3 +49,5 @@ export const proposeTaskDeletion = (taskId: string) => invoke<NoteProposal>("pro
 export const proposeTaskUpdate = (taskId: string, title: string, dueDate: string) => invoke<NoteProposal>("propose_task_update", { taskId, title, dueDate });
 export const confirmTaskDeletion = (approvalId: string) => invoke<NoteReceipt>("confirm_task_deletion", { approvalId });
 export const confirmTaskUpdate = (approvalId: string) => invoke<NoteReceipt>("confirm_task_update", { approvalId });
+export type Productivity = { open: number; completed: number; overdue: number; due_today: number; due_next_7_days: number };
+export const getProductivity = () => invoke<Productivity>("productivity_summary");

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal
@@ -39,6 +39,19 @@ class LocalTaskExecutor:
             if item is not None:
                 tasks.append(item)
         return tuple(sorted(tasks, key=lambda item: (item["status"] == "completed", item["due_date"] or "9999-12-31", item["id"])))
+
+    def summary(self, *, today: date | None = None) -> dict[str, int]:
+        current = today or date.today()
+        items = self.list()
+        open_tasks = [item for item in items if item["status"] == "open"]
+        due_dates = [date.fromisoformat(item["due_date"]) for item in open_tasks if item["due_date"]]
+        return {
+            "open": len(open_tasks),
+            "completed": len(items) - len(open_tasks),
+            "overdue": sum(item < current for item in due_dates),
+            "due_today": sum(item == current for item in due_dates),
+            "due_next_7_days": sum(current < item <= current + timedelta(days=7) for item in due_dates),
+        }
 
     def _create(self, proposal: ActionProposal) -> ExecutionReceipt:
         title = proposal.parameters.get("title")
