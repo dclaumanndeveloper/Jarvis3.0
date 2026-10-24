@@ -21,6 +21,8 @@ export function App() {
   const [deleteProposal, setDeleteProposal] = useState<NoteProposal | null>(null);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [taskTitle, setTaskTitle] = useState("");
+  const [taskDueDate, setTaskDueDate] = useState("");
+  const [taskFilter, setTaskFilter] = useState<"all" | "open" | "completed">("all");
   const [taskProposal, setTaskProposal] = useState<NoteProposal | null>(null);
   const [taskProposalKind, setTaskProposalKind] = useState<"create" | "complete" | null>(null);
 
@@ -45,7 +47,7 @@ export function App() {
   async function onProposeTask(event: FormEvent) {
     event.preventDefault(); if (!taskTitle.trim() || busy) return;
     setBusy(true);
-    try { setTaskProposal(await proposeTask(taskTitle.trim())); setTaskProposalKind("create"); setNotice("Confirme para criar a tarefa local."); }
+    try { setTaskProposal(await proposeTask(taskTitle.trim(), taskDueDate)); setTaskProposalKind("create"); setNotice("Confirme para criar a tarefa local."); }
     catch { setNotice("Não foi possível preparar a tarefa."); }
     finally { setBusy(false); }
   }
@@ -59,7 +61,7 @@ export function App() {
     if (!taskProposal || !taskProposalKind || busy) return; setBusy(true);
     try {
       const receipt = taskProposalKind === "create" ? await confirmTaskCreation(taskProposal.approval_id) : await confirmTaskCompletion(taskProposal.approval_id);
-      setNotice(receipt.message); setTaskTitle(""); setTaskProposal(null); setTaskProposalKind(null); await refreshTasks();
+      setNotice(receipt.message); setTaskTitle(""); setTaskDueDate(""); setTaskProposal(null); setTaskProposalKind(null); await refreshTasks();
     } catch { setTaskProposal(null); setTaskProposalKind(null); setNotice("A aprovação da tarefa falhou ou expirou."); }
     finally { setBusy(false); }
   }
@@ -212,11 +214,14 @@ export function App() {
         <form onSubmit={onProposeTask}>
           <label htmlFor="task">Nova tarefa</label>
           <input id="task" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} maxLength={500} />
+          <label htmlFor="task-due">Prazo opcional</label>
+          <input id="task-due" type="date" value={taskDueDate} onChange={(event) => setTaskDueDate(event.target.value)} />
           <button type="submit" disabled={busy || !taskTitle.trim() || taskProposal !== null}>Preparar tarefa</button>
         </form>
+        <div className="task-filter"><label htmlFor="task-filter">Exibir</label><select id="task-filter" value={taskFilter} onChange={(event) => setTaskFilter(event.target.value as "all" | "open" | "completed")}><option value="all">Todas</option><option value="open">Abertas</option><option value="completed">Concluídas</option></select></div>
         <ul className="saved-notes">
-          {tasks.length === 0 ? <li>Nenhuma tarefa salva.</li> : tasks.map((task) => <li key={task.id}>
-            <span className={task.status === "completed" ? "completed" : ""}>{task.title}</span>
+          {tasks.filter((task) => taskFilter === "all" || task.status === taskFilter).length === 0 ? <li>Nenhuma tarefa neste filtro.</li> : tasks.filter((task) => taskFilter === "all" || task.status === taskFilter).map((task) => <li key={task.id}>
+            <span className={task.status === "completed" ? "completed" : ""}>{task.title}{task.due_date ? ` — prazo: ${task.due_date}` : ""}</span>
             {task.status === "open" && <button type="button" onClick={() => void onCompleteTask(task.id)} disabled={busy || taskProposal !== null}>Concluir</button>}
           </li>)}
         </ul>
