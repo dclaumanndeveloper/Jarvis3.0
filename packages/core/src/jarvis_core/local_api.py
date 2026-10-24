@@ -223,9 +223,10 @@ class LocalApiServer:
             def _create_task_proposal(self) -> None:
                 payload = self._body()
                 title = payload.get("title") if isinstance(payload, dict) else None
-                if not isinstance(title, str) or not title.strip() or len(title) > 500:
+                due_date = payload.get("due_date") if isinstance(payload, dict) else None
+                if not isinstance(title, str) or not title.strip() or len(title) > 500 or due_date is not None and not isinstance(due_date, str):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_task"})
-                return self._task_request("create", {"title": title.strip()}, "Criar esta tarefa apenas no armazenamento local.")
+                return self._task_request("create", {"title": title.strip(), "due_date": due_date}, "Criar esta tarefa apenas no armazenamento local.")
 
             def _create_completion_proposal(self) -> None:
                 payload = self._body()
@@ -234,7 +235,7 @@ class LocalApiServer:
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_task"})
                 return self._task_request("complete", {"task_id": task_id}, "Marcar esta tarefa local como concluída.")
 
-            def _task_request(self, action: str, parameters: dict[str, str], summary: str) -> None:
+            def _task_request(self, action: str, parameters: dict[str, object], summary: str) -> None:
                 try:
                     turn = outer._runtime.receive(f"Tarefa local: {action}")
                     request = outer._runtime.request_approval(turn.id, ActionProposal("tasks", action, parameters, summary))
