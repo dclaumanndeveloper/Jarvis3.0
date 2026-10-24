@@ -35,3 +35,5 @@ textarea { background: #0c1020; border: 1px solid #44527d; border-radius: 8px; c
 input { background: #0c1020; border: 1px solid #44527d; border-radius: 8px; color: inherit; font: inherit; padding: 12px; }
 form button { justify-self: start; }
 .completed { color: #b9c3df; text-decoration: line-through; }
+.task-filter { align-items: center; display: flex; gap: 8px; margin: 14px 0; }
+.task-filter select { background: #0c1020; border: 1px solid #44527d; border-radius: 8px; color: inherit; padding: 8px; }
