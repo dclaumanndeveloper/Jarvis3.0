@@ -12,7 +12,8 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from .capabilities import CapabilityRegistry
-from .runtime import CoreRuntime
+from .runtime import ApprovalRequest, CoreRuntime, RuntimeError
+from .turns import ActionProposal
 
 
 class LocalApiError(ValueError):
@@ -50,6 +51,7 @@ class LocalApiServer:
         self._token = token_urlsafe(32)
         self._server: _LocalHTTPServer | None = None
         self._thread: Thread | None = None
+        self._note_requests: dict[str, ApprovalRequest] = {}
 
     @property
     def token(self) -> str:
@@ -125,7 +127,12 @@ class LocalApiServer:
             def do_POST(self) -> None:
                 if not self._authorized():
                     return
-                if self.path != "/v1/turns":
+                route = urlparse(self.path)
+                if route.path == "/v1/note-proposals":
+                    return self._create_note_proposal()
+                if route.path.startswith("/v1/note-proposals/") and route.path.endswith("/confirm"):
+                    return self._confirm_note(route.path)
+                if route.path != "/v1/turns":
                     return self._json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
                 payload = self._body()
                 if payload is None:
@@ -139,6 +146,44 @@ class LocalApiServer:
                     "id": result.response.id, "turn_id": result.response.turn_id, "role": result.response.role,
                     "content": result.response.content, "kind": result.response.kind,
                 }})
+
+            def _create_note_proposal(self) -> None:
+                payload = self._body()
+                content = payload.get("content") if isinstance(payload, dict) else None
+                if not isinstance(content, str) or not content.strip() or len(content) > 10_000:
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_note"})
+                try:
+                    turn = outer._runtime.receive(f"Criar nota local: {content}")
+                    proposal = ActionProposal("notes", "create", {"content": content}, "Salvar esta nota apenas no armazenamento local.")
+                    request = outer._runtime.request_approval(turn.id, proposal)
+                except (TypeError, ValueError, RuntimeError):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_note"})
+                outer._note_requests[request.approval_id] = request
+                return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+
+            def _confirm_note(self, path: str) -> None:
+                approval_id = path.removeprefix("/v1/note-proposals/").removesuffix("/confirm")
+                payload = self._body()
+                token = payload.get("token") if isinstance(payload, dict) else None
+                request = outer._note_requests.get(approval_id)
+                if request is None or not isinstance(token, str) or not compare_digest(token, request.token):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
+                try:
+                    receipt = outer._runtime.confirm_and_execute(request)
+                except (ValueError, RuntimeError):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
+                outer._note_requests.pop(approval_id, None)
+                return self._json(HTTPStatus.OK, {"id": receipt.id, "state": receipt.state, "message": receipt.message})
+
+            @staticmethod
+            def _approval_payload(request: ApprovalRequest) -> dict[str, Any]:
+                # Token only crosses the authenticated loopback boundary. The Tauri layer retains it;
+                # React receives only the preview and approval id.
+                return {
+                    "approval_id": request.approval_id,
+                    "token": request.token,
+                    "proposal": {"id": request.proposal.id, "summary": request.proposal.summary},
+                }
 
             def _authorized(self) -> bool:
                 prefix = "Bearer "

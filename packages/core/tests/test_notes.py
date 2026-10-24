@@ -1,0 +1,32 @@
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
+
+from jarvis_core.notes import LocalNoteExecutor
+from jarvis_core.receipts import EffectState
+from jarvis_core.turns import ActionProposal
+
+
+class LocalNoteExecutorTests(unittest.TestCase):
+    def test_creates_a_new_local_note_with_verified_receipt(self):
+        with TemporaryDirectory() as temporary:
+            executor = LocalNoteExecutor(Path(temporary).resolve())
+            proposal = ActionProposal("notes", "create", {"content": "comprar café"}, "Salvar nota.")
+
+            receipt = executor(proposal)
+
+            self.assertEqual(receipt.state, EffectState.CONFIRMED)
+            self.assertEqual((Path(temporary) / f"{proposal.id}.txt").read_text(encoding="utf-8"), "comprar café\n")
+
+    def test_rejects_a_non_note_proposal_without_writing(self):
+        with TemporaryDirectory() as temporary:
+            receipt = LocalNoteExecutor(Path(temporary).resolve())(
+                ActionProposal("notes", "delete", {"content": "não"}, "Proposta inválida.")
+            )
+
+            self.assertEqual(receipt.state, EffectState.FAILED)
+            self.assertTrue(receipt.evidence["execution_skipped"])
+            self.assertFalse((Path(temporary) / "notes").exists())

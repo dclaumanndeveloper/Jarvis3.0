@@ -10,8 +10,9 @@ from pathlib import Path
 import secrets
 import time
 
-from .capabilities import CapabilityRegistry
+from .capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from .local_api import LocalApiServer
+from .notes import LocalNoteExecutor
 from .runtime import CoreRuntime
 from .settings import Settings
 from .storage import SQLiteRuntimeStore
@@ -43,8 +44,10 @@ def _write_handshake(path: Path, server: LocalApiServer) -> None:
 def start_server(handshake_file: Path) -> LocalApiServer:
     """Compõe o core mínimo, inicia loopback e grava o material de sessão."""
     settings = Settings.from_environ(os.environ, home=Path.home())
-    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop"))
+    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes"))
     runtime = CoreRuntime(capabilities, store=SQLiteRuntimeStore(settings.data_dir / "runtime.sqlite3"))
+    capabilities.publish(CapabilityStatus("notes", CapabilityState.READY, "Notas locais aguardam sua confirmação."))
+    runtime.register_executor("notes", LocalNoteExecutor(settings.data_dir / "notes"))
     server = LocalApiServer(runtime, capabilities)
     server.start()
     try:
