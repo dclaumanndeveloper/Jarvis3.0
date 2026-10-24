@@ -59,6 +59,18 @@ class LocalTaskExecutor:
             return ()
         return tuple(item for item in self.list() if (status == "all" or item["status"] == status) and normalized in item["title"].casefold())
 
+    def alerts(self, *, today: date | None = None) -> tuple[dict[str, str], ...]:
+        current = today or date.today()
+        alerts = []
+        for item in self.list():
+            if item["status"] != "open" or not item["due_date"]:
+                continue
+            due = date.fromisoformat(item["due_date"])
+            kind = "overdue" if due < current else "today" if due == current else "upcoming" if due <= current + timedelta(days=7) else None
+            if kind is not None:
+                alerts.append({"id": item["id"], "title": item["title"], "due_date": item["due_date"], "kind": kind})
+        return tuple(sorted(alerts, key=lambda item: (item["due_date"], item["title"])))
+
     def _create(self, proposal: ActionProposal) -> ExecutionReceipt:
         title = proposal.parameters.get("title")
         if not isinstance(title, str) or not title.strip() or len(title) > 500:

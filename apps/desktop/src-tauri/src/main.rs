@@ -143,6 +143,10 @@ struct SearchResult { notes: Vec<NoteListItem>, tasks: Vec<TaskItem> }
 struct RoutineItem { id: String, title: String, frequency: String }
 #[derive(Deserialize)]
 struct RoutineList { routines: Vec<RoutineItem> }
+#[derive(Deserialize, Serialize)]
+struct AlertItem { id: String, title: String, due_date: String, kind: String }
+#[derive(Deserialize)]
+struct AlertList { alerts: Vec<AlertItem> }
 
 #[derive(Deserialize)]
 struct Handshake {
@@ -376,6 +380,12 @@ async fn list_routines(state: State<'_, AppState>) -> Result<Vec<RoutineItem>, S
  let response=client.client.get(endpoint(&client,"/v1/routines")?).bearer_auth(&client.token).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Rotinas indisponíveis.")?;
  Ok(response.json::<RoutineList>().await.map_err(|_| "Resposta inválida do core local.")?.routines)
 }
+#[tauri::command]
+async fn local_alerts(state: State<'_, AppState>) -> Result<Vec<AlertItem>, String> {
+ let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+ let response=client.client.get(endpoint(&client,"/v1/alerts")?).bearer_auth(&client.token).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Alertas indisponíveis.")?;
+ Ok(response.json::<AlertList>().await.map_err(|_| "Resposta inválida do core local.")?.alerts)
+}
 async fn routine_proposal(state: State<'_, AppState>, path: &str, body: serde_json::Value) -> Result<NoteProposal,String> { task_proposal(state,path,body).await }
 #[tauri::command]
 async fn propose_routine(state: State<'_, AppState>, title: String, frequency: String) -> Result<NoteProposal,String> { routine_proposal(state,"/v1/routine-proposals",serde_json::json!({"title":title,"frequency":frequency})).await }
@@ -453,7 +463,7 @@ fn main() {
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
         .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, list_routines, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
