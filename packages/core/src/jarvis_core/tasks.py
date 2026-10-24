@@ -53,6 +53,12 @@ class LocalTaskExecutor:
             "due_next_7_days": sum(current < item <= current + timedelta(days=7) for item in due_dates),
         }
 
+    def search(self, query: str, status: str = "all") -> tuple[dict[str, str], ...]:
+        normalized = query.casefold().strip()
+        if not normalized or len(normalized) > 200 or status not in {"all", "open", "completed"}:
+            return ()
+        return tuple(item for item in self.list() if (status == "all" or item["status"] == status) and normalized in item["title"].casefold())
+
     def _create(self, proposal: ActionProposal) -> ExecutionReceipt:
         title = proposal.parameters.get("title")
         if not isinstance(title, str) or not title.strip() or len(title) > 500:
@@ -121,6 +127,8 @@ class LocalTaskExecutor:
         if not isinstance(data.get("title"), str) or not data["title"].strip() or len(data["title"]) > 500:
             return None
         due_date = data.get("due_date")
+        if due_date == "":
+            due_date = None
         if due_date is not None and (not isinstance(due_date, str) or not self._valid_due_date(due_date)):
             return None
         return {"id": data["id"], "title": data["title"], "status": data["status"], "due_date": due_date or ""}
