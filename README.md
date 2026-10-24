@@ -36,3 +36,14 @@ $env:JARVIS_WHISPER_MODEL = "C:\\caminho\\ggml-base.bin"
 ```
 
 O Jarvis envia o áudio WAV apenas para esse processo local. Revise a transcrição antes de enviá-la ao core.
+
+## Fala local opcional
+
+Configure o executável Piper e seu arquivo de voz local antes de iniciar o desktop:
+
+```powershell
+$env:JARVIS_PIPER_CLI = "C:\\caminho\\piper.exe"
+$env:JARVIS_PIPER_MODEL = "C:\\caminho\\voz.onnx"
+```
+
+O botão **Ouvir** envia apenas o texto escolhido ao Piper local, reproduz o WAV temporário e o remove ao terminar.
