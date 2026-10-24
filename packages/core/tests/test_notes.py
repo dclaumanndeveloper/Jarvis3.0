@@ -30,3 +30,17 @@ class LocalNoteExecutorTests(unittest.TestCase):
             self.assertEqual(receipt.state, EffectState.FAILED)
             self.assertTrue(receipt.evidence["execution_skipped"])
             self.assertFalse((Path(temporary) / "notes").exists())
+
+    def test_lists_reads_and_deletes_only_generated_note_ids(self):
+        with TemporaryDirectory() as temporary:
+            executor = LocalNoteExecutor(Path(temporary).resolve())
+            created = ActionProposal("notes", "create", {"content": "nota persistida"}, "Salvar nota.")
+            executor(created)
+
+            self.assertEqual(executor.list()[0]["preview"], "nota persistida")
+            self.assertEqual(executor.read(created.id), "nota persistida")
+            receipt = executor(ActionProposal("notes", "delete", {"note_id": created.id}, "Excluir nota."))
+
+            self.assertEqual(receipt.state, EffectState.CONFIRMED)
+            self.assertEqual(executor.list(), ())
+            self.assertIsNone(executor.read("../fora"))

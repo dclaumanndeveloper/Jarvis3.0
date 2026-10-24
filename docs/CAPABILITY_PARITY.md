@@ -7,7 +7,7 @@ capacidade removida por estar ausente do primeiro release: ela permanece
 | Capacidade do 2.0 | Fonte no 2.0 | Estado no 3.0 | Regra de migração |
 | --- | --- | --- | --- |
 | Conversa, contexto e turnos | `jarvis/application`, `jarvis/core` | em andamento | conversa determinística, histórico SQLite, UI local e utilitários aritméticos restritos; IA e ações seguem desativadas |
-| Comandos e confirmação | `jarvis/commands`, `execution_service.py` | em andamento | fluxo capability → proposta → token → recibo ligado a notas locais; demais adaptadores reais ainda pendentes |
+| Comandos e confirmação | `jarvis/commands`, `execution_service.py` | em andamento | fluxo capability → proposta → token → recibo ligado a notas locais, incluindo exclusão confirmada; demais adaptadores reais ainda pendentes |
 | Planos, tarefas e rotinas | `jarvis/application/task_*.py` | planejada | nunca reexecutar efeito incerto automaticamente |
 | IA cloud/local/Ollama | `jarvis/ai` | planejada | capability isolada; cloud não autoriza ações |
 | Memória e RAG | `jarvis/services/memory` | planejada | migração de dados com versão e rollback |

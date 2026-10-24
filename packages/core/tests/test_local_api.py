@@ -1,6 +1,7 @@
 from pathlib import Path
 import json
 import sys
+from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import unittest
@@ -9,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from jarvis_core.local_api import LocalApiError, LocalApiServer
+from jarvis_core.notes import LocalNoteExecutor
 from jarvis_core.runtime import CoreRuntime
 from jarvis_core.receipts import EffectState, ExecutionReceipt
 
@@ -82,3 +84,32 @@ class LocalApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(receipt["state"], "confirmed")
         self.assertEqual(len(self.calls), 1)
+
+    def test_notes_can_be_listed_read_and_deleted_after_confirmation(self):
+        with TemporaryDirectory() as temporary:
+            notes = LocalNoteExecutor(Path(temporary).resolve())
+            runtime = CoreRuntime(self.capabilities)
+            runtime.register_executor("notes", notes)
+            server = LocalApiServer(runtime, self.capabilities, notes=notes)
+            server.start()
+            try:
+                def call(path, *, method="GET", payload=None):
+                    body = None if payload is None else json.dumps(payload).encode()
+                    headers = {"Authorization": f"Bearer {server.token}"}
+                    if body is not None:
+                        headers["Content-Type"] = "application/json"
+                    with urlopen(Request(server.url + path, data=body, method=method, headers=headers), timeout=2) as response:
+                        return response.status, json.loads(response.read())
+
+                _, creation = call("/v1/note-proposals", method="POST", payload={"content": "ler amanhã"})
+                call(f"/v1/note-proposals/{creation['approval_id']}/confirm", method="POST", payload={"token": creation["token"]})
+                status, listed = call("/v1/notes")
+                note_id = listed["notes"][0]["id"]
+                self.assertEqual(status, 200)
+                self.assertEqual(call(f"/v1/notes/{note_id}")[1]["content"], "ler amanhã")
+
+                _, deletion = call("/v1/note-deletions", method="POST", payload={"note_id": note_id})
+                call(f"/v1/note-deletions/{deletion['approval_id']}/confirm", method="POST", payload={"token": deletion["token"]})
+                self.assertEqual(call("/v1/notes")[1]["notes"], [])
+            finally:
+                server.stop()
