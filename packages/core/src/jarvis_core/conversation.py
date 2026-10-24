@@ -57,6 +57,10 @@ class DeterministicResponder:
     def reply_with_kind(self, text: str) -> tuple[str, str]:
         return self.reply(text), "deterministic"
 
+    def reply_with_context(self, text: str, _context: str) -> tuple[str, str]:
+        """O modo determinístico deliberadamente não consome contexto livre."""
+        return self.reply_with_kind(text)
+
     def _capability_summary(self) -> str:
         snapshot = self._capabilities.snapshot()
         if not snapshot:
@@ -100,10 +104,13 @@ class LocalAIResponder:
         self._client = client
 
     def reply_with_kind(self, text: str) -> tuple[str, str]:
+        return self.reply_with_context(text, "")
+
+    def reply_with_context(self, text: str, context: str) -> tuple[str, str]:
         if any(token in text.casefold() for token in self._DETERMINISTIC_QUERIES):
             return self._fallback.reply_with_kind(text)
         try:
-            response = self._client.generate(text)  # type: ignore[attr-defined]
+            response = self._client.generate(text, context=context) if context else self._client.generate(text)  # type: ignore[attr-defined]
         except Exception:
             return self._fallback.reply_with_kind(text)
         return response, "local_ai"

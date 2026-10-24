@@ -19,3 +19,5 @@ class OllamaClientTests(unittest.TestCase):
 
         client._request = lambda _path, _payload: {"response": "  resposta local  "}  # type: ignore[method-assign]
         self.assertEqual(client.generate("olá"), "resposta local")
+        with self.assertRaises(OllamaError):
+            client.generate("olá", context="x" * 6_001)
