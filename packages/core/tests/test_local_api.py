@@ -10,17 +10,26 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from jarvis_core.local_api import LocalApiError, LocalApiServer
 from jarvis_core.runtime import CoreRuntime
+from jarvis_core.receipts import EffectState, ExecutionReceipt
 
 
 class LocalApiTests(unittest.TestCase):
     def setUp(self):
-        self.capabilities = CapabilityRegistry(["voice"])
+        self.capabilities = CapabilityRegistry(["voice", "notes"])
         self.capabilities.publish(CapabilityStatus("voice", CapabilityState.DEGRADED, "Microfone ausente."))
-        self.server = LocalApiServer(CoreRuntime(self.capabilities), self.capabilities)
+        self.capabilities.publish(CapabilityStatus("notes", CapabilityState.READY, "Notas locais."))
+        self.calls = []
+        runtime = CoreRuntime(self.capabilities)
+        runtime.register_executor("notes", self._save_note)
+        self.server = LocalApiServer(runtime, self.capabilities)
         self.server.start()
 
     def tearDown(self):
         self.server.stop()
+
+    def _save_note(self, proposal):
+        self.calls.append(proposal)
+        return ExecutionReceipt(EffectState.CONFIRMED, "Nota local salva.", {"state_verified": True})
 
     def request(self, path, *, method="GET", token=None, payload=None):
         body = None if payload is None else json.dumps(payload).encode()
@@ -41,7 +50,7 @@ class LocalApiTests(unittest.TestCase):
         status, body = self.request("/v1/health", token=self.server.token)
 
         self.assertEqual(status, 200)
-        self.assertEqual(body["capabilities"][0]["state"], "degraded")
+        self.assertEqual(next(item for item in body["capabilities"] if item["name"] == "voice")["state"], "degraded")
 
     def test_turn_endpoint_returns_a_deterministic_response_and_persists_history(self):
         status, body = self.request("/v1/turns", method="POST", token=self.server.token, payload={"text": "olá"})
@@ -57,3 +66,19 @@ class LocalApiTests(unittest.TestCase):
     def test_rejects_non_loopback_bind_address(self):
         with self.assertRaises(LocalApiError):
             LocalApiServer(CoreRuntime(self.capabilities), self.capabilities, host="0.0.0.0")
+
+    def test_note_is_saved_only_after_separate_confirmation(self):
+        status, proposal = self.request(
+            "/v1/note-proposals", method="POST", token=self.server.token, payload={"content": "comprar café"}
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(self.calls, [])
+        self.assertNotIn("content", proposal["proposal"])
+
+        status, receipt = self.request(
+            f"/v1/note-proposals/{proposal['approval_id']}/confirm",
+            method="POST", token=self.server.token, payload={"token": proposal["token"]},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(receipt["state"], "confirmed")
+        self.assertEqual(len(self.calls), 1)

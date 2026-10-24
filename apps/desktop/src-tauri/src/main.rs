@@ -2,6 +2,7 @@ use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -31,6 +32,7 @@ impl Drop for CoreProcess {
 
 struct AppState {
     core: Mutex<Option<CoreClient>>,
+    note_approvals: Mutex<HashMap<String, NoteApproval>>,
     _process: Option<CoreProcess>,
 }
 
@@ -71,6 +73,41 @@ struct ConversationHistory {
 #[derive(Serialize)]
 struct TurnRequest<'a> {
     text: &'a str,
+}
+
+#[derive(Serialize)]
+struct NoteRequest<'a> {
+    content: &'a str,
+}
+
+#[derive(Deserialize)]
+struct NoteProposalWire {
+    id: String,
+    summary: String,
+}
+
+#[derive(Deserialize)]
+struct NoteApprovalWire {
+    approval_id: String,
+    token: String,
+    proposal: NoteProposalWire,
+}
+
+struct NoteApproval {
+    token: String,
+}
+
+#[derive(Serialize)]
+struct NoteProposal {
+    approval_id: String,
+    proposal_id: String,
+    summary: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct NoteReceipt {
+    state: String,
+    message: String,
 }
 
 #[derive(Deserialize)]
@@ -196,14 +233,40 @@ async fn conversation_history(state: State<'_, AppState>) -> Result<Vec<Conversa
     Ok(response.json::<ConversationHistory>().await.map_err(|_| "Resposta inválida do core local.")?.messages)
 }
 
+#[tauri::command]
+async fn propose_note(state: State<'_, AppState>, content: String) -> Result<NoteProposal, String> {
+    if content.trim().is_empty() || content.len() > 10_000 {
+        return Err("Nota inválida.".into());
+    }
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.post(endpoint(&client, "/v1/note-proposals")?)
+        .bearer_auth(&client.token).json(&NoteRequest { content: &content }).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Core local recusou a nota.")?;
+    let wire = response.json::<NoteApprovalWire>().await.map_err(|_| "Resposta inválida do core local.")?;
+    state.note_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?
+        .insert(wire.approval_id.clone(), NoteApproval { token: wire.token });
+    Ok(NoteProposal { approval_id: wire.approval_id, proposal_id: wire.proposal.id, summary: wire.proposal.summary })
+}
+
+#[tauri::command]
+async fn confirm_note(state: State<'_, AppState>, approval_id: String) -> Result<NoteReceipt, String> {
+    let token = state.note_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?
+        .remove(&approval_id).ok_or("Aprovação ausente ou expirada.")?.token;
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.post(endpoint(&client, &format!("/v1/note-proposals/{approval_id}/confirm"))?)
+        .bearer_auth(&client.token).json(&serde_json::json!({ "token": token })).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Aprovação recusada pelo core.")?;
+    response.json().await.map_err(|_| "Resposta inválida do core local.".into())
+}
+
 fn main() {
     let launched = core_client_from_environment().map(|client| (client, None)).or_else(|| {
         launch_core_from_environment().map(|(client, process)| (client, Some(process)))
     });
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
-        .manage(AppState { core: Mutex::new(core), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history])
+        .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), _process: process })
+        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }

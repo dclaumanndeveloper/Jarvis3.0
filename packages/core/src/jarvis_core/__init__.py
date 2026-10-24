@@ -6,6 +6,7 @@ from .approvals import ApprovalError, ApprovalStore, AuthorizedAction
 from .receipts import EffectState, ExecutionReceipt
 from .runtime import ApprovalRequest, ConversationResult, CoreRuntime, RuntimeError
 from .local_api import LocalApiError, LocalApiServer
+from .notes import LocalNoteExecutor
 from .settings import Settings, SettingsError
 from .storage import ApprovalAudit, InMemoryRuntimeStore, SQLiteRuntimeStore, StorageError
 from .turns import ActionProposal, Turn, TurnStatus
@@ -29,6 +30,7 @@ __all__ = [
     "InMemoryRuntimeStore",
     "LocalApiError",
     "LocalApiServer",
+    "LocalNoteExecutor",
     "CoreRuntime",
     "RuntimeError",
     "Settings",
