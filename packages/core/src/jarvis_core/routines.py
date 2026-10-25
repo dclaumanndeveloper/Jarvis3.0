@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+from datetime import date, timedelta
+from hashlib import sha256
 
 from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal
@@ -27,6 +29,15 @@ class LocalRoutineExecutor:
         return tuple(item for path in sorted(self._directory.glob("*.json")) if (item := self._read(path.stem)) is not None)
 
     def get(self, routine_id: str) -> dict[str, str] | None: return self._read(routine_id)
+
+    def occurrence(self, routine_id: str, *, today: date | None = None) -> dict[str, str]:
+        routine = self.get(routine_id)
+        if routine is None:
+            raise ValueError("Rotina não encontrada.")
+        current = today or date.today()
+        start = current - timedelta(days=current.weekday()) if routine["frequency"] == "weekly" else current.replace(day=1)
+        identifier = sha256(f"{routine_id}:{start.isoformat()}".encode()).hexdigest()[:32]
+        return {"occurrence_id": identifier, "title": routine["title"], "due_date": current.isoformat()}
 
     def _create(self, proposal: ActionProposal) -> ExecutionReceipt:
         title, frequency = proposal.parameters.get("title"), proposal.parameters.get("frequency")

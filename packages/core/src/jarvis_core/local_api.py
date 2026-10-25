@@ -507,7 +507,8 @@ class LocalApiServer:
             def _routine_task(self) -> None:
                 payload=self._body(); routine_id=payload.get("routine_id") if isinstance(payload,dict) else None; routine=outer._routines.get(routine_id) if outer._routines and isinstance(routine_id,str) else None
                 if routine is None: return self._json(HTTPStatus.UNPROCESSABLE_ENTITY,{"error":"invalid_routine"})
-                return self._task_request("create", {"title":routine["title"], "due_date":None}, "Criar uma tarefa local a partir desta rotina.")
+                occurrence = outer._routines.occurrence(routine_id)
+                return self._task_request("create", occurrence, f"Criar ocorrência da rotina com prazo {occurrence['due_date']}; uma por período.")
             def _routine_request(self, action: str, parameters: dict[str, object], summary: str) -> None:
                 try:
                     turn=outer._runtime.receive(f"Rotina local: {action}"); request=outer._runtime.request_approval(turn.id,ActionProposal("routines",action,parameters,summary))
