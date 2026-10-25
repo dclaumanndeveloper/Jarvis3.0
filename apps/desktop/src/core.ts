@@ -27,6 +27,10 @@ export type ConversationMessage = {
 
 // The token and URL remain in Rust memory. React only invokes named commands.
 export const getCoreHealth = () => invoke<CoreHealth>("core_health");
+export type Project = { id: string; name: string };
+export const listProjects = () => invoke<{ active_id: string; projects: Project[] }>("list_projects");
+export const createProject = (name: string) => invoke<Project>("create_project", { name });
+export const activateProject = (projectId: string) => invoke<Project>("activate_project", { projectId });
 export const submitTurn = (text: string, contextId?: string) => invoke<TurnCreated>("submit_turn", { text, contextId });
 export const getConversationHistory = () => invoke<ConversationMessage[]>("conversation_history");
 
