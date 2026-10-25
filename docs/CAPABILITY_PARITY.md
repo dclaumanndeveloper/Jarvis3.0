@@ -1,27 +1,63 @@
 # Contrato de paridade com Jarvis 2.0
 
-Este documento é o registro de migração. O Jarvis 3.0 não considera uma
-capacidade removida por estar ausente do primeiro release: ela permanece
-**planejada** até ter substituta testada ou uma decisão de produto aprovada.
+Este é o inventário de migração validado contra o código e a documentação do
+Jarvis 2.0. Uma capacidade não é considerada removida por ainda não existir no
+3.0; ela fica marcada como **não migrada** até haver uma decisão de produto
+explícita.
 
-| Capacidade do 2.0 | Fonte no 2.0 | Estado no 3.0 | Regra de migração |
-| --- | --- | --- | --- |
-| Conversa, contexto e turnos | `jarvis/application`, `jarvis/core` | em andamento | conversa determinística, histórico SQLite, UI local e utilitários aritméticos restritos; IA e ações seguem desativadas |
-| Comandos e confirmação | `jarvis/commands`, `execution_service.py` | em andamento | fluxo capability → proposta → token → recibo ligado a notas locais, incluindo exclusão confirmada; demais adaptadores reais ainda pendentes |
-| Planos, tarefas e rotinas | `jarvis/application/task_*.py` | em andamento | tarefas locais têm prazo, agenda por data, filtros, edição e exclusão confirmadas; rotinas seguem planejadas |
-| IA cloud/local/Ollama | `jarvis/ai` | em andamento | Ollama local é opt-in, limitado a loopback, sem ferramentas e com fallback determinístico; IA cloud permanece planejada |
-| Memória e RAG | `jarvis/services/memory` | em andamento | índice SQLite local e versionado consulta notas, tarefas e conversas sob demanda; contexto para IA exige seleção, prévia, confirmação e uso único; não há RAG nem embeddings |
-| Voz, wake word e TTS | `jarvis/services/voice` | planejada | worker separado do processo principal |
-| Visão, câmera e tela | `jarvis/services/vision` | planejada | decodificação e modelos em worker limitado |
-| HUD desktop e painéis | `jarvis/hud` | em andamento | Tauri inicia o core local e expõe health/turnos; painéis e recursos do 2.0 ainda pendentes |
-| Telegram, calendário, pesquisa e MCP | `jarvis/services/integrations` | planejada | cada integração requer capability e autorização |
-| Plugins e skills | `jarvis/services/plugins`, `services/agents` | planejada | fonte, hash e permissão explícitos |
-| Saúde, produtividade, projetos e agenda | `jarvis/services/health`, `productivity` | planejada | preservar dados e fluxos antes de ativar UI |
-| Backup, restauração e observabilidade | `jarvis/services/storage`, `observability` | em andamento | journal SQLite detecta corrupção e preserva o arquivo; backup/restauração ainda pendentes |
+## Legenda
 
-## Critério para marcar uma capacidade como migrada
+- **Migrada**: existe alternativa no 3.0 com contrato e testes relevantes.
+- **Parcial**: existe um recorte deliberadamente menor; os limites abaixo são
+  parte do contrato e não devem ser apresentados como equivalência.
+- **Não migrada**: não há executor, interface ou integração correspondente no
+  3.0.
 
-1. Existe contrato de entrada/saída versionado.
-2. Há teste de sucesso, indisponibilidade e cancelamento/falha relevante.
-3. Dados existentes possuem caminho de migração ou leitura compatível.
-4. A capability pode falhar sem impedir o núcleo de iniciar.
+| Capacidade do Jarvis 2.0 | Estado no Jarvis 3.0 | Limite ou regra de migração |
+| --- | --- | --- |
+| Conversa, histórico e turnos | **Parcial** | Há histórico SQLite, respostas determinísticas, cálculos restritos e Ollama opcional. Não há o roteamento completo, aprendizado ou a composição de provedores do 2.0. |
+| Aprovação, recibos e auditoria | **Migrada para ações locais** | Proposta → aprovação de uso único → executor → recibo/auditoria. Uma capability indisponível não executa. Isto ainda não cobre os adaptadores externos do 2.0. |
+| Notas locais | **Migrada** | Criar, listar, abrir, buscar e excluir exigem fluxo local e confirmação para escrita/exclusão. |
+| Tarefas locais | **Parcial** | CRUD confirmado, prazo, filtros, agenda por data, alertas e resumo de produtividade. Não há plano executável, progresso, cancelamento, retomada ou verificação de efeitos externos. |
+| Rotinas | **Parcial** | Rotinas semanais/mensais locais e criação manual de tarefa. Não há sequências de comandos, gatilhos de evento, execução, pausa ou retomada. |
+| Agenda e lembretes | **Parcial** | Datas de tarefas, alertas locais e notificações do Windows opt-in. Não há recorrência persistente, ocorrências perdidas, comandos de voz de agenda ou caixa de entrada. |
+| Calendários Google/Outlook | **Não migrada** | Qualquer leitura/escrita externa deverá ter capability separada, autorização e revisão antes de executar. |
+| IA local e cloud | **Parcial** | Ollama local é opt-in e aceito somente em loopback; não recebe ferramentas. GGUF/llama.cpp, cloud, NVIDIA NIM, perfis de provedores e diagnósticos do 2.0 não foram migrados. |
+| Memória | **Parcial** | Índice textual SQLite de notas, tarefas e conversas, recuperado apenas sob consulta. O usuário seleciona, revisa e confirma contexto de uso único. Não há embeddings, busca semântica, grafo, reindexação ou rollback de índice do 2.0. |
+| Transcrição e voz | **Parcial** | Push-to-talk via whisper.cpp e revisão de texto antes de enviar; Piper reproduz apenas texto escolhido. Wake word, Vosk/VAD, faster-whisper, Edge TTS e reconhecimento de locutor não foram migrados. |
+| Projetos | **Parcial** | Catálogo e workspaces isolados existem no core; a primeira execução cria **Pessoal** e copia dados legados sem apagá-los. Ainda não existem criação, seleção ou troca de projeto pela UI/API. |
+| Perfis multiusuário | **Não migrada** | Não há perfis, cofre separado ou troca de identidade no 3.0. |
+| Backup e restauração | **Migrada para dados atuais** | ZIP local com manifesto, prévia, validação de caminho e cópia de segurança antes de restaurar. Cobre runtime, memória, notas e tarefas do workspace atual; não é ainda uma migração geral dos formatos do 2.0. |
+| Interface desktop/HUD | **Parcial** | Tauri/React com áreas Visão geral, Conversa, Notas, Tarefas, Memória e Sistema. Não há HUD Pulse/PyQt, janelas múltiplas, painel de várias telas ou animações equivalentes. |
+| MCP local | **Não migrada** | Não há cliente `stdio`, catálogo de ferramentas ou autorização de processo. |
+| Plugins | **Não migrada** | Não há aprovação por hash, subprocesso, RPC ou fronteira de permissões. |
+| Navegador, pesquisa e monitoramento de páginas | **Não migrada** | Não há sessão de navegador, pesquisa com fontes, comparação ou vigilância de páginas. |
+| Modo Desenvolvedor | **Não migrada** | Não há worktrees, propostas de commit/PR, sessões retomáveis ou publicação revisada dentro do aplicativo. |
+| Reuniões e atas | **Não migrada** | Não há captura/transcrição de reunião, decisões ou publicação de atas. |
+| Visão, câmera, gestos e identificação facial | **Não migrada** | A capability `vision` permanece desativada; não há worker nem interface de captura. |
+| Saúde, treinos e Apple Health | **Não migrada** | Não há importadores, dados de saúde ou painel correspondente. |
+| Foco, objetivos e digest diário | **Não migrada** | Não há temporizador de foco, objetivos, inbox ou briefing matinal. |
+
+## Invariantes que toda nova migração deve preservar
+
+1. Recursos opcionais começam desativados ou degradados, sem impedir o core de
+   iniciar.
+2. Texto de conversa, conteúdo externo, modelos e plugins nunca são uma
+   autorização para executar ações.
+3. Ações com efeito persistente ou externo precisam de proposta, confirmação
+   explícita, recibo verificável e auditoria.
+4. Dados locais existentes devem ter cópia/migração segura e caminhos absolutos
+   validados; uma falha não pode apagar ou substituir dados silenciosamente.
+5. Uma capability pode falhar sem derrubar conversa, notas, tarefas ou o
+   processo principal.
+
+## Critério para alterar o estado
+
+Para marcar uma linha como **Migrada**, a entrega deve demonstrar:
+
+1. contrato de entrada/saída e limites de autorização;
+2. teste de sucesso, indisponibilidade e falha/cancelamento relevante;
+3. caminho seguro para dados existentes ou declaração explícita de
+   incompatibilidade;
+4. documentação de dependências locais, permissões e validação no computador
+   alvo quando envolver hardware, modelos ou credenciais.
