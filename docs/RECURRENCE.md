@@ -25,3 +25,16 @@ Datas anteriores ao dia atual ficam aguardando revisão na lista de próximas
 datas. Não existe geração em lote dos períodos perdidos: o usuário revisa a data
 e confirma a retomada. Falha de geração pausa a agenda para evitar repetição
 incerta. O agendamento não executa comandos externos nem roda com o app fechado.
+
+## Acompanhamento e recuperação
+
+A lista de agendamentos mostra Pronta, Atrasada, Pausada ou Falhou, com o motivo
+quando disponível. Tarefas, alertas, auditoria e agendas são atualizados a cada
+cinco segundos. Cada tentativa automática registra um recibo na auditoria do
+projeto, incluindo falhas.
+
+Em uma agenda atrasada, use **Revisar recuperação desta ocorrência** e confirme
+a proposta com o prazo original. Essa ação recupera uma ocorrência, respeitando
+a reserva do período, sem autorizar geração em lote. Depois revise a nova data
+de retomada no formulário de agendamento. As agendas e reservas acompanham o
+backup do projeto; restaurar não remove a proteção contra duplicações.

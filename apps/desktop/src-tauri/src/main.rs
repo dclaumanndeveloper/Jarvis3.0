@@ -534,7 +534,7 @@ async fn routine_proposal(state: State<'_, AppState>, path: &str, body: serde_js
 #[tauri::command]
 async fn propose_routine(state: State<'_, AppState>, title: String, frequency: String) -> Result<NoteProposal,String> { routine_proposal(state,"/v1/routine-proposals",serde_json::json!({"title":title,"frequency":frequency})).await }
 #[tauri::command]
-async fn propose_routine_task(state: State<'_, AppState>, routine_id: String) -> Result<NoteProposal,String> { routine_proposal(state,"/v1/routine-task-proposals",serde_json::json!({"routine_id":routine_id})).await }
+async fn propose_routine_task(state: State<'_, AppState>, routine_id: String, due_date: Option<String>) -> Result<NoteProposal,String> { routine_proposal(state,"/v1/routine-task-proposals",serde_json::json!({"routine_id":routine_id,"due_date":due_date})).await }
 async fn confirm_routine(state: State<'_, AppState>, approval_id:String,path:String)->Result<NoteReceipt,String>{confirm_task(state,approval_id,path).await}
 #[tauri::command]
 async fn confirm_routine_creation(state:State<'_,AppState>,approval_id:String)->Result<NoteReceipt,String>{let path=format!("/v1/routine-proposals/{approval_id}/confirm");confirm_routine(state,approval_id,path).await}
