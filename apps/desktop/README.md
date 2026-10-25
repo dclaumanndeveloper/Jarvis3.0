@@ -28,7 +28,7 @@ os estados de capability são apenas diagnóstico. Consulte o contrato de escopo
 
 - Node `24.22.1` ou superior dentro da linha 24;
 - Rust `1.77` ou superior;
-- runtime Python do core já iniciado no loopback.
+- Python 3.14 com `.venv` criada na raiz do repositório.
 
 O Node é usado somente no build. O aplicativo distribuído não inicia um
 servidor Node, Next.js, React Server Components ou Server Actions.
@@ -36,15 +36,23 @@ servidor Node, Next.js, React Server Components ou Server Actions.
 Após instalar um Node corrigido, gere e revise o lockfile:
 
 ```powershell
-$env:JARVIS_CORE_PYTHON = "$PWD\..\..\.venv\Scripts\python.exe"
-$env:JARVIS_CORE_SOURCE = "$PWD\..\..\packages\core\src"
 npm install --ignore-scripts
 npm run tauri dev
 ```
 
-Execute o comando dentro de `apps\\desktop` com a `.venv` de Python 3.14
-ativada. `JARVIS_CORE_PYTHON` aponta para o executável Python da `.venv` do
-repositório e `JARVIS_CORE_SOURCE` para `packages\\core\\src`.
+Execute o comando dentro de `apps/desktop`. O desktop localiza a raiz pelos
+diretórios ancestrais, usa `.venv/Scripts/python.exe` no Windows ou
+`.venv/bin/python` no Linux/macOS e configura o código do core automaticamente.
+Não é necessário ativar a venv no terminal nem declarar variáveis a cada sessão.
+O core tem até 60 segundos para publicar o handshake, incluindo a verificação
+opcional do Ollama. Erros Python aparecem no terminal; falhas de inicialização
+também são apresentadas na interface.
+
+`JARVIS_CORE_PYTHON` e `JARVIS_CORE_SOURCE` continuam disponíveis como overrides
+opcionais com caminhos absolutos. A inicialização automática tem prioridade
+sobre `JARVIS_CORE_URL`/`JARVIS_CORE_TOKEN` de uma conexão manual anterior.
+Essa descoberta é para desenvolvimento em checkout; distribuição ainda requer
+um sidecar Python empacotado.
 
 Nunca defina as variáveis `JARVIS_CORE_*` em arquivos `VITE_*`, pois isso
 embutiria segredos no bundle da interface. Em produção, o bootstrap deve usar

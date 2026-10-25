@@ -103,8 +103,8 @@ export function App() {
       setProjects(projectState.projects);
       setActiveProjectId(projectState.active_id);
       setNotice("Core local conectado.");
-    } catch {
-      setNotice("Core local indisponível. Nenhuma ação será executada.");
+    } catch (error) {
+      setNotice(`Falha ao carregar o core local: ${String(error)}`);
     }
   }
   async function onActivateProject(projectId: string) {
