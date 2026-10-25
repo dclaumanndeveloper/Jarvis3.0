@@ -87,6 +87,10 @@ class CoreRuntime:
     def recent_activity(self, limit: int = 100) -> tuple[AuditEntry, ...]:
         return self._store.recent_activity(limit)
 
+    def record_scheduled_effect(self, summary: str, receipt: ExecutionReceipt) -> None:
+        turn = self.receive(summary)
+        self._store.complete_turn(Turn(turn.text, TurnStatus.RESPONDED, turn.id), receipt)
+
     def register_executor(self, capability: str, executor: ActionExecutor) -> None:
         if not isinstance(capability, str) or not capability.isidentifier() or not callable(executor):
             raise ValueError("Executor ou capability inválido.")

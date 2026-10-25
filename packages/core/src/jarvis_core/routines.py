@@ -32,12 +32,19 @@ class LocalRoutineExecutor:
 
     def get(self, routine_id: str) -> dict[str, str] | None: return self._read(routine_id)
 
-    def schedules(self) -> list[dict]:
+    def schedules(self, *, today: date | None = None) -> list[dict]:
         result = []
         for routine in self.list():
             path = self._directory / (routine["id"] + ".schedule")
             if path.exists():
-                result.append({**routine, **json.loads(path.read_text(encoding="utf-8"))})
+                try:
+                    value = json.loads(path.read_text(encoding="utf-8"))
+                    due = date.fromisoformat(value["next_date"])
+                    if not isinstance(value["enabled"], bool): raise ValueError()
+                    state = "failed" if value.get("failure") else "paused" if not value["enabled"] else "overdue" if due < (today or date.today()) else "ready"
+                    result.append({**routine, **value, "state": state})
+                except (OSError, ValueError, TypeError, KeyError):
+                    result.append({**routine, "enabled": False, "next_date": "", "state": "failed", "failure": "Arquivo de agendamento inválido; revise uma nova data."})
         return result
 
     def _schedule(self, proposal: ActionProposal) -> ExecutionReceipt:
@@ -60,22 +67,29 @@ class LocalRoutineExecutor:
         temporary.write_text(json.dumps(value), encoding="utf-8")
         temporary.replace(path)
 
-    def tick(self, tasks, *, today: date | None = None) -> None:
+    def tick(self, tasks, *, today: date | None = None, audit=None) -> None:
         current = today or date.today()
-        for schedule in self.schedules():
+        for schedule in self.schedules(today=current):
+            if schedule["state"] == "failed": continue
             due = date.fromisoformat(schedule["next_date"])
             if not schedule["enabled"] or due != current:
                 continue  # Past dates require a reviewed reschedule, never a catch-up burst.
             occurrence = self.occurrence(schedule["id"], today=due)
-            receipt = tasks(ActionProposal("tasks", "create", occurrence, "Ocorrência local autorizada pela rotina."))
+            try:
+                receipt = tasks(ActionProposal("tasks", "create", occurrence, "Ocorrência local autorizada pela rotina."))
+            except Exception:
+                receipt = ExecutionReceipt(EffectState.UNCERTAIN, "Geração interrompida; confira a tarefa antes de retomar.")
+            if audit is not None:
+                audit(f"Rotina automática: {schedule['title']} · {due.isoformat()}", receipt)
             if receipt.state != EffectState.CONFIRMED:
                 schedule["enabled"] = False
+                schedule["failure"] = receipt.message
             elif schedule["frequency"] == "weekly":
                 schedule["next_date"] = (due + timedelta(days=7)).isoformat()
             else:
                 year, month = (due.year + 1, 1) if due.month == 12 else (due.year, due.month + 1)
                 schedule["next_date"] = date(year, month, min(schedule["anchor_day"], calendar.monthrange(year, month)[1])).isoformat()
-            self._save_schedule(schedule["id"], {key: schedule[key] for key in ("next_date", "anchor_day", "enabled")})
+            self._save_schedule(schedule["id"], {key: schedule[key] for key in ("next_date", "anchor_day", "enabled", "failure") if key in schedule})
 
     def occurrence(self, routine_id: str, *, today: date | None = None) -> dict[str, str]:
         routine = self.get(routine_id)
