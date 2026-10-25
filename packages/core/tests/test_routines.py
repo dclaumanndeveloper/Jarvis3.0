@@ -9,6 +9,14 @@ from jarvis_core.turns import ActionProposal
 from jarvis_core.tasks import LocalTaskExecutor
 from datetime import date
 class RoutineTests(unittest.TestCase):
+ def test_rejects_equivalent_routines_after_restart(self):
+  with TemporaryDirectory() as temp:
+   root = Path(temp).resolve()
+   first = ActionProposal("routines", "create", {"title": "Revisar agenda", "frequency": "weekly"}, "Criar")
+   self.assertEqual(LocalRoutineExecutor(root)(first).state, EffectState.CONFIRMED)
+   duplicate = ActionProposal("routines", "create", {"title": " REVISAR   agenda ", "frequency": "weekly"}, "Criar")
+   self.assertEqual(LocalRoutineExecutor(root)(duplicate).state, EffectState.FAILED)
+   self.assertEqual(len(LocalRoutineExecutor(root).list()), 1)
  def test_occurrence_survives_restart_and_does_not_duplicate(self):
   with TemporaryDirectory() as temp:
    root = Path(temp).resolve()
