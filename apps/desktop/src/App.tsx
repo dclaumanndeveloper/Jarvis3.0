@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { Schedules } from "./Schedules";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { AlertItem, AuditEntry, Capability, ContextProposal, ConversationMessage, MemoryEntry, MemoryExclusionProposal, NoteListItem, NoteProposal, Productivity, Project, RoutineItem, TaskItem, activateProject, confirmMemoryContext, confirmMemoryExclusion, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, createProject, discardMemoryContext, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getMemorySettings, getProductivity, getSpeechStatus, getVoiceStatus, listMemory, listNotes, listProjects, listRoutines, listTasks, previewBackup, proposeMemoryContext, proposeMemoryExclusion, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, searchMemory, setMemoryRetention, speakText, submitTurn, transcribeVoice } from "./core";
 
@@ -281,6 +282,7 @@ export function App() {
       <div className="workspace">
         <header className="topbar"><div><p className="eyebrow">PROJETO ATUAL · {projects.find((project) => project.id === activeProjectId)?.name ?? "CARREGANDO"}</p><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div><div className="topbar-actions"><select aria-label="Projeto ativo" value={activeProjectId} onChange={(event) => void onActivateProject(event.target.value)} disabled={switchingProject || projects.length === 0}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}<option value="__create">+ Criar projeto…</option></select><button type="button" className="quiet-button" onClick={() => void refresh()}>↻ Atualizar</button></div></header>
         <p className="notice" role="status">{notice}</p>
+      {activeView === "tasks" && <Schedules key={activeProjectId} />}
 
         {activeView === "overview" && <div className="view-grid overview">
           <section className="hero-panel"><p className="eyebrow">CENTRO DE COMANDO</p><h2>Seu dia, sem ruído.</h2><p>Converse, acompanhe prazos e mantenha seus dados no computador.</p><div className="hero-actions"><button type="button" onClick={() => setActiveView("conversation")}>Abrir conversa</button><button type="button" className="secondary" onClick={() => setActiveView("tasks")}>Ver tarefas</button></div></section>

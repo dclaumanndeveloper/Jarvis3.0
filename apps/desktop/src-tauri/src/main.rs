@@ -516,6 +516,15 @@ async fn list_routines(state: State<'_, AppState>) -> Result<Vec<RoutineItem>, S
  Ok(response.json::<RoutineList>().await.map_err(|_| "Resposta inválida do core local.")?.routines)
 }
 #[tauri::command]
+async fn list_schedules(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+ let client=state.core.lock().map_err(|_| "Core indisponível.")?.clone().ok_or("Core ausente.")?;
+ client.client.get(endpoint(&client,"/v1/schedules")?).bearer_auth(&client.token).send().await.map_err(|_| "Core indisponível.")?.error_for_status().map_err(|_| "Agendamentos indisponíveis.")?.json().await.map_err(|_| "Resposta inválida.".into())
+}
+#[tauri::command]
+async fn propose_schedule(state: State<'_, AppState>, routine_id: String, start_date: String, enabled: bool) -> Result<NoteProposal, String> {
+ task_proposal(state,"/v1/routine-schedules",serde_json::json!({"routine_id":routine_id,"start_date":start_date,"enabled":enabled})).await
+}
+#[tauri::command]
 async fn local_alerts(state: State<'_, AppState>) -> Result<Vec<AlertItem>, String> {
  let client=state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
  let response=client.client.get(endpoint(&client,"/v1/alerts")?).bearer_auth(&client.token).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Alertas indisponíveis.")?;
@@ -639,7 +648,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
-        .invoke_handler(tauri::generate_handler![core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+.invoke_handler(tauri::generate_handler![list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }

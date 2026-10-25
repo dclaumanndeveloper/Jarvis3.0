@@ -45,6 +45,11 @@ class _MemoryExclusionRequest:
 class _LocalHTTPServer(HTTPServer):
     allow_reuse_address = True
 
+    def service_actions(self):
+        callback = getattr(self, "scheduler_tick", None)
+        if callback is not None:
+            callback()
+
 
 class LocalApiServer:
     """Servidor de loopback com token efêmero e processamento serializado.
@@ -100,6 +105,13 @@ class LocalApiServer:
         if self._server is not None:
             raise LocalApiError("API local já está iniciada.")
         server = _LocalHTTPServer((self._host, self._port), self._handler())
+        if self._routines is not None and self._tasks is not None:
+            def tick():
+                try:
+                    self._routines.tick(self._tasks)
+                except (OSError, ValueError, TypeError, KeyError):
+                    pass  # Keep core available; malformed schedules never authorize more work.
+            server.scheduler_tick = tick
         self._server = server
         self._thread = Thread(target=server.serve_forever, name="jarvis-local-api", daemon=True)
         self._thread.start()
@@ -196,6 +208,8 @@ class LocalApiServer:
                 if route.path == "/v1/routines":
                     if outer._routines is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "routines_unavailable"})
                     return self._json(HTTPStatus.OK, {"routines": list(outer._routines.list())})
+                if route.path == "/v1/schedules":
+                    return self._json(HTTPStatus.OK, {"schedules": outer._routines.schedules() if outer._routines else []})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -264,6 +278,15 @@ class LocalApiServer:
                 if route.path.startswith("/v1/memory-exclusions/") and route.path.endswith("/restore"):
                     return self._restore_memory_exclusion(route.path)
                 if route.path == "/v1/routine-proposals": return self._routine_create()
+                if route.path == "/v1/routine-schedules":
+                    payload = self._body()
+                    if not isinstance(payload, dict): return
+                    identifier = payload.get("routine_id")
+                    routine = outer._routines.get(identifier) if outer._routines else None
+                    if routine is None or not isinstance(payload.get("enabled"), bool):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_schedule"})
+                    state = "Ativar" if payload["enabled"] else "Pausar"
+                    return self._routine_request("schedule", payload, f"{state} geração {routine['frequency']} para {routine['title'][:200]}, data {str(payload.get('start_date'))[:20]}. Somente tarefas locais no projeto aberto.")
                 if route.path == "/v1/routine-deletions": return self._routine_delete()
                 if route.path == "/v1/routine-task-proposals": return self._routine_task()
                 if route.path == "/v1/task-proposals":
