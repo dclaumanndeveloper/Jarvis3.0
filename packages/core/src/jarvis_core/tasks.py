@@ -79,14 +79,25 @@ class LocalTaskExecutor:
         if due_date is not None and (not isinstance(due_date, str) or not self._valid_due_date(due_date)):
             return self._failed("Prazo da tarefa inválido.")
         self._directory.mkdir(parents=True, exist_ok=True)
-        path = self._path(proposal.id)
+        identifier = proposal.parameters.get("occurrence_id", proposal.id)
+        path = self._path(identifier)
+        if path is None:
+            return self._failed("Identificador de ocorrência inválido.")
+        if identifier != proposal.id:
+            ledger = self._directory / "occurrences"
+            ledger.mkdir(exist_ok=True)
+            try:
+                with (ledger / identifier).open("x", encoding="utf-8") as marker:
+                    marker.write(proposal.id)
+            except FileExistsError:
+                return self._failed("Esta ocorrência já foi preparada; confira as tarefas e a auditoria.")
         assert path is not None
         try:
             with path.open("x", encoding="utf-8") as file:
-                json.dump({"id": proposal.id, "title": title.strip(), "status": "open", "due_date": due_date}, file, ensure_ascii=False)
+                json.dump({"id": identifier, "title": title.strip(), "status": "open", "due_date": due_date}, file, ensure_ascii=False)
         except FileExistsError:
             return self._failed("Uma tarefa com este identificador já existe.")
-        return ExecutionReceipt(EffectState.CONFIRMED, "Tarefa local criada.", {"state_verified": True, "task_id": proposal.id})
+        return ExecutionReceipt(EffectState.CONFIRMED, "Tarefa local criada.", {"state_verified": True, "task_id": identifier})
 
     def _complete(self, proposal: ActionProposal) -> ExecutionReceipt:
         task_id = proposal.parameters.get("task_id")
