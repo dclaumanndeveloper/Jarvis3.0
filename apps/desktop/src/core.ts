@@ -43,7 +43,7 @@ export const listNotes = () => invoke<NoteListItem[]>("list_notes");
 export const readNote = (noteId: string) => invoke<{ content: string }>("read_note", { noteId });
 export const proposeNoteDeletion = (noteId: string) => invoke<NoteProposal>("propose_note_deletion", { noteId });
 export const confirmNoteDeletion = (approvalId: string) => invoke<NoteReceipt>("confirm_note_deletion", { approvalId });
-export type TaskItem = { id: string; title: string; status: "open" | "completed"; due_date: string; phase: "active" | "paused" | "cancelled"; steps: { id: string; title: string; done: boolean }[] };
+export type TaskItem = { id: string; title: string; status: "open" | "completed"; due_date: string; assignee: string; phase: "active" | "paused" | "cancelled"; steps: { id: string; title: string; done: boolean }[] };
 export const listTasks = () => invoke<TaskItem[]>("list_tasks");
 export const proposeTask = (title: string, dueDate: string) => invoke<NoteProposal>("propose_task", { title, dueDate });
 export const proposeTaskCompletion = (taskId: string) => invoke<NoteProposal>("propose_task_completion", { taskId });

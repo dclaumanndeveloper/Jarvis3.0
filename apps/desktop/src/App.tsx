@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Schedules } from "./Schedules";
 import { TaskProgress } from "./TaskProgress";
+import { ProjectNotebook } from "./ProjectNotebook";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { AlertItem, AuditEntry, Capability, ContextProposal, ConversationMessage, MemoryEntry, MemoryExclusionProposal, NoteListItem, NoteProposal, Productivity, Project, RoutineItem, TaskItem, activateProject, confirmMemoryContext, confirmMemoryExclusion, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, createProject, discardMemoryContext, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getMemorySettings, getProductivity, getSpeechStatus, getVoiceStatus, listMemory, listNotes, listProjects, listRoutines, listTasks, previewBackup, proposeMemoryContext, proposeMemoryExclusion, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, searchMemory, setMemoryRetention, speakText, submitTurn, transcribeVoice } from "./core";
 
@@ -300,6 +301,7 @@ export function App() {
         <p className="notice" role="status">{notice}</p>
       {activeView === "tasks" && <Schedules key={activeProjectId} />}
       {activeView === "tasks" && <TaskProgress key={`progress-${activeProjectId}`} tasks={tasks} onChanged={refresh} />}
+      {activeView === "overview" && activeProjectId && <ProjectNotebook key={activeProjectId} tasks={tasks} />}
 
         {activeView === "overview" && <div className="view-grid overview">
           <section className="hero-panel"><p className="eyebrow">CENTRO DE COMANDO</p><h2>Seu dia, sem ruído.</h2><p>Converse, acompanhe prazos e mantenha seus dados no computador.</p><div className="hero-actions"><button type="button" onClick={() => setActiveView("conversation")}>Abrir conversa</button><button type="button" className="secondary" onClick={() => setActiveView("tasks")}>Ver tarefas</button></div></section>
