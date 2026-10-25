@@ -11,5 +11,17 @@ e acompanha o backup das tarefas. Excluir uma tarefa não autoriza recriar a
 mesma ocorrência. Se a escrita for interrompida após reservar a ocorrência,
 a repetição fica bloqueada para evitar duplicação; confira arquivos e auditoria.
 
-Esta entrega não executa agendamentos em segundo plano nem recupera todos os
-períodos perdidos. Cada nova ocorrência continua exigindo confirmação explícita.
+## Agendamento autorizado
+
+Em Tarefas → Agendamento de rotinas, selecione a rotina, informe a data inicial
+e marque a autorização automática. Revise e confirme a proposta. Para pausar,
+desmarque a autorização e confirme. Para retomar, escolha a nova data e autorize.
+
+O core verifica as datas enquanto o aplicativo e aquele projeto estão abertos.
+Após gerar a tarefa, avança sete dias ou um mês, preservando o dia original do
+mês (dia 31 usa o último dia de meses menores). O backup inclui rotinas e agendas.
+
+Datas anteriores ao dia atual ficam aguardando revisão na lista de próximas
+datas. Não existe geração em lote dos períodos perdidos: o usuário revisa a data
+e confirma a retomada. Falha de geração pausa a agenda para evitar repetição
+incerta. O agendamento não executa comandos externos nem roda com o app fechado.
