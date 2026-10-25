@@ -29,3 +29,20 @@ class ProjectCatalogTests(unittest.TestCase):
             self.assertEqual(project.name, "Trabalho")
             self.assertTrue(catalog.workspace(project.id).is_dir())
             self.assertEqual(len(catalog.list()), 2)
+
+    def test_can_activate_existing_project_without_changing_others(self):
+        with TemporaryDirectory() as temporary:
+            catalog = ProjectCatalog(Path(temporary).resolve())
+            work = catalog.create("Trabalho")
+
+            activated = catalog.activate(work.id)
+
+            self.assertEqual(activated, work)
+            self.assertEqual(catalog.active(), work)
+            self.assertEqual(len(catalog.list()), 2)
+
+    def test_rejects_activation_of_unknown_project(self):
+        with TemporaryDirectory() as temporary:
+            catalog = ProjectCatalog(Path(temporary).resolve())
+            with self.assertRaisesRegex(ValueError, "não encontrado"):
+                catalog.activate("p_missing")

@@ -83,6 +83,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         routines=routines,
         backups=LocalBackupService(workspace),
         memory=LocalMemoryIndex(workspace / "memory.sqlite3"),
+        projects=projects,
     )
     server.start()
     try:

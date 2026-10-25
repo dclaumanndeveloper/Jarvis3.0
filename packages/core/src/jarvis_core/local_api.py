@@ -23,6 +23,7 @@ from .routines import LocalRoutineExecutor
 from .runtime import ApprovalRequest, CoreRuntime, RuntimeError
 from .turns import ActionProposal
 from .memory import LocalMemoryIndex, MemoryEntry, MemoryError
+from .projects import ProjectCatalog, ProjectError
 
 
 class LocalApiError(ValueError):
@@ -56,7 +57,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -72,6 +73,7 @@ class LocalApiServer:
         self._backups = backups
         self._routines = routines
         self._memory = memory
+        self._projects = projects
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -138,6 +140,14 @@ class LocalApiServer:
                             ],
                         },
                     )
+                if route.path == "/v1/projects":
+                    if outer._projects is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "projects_unavailable"})
+                    active = outer._projects.active()
+                    return self._json(HTTPStatus.OK, {
+                        "active_id": active.id,
+                        "projects": [{"id": item.id, "name": item.name} for item in outer._projects.list()],
+                    })
                 if route.path == "/v1/conversation":
                     raw_limit = parse_qs(route.query).get("limit", ["100"])[0]
                     try:
@@ -216,6 +226,26 @@ class LocalApiServer:
                 route = urlparse(self.path)
                 if route.path == "/v1/backups/preview": return self._backup_preview()
                 if route.path == "/v1/backups/restore": return self._backup_restore()
+                if route.path == "/v1/projects":
+                    if outer._projects is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "projects_unavailable"})
+                    payload = self._body()
+                    name = payload.get("name") if isinstance(payload, dict) else None
+                    try:
+                        project = outer._projects.create(name)
+                    except (ProjectError, TypeError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    return self._json(HTTPStatus.CREATED, {"id": project.id, "name": project.name})
+                if route.path == "/v1/projects/activate":
+                    if outer._projects is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "projects_unavailable"})
+                    payload = self._body()
+                    project_id = payload.get("project_id") if isinstance(payload, dict) else None
+                    try:
+                        project = outer._projects.activate(project_id)
+                    except (ProjectError, TypeError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    return self._json(HTTPStatus.OK, {"id": project.id, "name": project.name})
                 if route.path == "/v1/backups":
                     if outer._backups is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "backups_unavailable"})

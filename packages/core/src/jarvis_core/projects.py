@@ -64,6 +64,8 @@ class ProjectCatalog:
         return self._root / identifier
 
     def create(self, name: str) -> Project:
+        if not isinstance(name, str):
+            raise ProjectError("Nome de projeto inválido.")
         normalized = name.strip()
         if not normalized or len(normalized) > 80:
             raise ProjectError("Nome de projeto inválido.")
@@ -71,6 +73,15 @@ class ProjectCatalog:
         project = Project(f"p_{uuid4().hex}", normalized)
         self.workspace(project.id).mkdir(parents=True, exist_ok=False)
         self._write((*projects, project), active_id)
+        return project
+
+    def activate(self, project_id: str) -> Project:
+        """Define o próximo workspace ativo; o processo deve reiniciar para usá-lo."""
+        projects, _ = self._read()
+        project = next((item for item in projects if item.id == project_id), None)
+        if project is None:
+            raise ProjectError("Projeto não encontrado.")
+        self._write(projects, project.id)
         return project
 
     def _read(self) -> tuple[tuple[Project, ...], str]:
