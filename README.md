@@ -32,6 +32,9 @@ limites documentados. Veja o estado verificado em
 
 ## Limites importantes
 
+Tarefas também oferecem [etapas e progresso](docs/TASK_PROGRESS.md), com pausa,
+cancelamento e retomada manual, preservação nos backups e auditoria.
+
 O Jarvis 3.0 ainda **não** substitui o 2.0 em IA cloud/GGUF, wake word,
 Vosk/VAD, memória semântica por embeddings, calendários externos, MCP,
 plugins, navegador/pesquisa, modo Desenvolvedor, reuniões, visão/câmera,
