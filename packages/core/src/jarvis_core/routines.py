@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 from datetime import date, timedelta
 from hashlib import sha256
+import calendar
 
 from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal
@@ -22,6 +23,7 @@ class LocalRoutineExecutor:
         if proposal.capability != "routines": return self._failed("Proposta de rotina inválida.")
         if proposal.action == "create": return self._create(proposal)
         if proposal.action == "delete": return self._delete(proposal)
+        if proposal.action == "schedule": return self._schedule(proposal)
         return self._failed("Proposta de rotina inválida.")
 
     def list(self) -> tuple[dict[str, str], ...]:
@@ -29,6 +31,51 @@ class LocalRoutineExecutor:
         return tuple(item for path in sorted(self._directory.glob("*.json")) if (item := self._read(path.stem)) is not None)
 
     def get(self, routine_id: str) -> dict[str, str] | None: return self._read(routine_id)
+
+    def schedules(self) -> list[dict]:
+        result = []
+        for routine in self.list():
+            path = self._directory / (routine["id"] + ".schedule")
+            if path.exists():
+                result.append({**routine, **json.loads(path.read_text(encoding="utf-8"))})
+        return result
+
+    def _schedule(self, proposal: ActionProposal) -> ExecutionReceipt:
+        identifier = proposal.parameters.get("routine_id")
+        if self.get(identifier) is None:
+            return self._failed("Rotina não encontrada.")
+        try:
+            start = date.fromisoformat(proposal.parameters.get("start_date"))
+        except (TypeError, ValueError):
+            return self._failed("Data inválida.")
+        enabled = proposal.parameters.get("enabled")
+        if not isinstance(enabled, bool):
+            return self._failed("Estado inválido.")
+        self._save_schedule(identifier, {"next_date": start.isoformat(), "anchor_day": start.day, "enabled": enabled})
+        return ExecutionReceipt(EffectState.CONFIRMED, "Agendamento atualizado.", {"state_verified": True})
+
+    def _save_schedule(self, identifier: str, value: dict) -> None:
+        path = self._directory / (identifier + ".schedule")
+        temporary = path.with_suffix(".schedule.tmp")
+        temporary.write_text(json.dumps(value), encoding="utf-8")
+        temporary.replace(path)
+
+    def tick(self, tasks, *, today: date | None = None) -> None:
+        current = today or date.today()
+        for schedule in self.schedules():
+            due = date.fromisoformat(schedule["next_date"])
+            if not schedule["enabled"] or due != current:
+                continue  # Past dates require a reviewed reschedule, never a catch-up burst.
+            occurrence = self.occurrence(schedule["id"], today=due)
+            receipt = tasks(ActionProposal("tasks", "create", occurrence, "Ocorrência local autorizada pela rotina."))
+            if receipt.state != EffectState.CONFIRMED:
+                schedule["enabled"] = False
+            elif schedule["frequency"] == "weekly":
+                schedule["next_date"] = (due + timedelta(days=7)).isoformat()
+            else:
+                year, month = (due.year + 1, 1) if due.month == 12 else (due.year, due.month + 1)
+                schedule["next_date"] = date(year, month, min(schedule["anchor_day"], calendar.monthrange(year, month)[1])).isoformat()
+            self._save_schedule(schedule["id"], {key: schedule[key] for key in ("next_date", "anchor_day", "enabled")})
 
     def occurrence(self, routine_id: str, *, today: date | None = None) -> dict[str, str]:
         routine = self.get(routine_id)
