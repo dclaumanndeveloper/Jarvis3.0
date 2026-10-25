@@ -197,7 +197,7 @@ class LocalApiServer:
                     if outer._memory is None or outer._notes is None or outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
                     try:
-                        outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100))
+                        outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
                         entries = outer._memory.search(query)
                     except (MemoryError, ValueError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_memory_query"})
@@ -373,7 +373,7 @@ class LocalApiServer:
                 if outer._capabilities.status("local_ai").state.value != "ready":
                     return self._json(HTTPStatus.CONFLICT, {"error": "local_ai_unavailable"})
                 try:
-                    outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100))
+                    outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
                     selected = outer._memory.entries(entry_ids)
                 except MemoryError:
                     return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
@@ -394,7 +394,7 @@ class LocalApiServer:
                 if outer._memory is None or outer._notes is None or outer._tasks is None:
                     return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
                 try:
-                    outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100))
+                    outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
                     entries = outer._memory.list()
                 except MemoryError:
                     return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})

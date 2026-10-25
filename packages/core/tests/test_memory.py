@@ -14,6 +14,38 @@ from jarvis_core.turns import ActionProposal
 
 
 class LocalMemoryIndexTests(unittest.TestCase):
+    def test_upgrade_preserves_entries_retention_and_exclusions(self):
+        import sqlite3
+        proposal = ActionProposal("notes", "create", {"content": "Preservar"}, "Salvar")
+        self.notes(proposal)
+        self.index.refresh(self.notes, self.tasks, ())
+        self.index.exclude(f"note:{proposal.id}")
+        self.index.set_conversation_retention(25)
+        with sqlite3.connect(self.index.path) as connection:
+            connection.execute("PRAGMA user_version = 2")
+        upgraded = LocalMemoryIndex(self.index.path)
+        self.assertEqual(upgraded.conversation_retention(), 25)
+        self.assertIn(f"note:{proposal.id}", upgraded.excluded())
+
+    def test_project_fields_are_separate_selectable_entries_and_remain_local(self):
+        from jarvis_core.project_notebook import ProjectNotebook
+        root = Path(self.temporary.name)
+        notebook = ProjectNotebook(root)
+        notebook(ActionProposal("projects", "update", {"objective": "Entregar projeto Atlas", "description": "Descrição reservada", "stopping_point": "Revisão", "next_step": "Testar"}, "Salvar"))
+        notebook(ActionProposal("projects", "decision", {"text": "Projeto usa modelo local"}, "Decidir"))
+        self.index.refresh(self.notes, self.tasks, (), notebook=notebook)
+        results = self.index.search("projeto")
+        self.assertTrue(any(entry.id == "project:objective" for entry in results))
+        selected = self.index.entries(["project:objective"])
+        self.assertEqual(len(selected), 1)
+        self.assertNotIn("reservada", selected[0].excerpt)
+        self.assertTrue(self.index.exclude("project:objective"))
+        self.index.refresh(self.notes, self.tasks, (), notebook=notebook)
+        self.assertEqual(self.index.entries(["project:objective"]), ())
+        other = LocalMemoryIndex(root / "other" / "memory.sqlite3")
+        other.refresh(self.notes, self.tasks, (), notebook=ProjectNotebook(root / "other"))
+        self.assertEqual(other.search("Atlas"), ())
+
     def setUp(self):
         self.temporary = TemporaryDirectory()
         root = Path(self.temporary.name)
