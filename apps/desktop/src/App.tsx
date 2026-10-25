@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { AlertItem, AuditEntry, Capability, ContextProposal, ConversationMessage, MemoryEntry, MemoryExclusionProposal, NoteListItem, NoteProposal, Productivity, RoutineItem, TaskItem, confirmMemoryContext, confirmMemoryExclusion, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, discardMemoryContext, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getMemorySettings, getProductivity, getSpeechStatus, getVoiceStatus, listMemory, listNotes, listRoutines, listTasks, previewBackup, proposeMemoryContext, proposeMemoryExclusion, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, searchMemory, setMemoryRetention, speakText, submitTurn, transcribeVoice } from "./core";
+import { AlertItem, AuditEntry, Capability, ContextProposal, ConversationMessage, MemoryEntry, MemoryExclusionProposal, NoteListItem, NoteProposal, Productivity, Project, RoutineItem, TaskItem, activateProject, confirmMemoryContext, confirmMemoryExclusion, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, createProject, discardMemoryContext, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getMemorySettings, getProductivity, getSpeechStatus, getVoiceStatus, listMemory, listNotes, listProjects, listRoutines, listTasks, previewBackup, proposeMemoryContext, proposeMemoryExclusion, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, searchMemory, setMemoryRetention, speakText, submitTurn, transcribeVoice } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -20,6 +20,9 @@ async function wavFromBlob(blob: Blob): Promise<number[]> {
 
 export function App() {
   const [activeView, setActiveView] = useState<View>("overview");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState("");
+  const [switchingProject, setSwitchingProject] = useState(false);
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
   const [text, setText] = useState("");
   const [notice, setNotice] = useState("Conectando ao core local…");
@@ -80,10 +83,32 @@ export function App() {
       setAlerts(await getLocalAlerts());
       setVoiceDetail((await getVoiceStatus()).detail);
       setSpeechDetail((await getSpeechStatus()).detail);
+      const projectState = await listProjects();
+      setProjects(projectState.projects);
+      setActiveProjectId(projectState.active_id);
       setNotice("Core local conectado.");
     } catch {
       setNotice("Core local indisponível. Nenhuma ação será executada.");
     }
+  }
+  async function onActivateProject(projectId: string) {
+    if (switchingProject) return;
+    if (projectId === "__create") {
+      const name = window.prompt("Nome do novo projeto");
+      if (!name?.trim()) return;
+      try { const project = await createProject(name.trim()); setProjects((current) => [...current, project]); setNotice(`Projeto “${project.name}” criado. Selecione-o quando desejar trabalhar nele.`); }
+      catch { setNotice("Não foi possível criar o projeto."); }
+      return;
+    }
+    if (projectId === activeProjectId) return;
+    setSwitchingProject(true);
+    try {
+      const project = await activateProject(projectId);
+      setActiveProjectId(project.id);
+      setNotice(`Projeto “${project.name}” selecionado. Carregando dados isolados…`);
+      await refresh();
+    } catch { setNotice("Não foi possível trocar de projeto. Seus dados atuais permanecem preservados."); }
+    finally { setSwitchingProject(false); }
   }
   async function onBackup() { try { const backup=await createBackup(); setNotice(`Backup criado em: ${backup.path}`); } catch { setNotice("Não foi possível criar o backup."); } }
   async function onSearch(event: FormEvent) { event.preventDefault(); if (!searchText.trim()) return; try { setSearchResult(await searchLocal(searchText.trim(), taskFilter)); } catch { setNotice("Busca local indisponível."); } }
@@ -254,7 +279,7 @@ export function App() {
         <div className="sidebar-status"><span className="status-dot" />Core local<br /><small>{notice.includes("conectado") ? "Disponível" : "Verificando"}</small></div>
       </aside>
       <div className="workspace">
-        <header className="topbar"><div><p className="eyebrow">PROJETO ATUAL · PESSOAL</p><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div><button type="button" className="quiet-button" onClick={() => void refresh()}>↻ Atualizar</button></header>
+        <header className="topbar"><div><p className="eyebrow">PROJETO ATUAL · {projects.find((project) => project.id === activeProjectId)?.name ?? "CARREGANDO"}</p><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div><div className="topbar-actions"><select aria-label="Projeto ativo" value={activeProjectId} onChange={(event) => void onActivateProject(event.target.value)} disabled={switchingProject || projects.length === 0}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}<option value="__create">+ Criar projeto…</option></select><button type="button" className="quiet-button" onClick={() => void refresh()}>↻ Atualizar</button></div></header>
         <p className="notice" role="status">{notice}</p>
 
         {activeView === "overview" && <div className="view-grid overview">
