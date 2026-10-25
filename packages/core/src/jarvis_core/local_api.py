@@ -291,6 +291,12 @@ class LocalApiServer:
                 if route.path == "/v1/routine-task-proposals": return self._routine_task()
                 if route.path == "/v1/task-proposals":
                     return self._create_task_proposal()
+                if route.path == "/v1/task-progress":
+                    payload = self._body()
+                    if not isinstance(payload, dict) or payload.get("operation") not in {"add", "toggle", "pause", "cancel", "resume"}:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_progress"})
+                    labels = {"add": "Adicionar etapa", "toggle": "Atualizar etapa", "pause": "Pausar tarefa", "cancel": "Cancelar tarefa", "resume": "Retomar tarefa"}
+                    return self._task_request("progress", payload, f"{labels[payload['operation']]}: {str(payload.get('title') or payload.get('task_id'))[:200]}. Confirmar alteração local.")
                 if route.path == "/v1/note-deletions":
                     return self._create_delete_proposal()
                 if route.path == "/v1/task-completions":
