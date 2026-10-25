@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+from uuid import uuid4
 from datetime import date, timedelta
 
 from .receipts import EffectState, ExecutionReceipt
@@ -28,6 +29,8 @@ class LocalTaskExecutor:
             return self._update(proposal)
         if proposal.action == "delete":
             return self._delete(proposal)
+        if proposal.action == "progress":
+            return self._progress(proposal)
         return self._failed("Proposta de tarefa inválida.")
 
     def list(self) -> tuple[dict[str, str], ...]:
@@ -43,11 +46,11 @@ class LocalTaskExecutor:
     def summary(self, *, today: date | None = None) -> dict[str, int]:
         current = today or date.today()
         items = self.list()
-        open_tasks = [item for item in items if item["status"] == "open"]
+        open_tasks = [item for item in items if item["status"] == "open" and item["phase"] == "active"]
         due_dates = [date.fromisoformat(item["due_date"]) for item in open_tasks if item["due_date"]]
         return {
             "open": len(open_tasks),
-            "completed": len(items) - len(open_tasks),
+            "completed": sum(item["status"] == "completed" for item in items),
             "overdue": sum(item < current for item in due_dates),
             "due_today": sum(item == current for item in due_dates),
             "due_next_7_days": sum(current < item <= current + timedelta(days=7) for item in due_dates),
@@ -63,7 +66,7 @@ class LocalTaskExecutor:
         current = today or date.today()
         alerts = []
         for item in self.list():
-            if item["status"] != "open" or not item["due_date"]:
+            if item["status"] != "open" or item["phase"] != "active" or not item["due_date"]:
                 continue
             due = date.fromisoformat(item["due_date"])
             kind = "overdue" if due < current else "today" if due == current else "upcoming" if due <= current + timedelta(days=7) else None
@@ -107,6 +110,8 @@ class LocalTaskExecutor:
             return self._failed("Tarefa não encontrada.")
         if task["status"] == "completed":
             return self._failed("Tarefa já está concluída.")
+        if task["phase"] != "active" or any(not step["done"] for step in task["steps"]):
+            return self._failed("Retome a tarefa e conclua suas etapas antes de finalizar.")
         task["status"] = "completed"
         temporary = path.with_suffix(".tmp")
         temporary.write_text(json.dumps(task, ensure_ascii=False), encoding="utf-8")
@@ -131,6 +136,35 @@ class LocalTaskExecutor:
         path.unlink()
         return ExecutionReceipt(EffectState.CONFIRMED, "Tarefa local excluída.", {"state_verified": True, "task_id": task_id})
 
+    def _progress(self, proposal: ActionProposal) -> ExecutionReceipt:
+        identifier = proposal.parameters.get("task_id")
+        task, path = self._read(identifier), self._path(identifier)
+        if task is None or path is None or task["status"] == "completed":
+            return self._failed("Tarefa indisponível para alterar progresso.")
+        operation = proposal.parameters.get("operation")
+        if operation in {"pause", "cancel", "resume"}:
+            target = {"pause": "paused", "cancel": "cancelled", "resume": "active"}[operation]
+            if task["phase"] == target:
+                return self._failed("A tarefa já está neste estado.")
+            task["phase"] = target
+        elif task["phase"] != "active":
+            return self._failed("Retome a tarefa antes de alterar etapas.")
+        elif operation == "add":
+            title = proposal.parameters.get("title")
+            if not isinstance(title, str) or not title.strip() or len(title) > 500 or len(task["steps"]) >= 100:
+                return self._failed("Etapa inválida ou limite de 100 etapas atingido.")
+            task["steps"].append({"id": uuid4().hex, "title": title.strip(), "done": False})
+        elif operation == "toggle":
+            step = next((step for step in task["steps"] if step["id"] == proposal.parameters.get("step_id")), None)
+            done = proposal.parameters.get("done")
+            if step is None or not isinstance(done, bool):
+                return self._failed("Etapa inválida.")
+            step["done"] = done
+        else:
+            return self._failed("Operação de progresso inválida.")
+        self._write(path, task)
+        return ExecutionReceipt(EffectState.CONFIRMED, "Progresso da tarefa atualizado.", {"state_verified": True, "task_id": identifier})
+
     @staticmethod
     def _write(path: Path, task: dict[str, str]) -> None:
         temporary = path.with_suffix(".tmp")
@@ -154,7 +188,12 @@ class LocalTaskExecutor:
             due_date = None
         if due_date is not None and (not isinstance(due_date, str) or not self._valid_due_date(due_date)):
             return None
-        return {"id": data["id"], "title": data["title"], "status": data["status"], "due_date": due_date or ""}
+        phase, steps = data.get("phase", "active"), data.get("steps", [])
+        if phase not in {"active", "paused", "cancelled"} or not isinstance(steps, list) or len(steps) > 100:
+            return None
+        if any(not isinstance(step, dict) or not isinstance(step.get("id"), str) or not isinstance(step.get("title"), str) or not isinstance(step.get("done"), bool) for step in steps):
+            return None
+        return {"id": data["id"], "title": data["title"], "status": data["status"], "due_date": due_date or "", "phase": phase, "steps": steps}
 
     def _path(self, task_id: object) -> Path | None:
         return self._directory / f"{task_id}.json" if isinstance(task_id, str) and re.fullmatch(r"[0-9a-f]{32}", task_id) else None
