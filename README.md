@@ -32,6 +32,9 @@ limites documentados. Veja o estado verificado em
 
 ## Limites importantes
 
+O [caderno de projetos](docs/PROJECTS.md) registra objetivo, descrição, decisões
+e ponto de retomada. Tarefas permitem registrar um responsável local.
+
 Tarefas também oferecem [etapas e progresso](docs/TASK_PROGRESS.md), com pausa,
 cancelamento e retomada manual, preservação nos backups e auditoria.
 
