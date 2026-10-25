@@ -130,7 +130,10 @@ struct NoteList { notes: Vec<NoteListItem> }
 struct NoteContent { content: String }
 
 #[derive(Deserialize, Serialize)]
-struct TaskItem { id: String, title: String, status: String, due_date: String }
+struct TaskItem { id: String, title: String, status: String, due_date: String, phase: String, steps: Vec<TaskStep> }
+
+#[derive(Deserialize, Serialize)]
+struct TaskStep { id: String, title: String, done: bool }
 
 #[derive(Deserialize)]
 struct TaskList { tasks: Vec<TaskItem> }
@@ -651,6 +654,11 @@ async fn propose_task(state: State<'_, AppState>, title: String, due_date: Optio
 }
 
 #[tauri::command]
+async fn propose_task_progress(state: State<'_, AppState>, parameters: serde_json::Value) -> Result<NoteProposal, String> {
+    task_proposal(state, "/v1/task-progress", parameters).await
+}
+
+#[tauri::command]
 async fn propose_task_completion(state: State<'_, AppState>, task_id: String) -> Result<NoteProposal, String> {
     task_proposal(state, "/v1/task-completions", serde_json::json!({ "task_id": task_id })).await
 }
@@ -697,7 +705,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(AppState { startup_error, core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
-.invoke_handler(tauri::generate_handler![list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+.invoke_handler(tauri::generate_handler![propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
