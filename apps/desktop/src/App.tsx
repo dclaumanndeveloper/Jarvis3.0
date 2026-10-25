@@ -71,6 +71,21 @@ export function App() {
   }
   async function refreshTasks() { setTasks(await listTasks()); }
 
+  useEffect(() => {
+    let stopped = false;
+    let pending = false;
+    const timer = setInterval(async () => {
+      if (pending || switchingProject || !activeProjectId) return;
+      pending = true;
+      try {
+        const [items, summary, currentAlerts, audit] = await Promise.all([listTasks(), getProductivity(), getLocalAlerts(), getAuditLog()]);
+        if (!stopped) { setTasks(items); setProductivity(summary); setAlerts(currentAlerts); setAuditEntries(audit); }
+      } catch { /* Explicit refresh reports connectivity; background polling preserves the current screen. */ }
+      finally { pending = false; }
+    }, 5000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [activeProjectId, switchingProject]);
+
   async function refresh() {
     try {
       const health = await getCoreHealth();

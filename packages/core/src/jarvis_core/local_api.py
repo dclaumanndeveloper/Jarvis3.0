@@ -108,7 +108,7 @@ class LocalApiServer:
         if self._routines is not None and self._tasks is not None:
             def tick():
                 try:
-                    self._routines.tick(self._tasks)
+                    self._routines.tick(self._tasks, audit=self._runtime.record_scheduled_effect)
                 except (OSError, ValueError, TypeError, KeyError):
                     pass  # Keep core available; malformed schedules never authorize more work.
             server.scheduler_tick = tick
@@ -530,7 +530,14 @@ class LocalApiServer:
             def _routine_task(self) -> None:
                 payload=self._body(); routine_id=payload.get("routine_id") if isinstance(payload,dict) else None; routine=outer._routines.get(routine_id) if outer._routines and isinstance(routine_id,str) else None
                 if routine is None: return self._json(HTTPStatus.UNPROCESSABLE_ENTITY,{"error":"invalid_routine"})
-                occurrence = outer._routines.occurrence(routine_id)
+                raw_date = payload.get("due_date")
+                try:
+                    from datetime import date
+                    due = date.fromisoformat(raw_date) if raw_date is not None else date.today()
+                    if due > date.today(): raise ValueError()
+                except (TypeError, ValueError):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_occurrence_date"})
+                occurrence = outer._routines.occurrence(routine_id, today=due)
                 return self._task_request("create", occurrence, f"Criar ocorrência da rotina com prazo {occurrence['due_date']}; uma por período.")
             def _routine_request(self, action: str, parameters: dict[str, object], summary: str) -> None:
                 try:
