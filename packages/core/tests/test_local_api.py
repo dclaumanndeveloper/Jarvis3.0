@@ -155,7 +155,7 @@ class LocalApiTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 status, turn = self._request(server, "/v1/turns", {"text": "O que devo comprar?", "context_id": confirmed["context_id"]})
                 self.assertEqual(status, 201)
-                self.assertEqual(turn["response"]["kind"], "local_ai")
+                self.assertEqual(turn["response"]["kind"], "local_ai_context")
                 self.assertIn("Comprar café", client.context)
                 with self.assertRaises(HTTPError):
                     self._request(server, "/v1/turns", {"text": "Reutilizar", "context_id": confirmed["context_id"]})

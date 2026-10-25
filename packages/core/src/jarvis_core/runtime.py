@@ -74,6 +74,8 @@ class CoreRuntime:
             raise ValueError("Contexto de conversa inválido.")
         turn = self.receive(text)
         content, kind = self._responder.reply_with_context(turn.text, context)
+        if context and kind == "local_ai":
+            kind = "local_ai_context"
         response = ConversationMessage(turn.id, ConversationRole.ASSISTANT, content, kind)
         messages = (ConversationMessage(turn.id, ConversationRole.USER, turn.text), response)
         responded = Turn(turn.text, TurnStatus.RESPONDED, turn.id)
