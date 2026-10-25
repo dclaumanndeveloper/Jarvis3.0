@@ -36,7 +36,7 @@ struct AppState {
     note_approvals: Mutex<HashMap<String, NoteApproval>>,
     context_approvals: Mutex<HashMap<String, ContextApproval>>,
     memory_approvals: Mutex<HashMap<String, ContextApproval>>,
-    _process: Option<CoreProcess>,
+    process: Mutex<Option<CoreProcess>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -178,6 +178,10 @@ struct RoutineList { routines: Vec<RoutineItem> }
 struct AlertItem { id: String, title: String, due_date: String, kind: String }
 #[derive(Deserialize)]
 struct AlertList { alerts: Vec<AlertItem> }
+#[derive(Deserialize, Serialize, Clone)]
+struct Project { id: String, name: String }
+#[derive(Deserialize, Serialize)]
+struct ProjectList { active_id: String, projects: Vec<Project> }
 
 #[derive(Deserialize)]
 struct Handshake {
@@ -266,6 +270,46 @@ async fn core_health(state: State<'_, AppState>) -> Result<CoreHealth, String> {
         .error_for_status()
         .map_err(|_| "Core local recusou a solicitação.")?;
     response.json().await.map_err(|_| "Resposta inválida do core local.".into())
+}
+
+#[tauri::command]
+async fn list_projects(state: State<'_, AppState>) -> Result<ProjectList, String> {
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.get(endpoint(&client, "/v1/projects")?).bearer_auth(&client.token).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Projetos locais indisponíveis.")?;
+    response.json().await.map_err(|_| "Resposta inválida do core local.".into())
+}
+
+#[tauri::command]
+async fn create_project(state: State<'_, AppState>, name: String) -> Result<Project, String> {
+    if name.trim().is_empty() || name.len() > 80 { return Err("Nome de projeto inválido.".into()); }
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.post(endpoint(&client, "/v1/projects")?).bearer_auth(&client.token).json(&serde_json::json!({"name": name.trim()})).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Não foi possível criar o projeto.")?;
+    response.json().await.map_err(|_| "Resposta inválida do core local.".into())
+}
+
+#[tauri::command]
+async fn activate_project(state: State<'_, AppState>, project_id: String) -> Result<Project, String> {
+    if project_id.is_empty() || project_id.len() > 100 { return Err("Projeto inválido.".into()); }
+    if state.process.lock().map_err(|_| "Estado do core indisponível.")?.is_none() {
+        return Err("A troca de projeto requer o core iniciado pelo aplicativo. Reinicie sem JARVIS_CORE_URL.".into());
+    }
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.post(endpoint(&client, "/v1/projects/activate")?).bearer_auth(&client.token).json(&serde_json::json!({"project_id": project_id})).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Não foi possível selecionar o projeto.")?;
+    let project: Project = response.json().await.map_err(|_| "Resposta inválida do core local.")?;
+    let Some((next_client, next_process)) = launch_core_from_environment() else {
+        return Err("O projeto foi selecionado, mas o core não reiniciou. Feche e abra o aplicativo novamente.".into());
+    };
+    let mut process = state.process.lock().map_err(|_| "Estado do core indisponível.")?;
+    let old_process = process.replace(next_process);
+    *state.core.lock().map_err(|_| "Estado do core indisponível.")? = Some(next_client);
+    state.note_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.clear();
+    state.context_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.clear();
+    state.memory_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.clear();
+    drop(old_process);
+    Ok(project)
 }
 
 #[tauri::command]
@@ -594,8 +638,8 @@ fn main() {
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
-        .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), _process: process })
-        .invoke_handler(tauri::generate_handler![core_health, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+        .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
+        .invoke_handler(tauri::generate_handler![core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
