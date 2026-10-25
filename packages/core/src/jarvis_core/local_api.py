@@ -24,6 +24,7 @@ from .runtime import ApprovalRequest, CoreRuntime, RuntimeError
 from .turns import ActionProposal
 from .memory import LocalMemoryIndex, MemoryEntry, MemoryError
 from .projects import ProjectCatalog, ProjectError
+from .project_notebook import ProjectNotebook
 
 
 class LocalApiError(ValueError):
@@ -160,6 +161,13 @@ class LocalApiServer:
                         "active_id": active.id,
                         "projects": [{"id": item.id, "name": item.name} for item in outer._projects.list()],
                     })
+                if route.path == "/v1/project-notebook":
+                    if outer._backups is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "project_unavailable"})
+                    try:
+                        return self._json(HTTPStatus.OK, ProjectNotebook(outer._backups.data_dir).read())
+                    except (ValueError, OSError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_notebook"})
                 if route.path == "/v1/conversation":
                     raw_limit = parse_qs(route.query).get("limit", ["100"])[0]
                     try:
@@ -293,10 +301,21 @@ class LocalApiServer:
                     return self._create_task_proposal()
                 if route.path == "/v1/task-progress":
                     payload = self._body()
-                    if not isinstance(payload, dict) or payload.get("operation") not in {"add", "toggle", "pause", "cancel", "resume"}:
+                    if not isinstance(payload, dict) or payload.get("operation") not in {"add", "toggle", "pause", "cancel", "resume", "assign"}:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_progress"})
-                    labels = {"add": "Adicionar etapa", "toggle": "Atualizar etapa", "pause": "Pausar tarefa", "cancel": "Cancelar tarefa", "resume": "Retomar tarefa"}
+                    labels = {"add": "Adicionar etapa", "toggle": "Atualizar etapa", "pause": "Pausar tarefa", "cancel": "Cancelar tarefa", "resume": "Retomar tarefa", "assign": "Definir responsável"}
                     return self._task_request("progress", payload, f"{labels[payload['operation']]}: {str(payload.get('title') or payload.get('task_id'))[:200]}. Confirmar alteração local.")
+                if route.path == "/v1/project-notebook-proposals":
+                    payload = self._body()
+                    if not isinstance(payload, dict) or payload.get("action") not in {"update", "decision"}:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    try:
+                        turn = outer._runtime.receive("Atualizar caderno do projeto")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
+                    except (ValueError, RuntimeError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path == "/v1/note-deletions":
                     return self._create_delete_proposal()
                 if route.path == "/v1/task-completions":

@@ -23,6 +23,7 @@ from .ollama import OllamaClient, OllamaError
 from .conversation import DeterministicResponder, LocalAIResponder
 from .memory import LocalMemoryIndex
 from .projects import ProjectCatalog
+from .project_notebook import ProjectNotebook
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -53,7 +54,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     settings = Settings.from_environ(os.environ, home=Path.home())
     projects = ProjectCatalog(settings.data_dir)
     workspace = projects.workspace(projects.active().id)
-    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory"))
+    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects"))
+    capabilities.publish(CapabilityStatus("projects", CapabilityState.READY, "Caderno de projeto local disponível."))
     capabilities.publish(CapabilityStatus("notes", CapabilityState.READY, "Notas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("tasks", CapabilityState.READY, "Tarefas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("routines", CapabilityState.READY, "Rotinas locais aguardam sua confirmação."))
@@ -75,6 +77,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime.register_executor("tasks", tasks)
     routines = LocalRoutineExecutor(workspace / "routines")
     runtime.register_executor("routines", routines)
+    runtime.register_executor("projects", ProjectNotebook(workspace))
     server = LocalApiServer(
         runtime,
         capabilities,

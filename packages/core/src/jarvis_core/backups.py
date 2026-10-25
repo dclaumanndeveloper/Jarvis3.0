@@ -21,7 +21,7 @@ class LocalBackupService:
         manifest = {"format": "jarvis3-backup", "version": 1, "created_at": datetime.now(timezone.utc).isoformat()}
         with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("manifest.json", json.dumps(manifest, separators=(",", ":")))
-            for relative in ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines"):
+            for relative in ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines", "project-notebook.json"):
                 source = self.data_dir / relative
                 if source.is_file(): archive.write(source, relative)
                 elif source.is_dir():
@@ -49,7 +49,7 @@ class LocalBackupService:
                 for name in archive.namelist():
                     if name != "manifest.json" and not name.endswith("/"):
                         archive.extract(name, stage)
-            for relative in ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines"):
+            for relative in ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines", "project-notebook.json"):
                 target, staged = self.data_dir / relative, stage / relative
                 if target.is_dir(): shutil.rmtree(target)
                 elif target.exists(): target.unlink()
@@ -59,7 +59,7 @@ class LocalBackupService:
     @staticmethod
     def _allowed(name: str) -> bool:
         parts = Path(name).parts
-        return name in {"manifest.json", "runtime.sqlite3", "memory.sqlite3"} or bool(parts and parts[0] in {"notes", "tasks", "routines"} and ".." not in parts and not Path(name).is_absolute())
+        return name in {"manifest.json", "runtime.sqlite3", "memory.sqlite3", "project-notebook.json"} or bool(parts and parts[0] in {"notes", "tasks", "routines"} and ".." not in parts and not Path(name).is_absolute())
 
     @staticmethod
     def _source(source: Path) -> Path:
