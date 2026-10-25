@@ -42,6 +42,9 @@ class LocalRoutineExecutor:
     def _create(self, proposal: ActionProposal) -> ExecutionReceipt:
         title, frequency = proposal.parameters.get("title"), proposal.parameters.get("frequency")
         if not isinstance(title, str) or not title.strip() or len(title) > 500 or frequency not in self._FREQUENCIES: return self._failed("Rotina inválida.")
+        normalized = " ".join(title.split()).casefold()
+        if any(" ".join(item["title"].split()).casefold() == normalized and item["frequency"] == frequency for item in self.list()):
+            return self._failed("Já existe uma rotina com este nome e frequência.")
         self._directory.mkdir(parents=True, exist_ok=True); path = self._path(proposal.id); assert path
         try:
             with path.open("x", encoding="utf-8") as file:
