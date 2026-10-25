@@ -142,7 +142,12 @@ class LocalTaskExecutor:
         if task is None or path is None or task["status"] == "completed":
             return self._failed("Tarefa indisponível para alterar progresso.")
         operation = proposal.parameters.get("operation")
-        if operation in {"pause", "cancel", "resume"}:
+        if operation == "assign":
+            assignee = proposal.parameters.get("assignee")
+            if not isinstance(assignee, str) or len(assignee) > 120:
+                return self._failed("Responsável inválido.")
+            task["assignee"] = assignee.strip()
+        elif operation in {"pause", "cancel", "resume"}:
             target = {"pause": "paused", "cancel": "cancelled", "resume": "active"}[operation]
             if task["phase"] == target:
                 return self._failed("A tarefa já está neste estado.")
@@ -193,7 +198,10 @@ class LocalTaskExecutor:
             return None
         if any(not isinstance(step, dict) or not isinstance(step.get("id"), str) or not isinstance(step.get("title"), str) or not isinstance(step.get("done"), bool) for step in steps):
             return None
-        return {"id": data["id"], "title": data["title"], "status": data["status"], "due_date": due_date or "", "phase": phase, "steps": steps}
+        assignee = data.get("assignee", "")
+        if not isinstance(assignee, str) or len(assignee) > 120:
+            return None
+        return {"id": data["id"], "title": data["title"], "status": data["status"], "due_date": due_date or "", "phase": phase, "steps": steps, "assignee": assignee}
 
     def _path(self, task_id: object) -> Path | None:
         return self._directory / f"{task_id}.json" if isinstance(task_id, str) and re.fullmatch(r"[0-9a-f]{32}", task_id) else None
