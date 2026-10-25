@@ -32,6 +32,7 @@ impl Drop for CoreProcess {
 }
 
 struct AppState {
+    startup_error: String,
     core: Mutex<Option<CoreClient>>,
     note_approvals: Mutex<HashMap<String, NoteApproval>>,
     context_approvals: Mutex<HashMap<String, ContextApproval>>,
@@ -216,9 +217,55 @@ fn create_session_dir() -> Option<PathBuf> {
     None
 }
 
-fn launch_core_from_environment() -> Option<(CoreClient, CoreProcess)> {
-    let python = env::var("JARVIS_CORE_PYTHON").ok()?;
-    let session_dir = create_session_dir()?;
+fn repository_root(start: &std::path::Path) -> Option<PathBuf> {
+    start.ancestors().find(|root| root.join("packages/core/src/jarvis_core/server.py").is_file()).map(|root| root.to_path_buf())
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+
+    #[test]
+    fn discovers_checkout_from_nested_desktop_directory() {
+        let directory = create_session_dir().expect("temporary directory");
+        let source = directory.join("packages/core/src/jarvis_core");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("server.py"), "").unwrap();
+        let nested = directory.join("apps/desktop/src-tauri/target/debug");
+        fs::create_dir_all(&nested).unwrap();
+        assert_eq!(repository_root(&nested), Some(directory.clone()));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn rejects_directory_without_core_source() {
+        let directory = create_session_dir().unwrap();
+        assert_eq!(repository_root(&directory), None);
+        fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+fn core_launch_paths() -> Result<(PathBuf, PathBuf), String> {
+    let root = env::current_dir().ok().and_then(|path| repository_root(&path))
+        .or_else(|| env::current_exe().ok().and_then(|path| repository_root(&path)));
+    let source = env::var_os("JARVIS_CORE_SOURCE").map(PathBuf::from)
+        .or_else(|| root.as_ref().map(|path| path.join("packages/core/src")))
+        .ok_or("Código do core não localizado. Execute o desktop dentro do repositório Jarvis3.0.")?;
+    let python = env::var_os("JARVIS_CORE_PYTHON").map(PathBuf::from)
+        .or_else(|| root.as_ref().map(|path| path.join(if cfg!(windows) { ".venv/Scripts/python.exe" } else { ".venv/bin/python" })))
+        .ok_or("Python do projeto não localizado.")?;
+    if !python.is_absolute() || !python.is_file() {
+        return Err("Crie a .venv na raiz do Jarvis3.0 com Python 3.14 antes de iniciar o desktop.".into());
+    }
+    if !source.is_absolute() || !source.join("jarvis_core/server.py").is_file() {
+        return Err("Código do core inválido: verifique packages/core/src.".into());
+    }
+    Ok((python, source))
+}
+
+fn launch_core_from_environment() -> Result<(CoreClient, CoreProcess), String> {
+    let (python, source) = core_launch_paths()?;
+    let session_dir = create_session_dir().ok_or("Não foi possível criar a sessão do core.")?;
     let handshake_file = session_dir.join("handshake.json");
     let mut command = Command::new(python);
     command
@@ -226,17 +273,18 @@ fn launch_core_from_environment() -> Option<(CoreClient, CoreProcess)> {
         .arg(&handshake_file)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    if let Ok(source) = env::var("JARVIS_CORE_SOURCE") {
-        command.env("PYTHONPATH", source);
-    }
-    let mut child = command.spawn().ok()?;
-    for _ in 0..100 {
+        .stderr(Stdio::inherit())
+        .env("PYTHONPATH", source);
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(_) => { let _ = fs::remove_dir_all(&session_dir); return Err("Não foi possível executar o Python da .venv.".into()); }
+    };
+    for _ in 0..1200 {
         if let Ok(contents) = fs::read_to_string(&handshake_file) {
             if let Ok(handshake) = serde_json::from_str::<Handshake>(&contents) {
                 let _ = fs::remove_file(&handshake_file);
                 if let Some(client) = validate_client(&handshake.url, handshake.token) {
-                    return Some((client, CoreProcess { child, session_dir }));
+                    return Ok((client, CoreProcess { child, session_dir }));
                 }
             }
             break;
@@ -250,7 +298,7 @@ fn launch_core_from_environment() -> Option<(CoreClient, CoreProcess)> {
     let _ = child.kill();
     let _ = child.wait();
     let _ = fs::remove_dir_all(session_dir);
-    None
+    Err("O core não publicou a conexão em até 60 segundos ou encerrou antes de iniciar. Confira o erro Python no terminal.".into())
 }
 
 fn endpoint(client: &CoreClient, path: &str) -> Result<Url, String> {
@@ -259,7 +307,7 @@ fn endpoint(client: &CoreClient, path: &str) -> Result<Url, String> {
 
 #[tauri::command]
 async fn core_health(state: State<'_, AppState>) -> Result<CoreHealth, String> {
-    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or_else(|| state.startup_error.clone())?;
     let response = client
         .client
         .get(endpoint(&client, "/v1/health")?)
@@ -299,7 +347,7 @@ async fn activate_project(state: State<'_, AppState>, project_id: String) -> Res
     let response = client.client.post(endpoint(&client, "/v1/projects/activate")?).bearer_auth(&client.token).json(&serde_json::json!({"project_id": project_id})).send().await
         .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Não foi possível selecionar o projeto.")?;
     let project: Project = response.json().await.map_err(|_| "Resposta inválida do core local.")?;
-    let Some((next_client, next_process)) = launch_core_from_environment() else {
+    let Ok((next_client, next_process)) = launch_core_from_environment() else {
         return Err("O projeto foi selecionado, mas o core não reiniciou. Feche e abra o aplicativo novamente.".into());
     };
     let mut process = state.process.lock().map_err(|_| "Estado do core indisponível.")?;
@@ -641,13 +689,14 @@ async fn confirm_task_deletion(state: State<'_, AppState>, approval_id: String) 
 async fn confirm_task_update(state: State<'_, AppState>, approval_id: String) -> Result<NoteReceipt, String> { confirm_task(state, approval_id.clone(), format!("/v1/task-updates/{approval_id}/confirm")).await }
 
 fn main() {
-    let launched = core_client_from_environment().map(|client| (client, None)).or_else(|| {
-        launch_core_from_environment().map(|(client, process)| (client, Some(process)))
-    });
+    let automatic = launch_core_from_environment();
+    let startup_error = automatic.as_ref().err().cloned().unwrap_or_default();
+    let launched = automatic.ok().map(|(client, process)| (client, Some(process)))
+        .or_else(|| core_client_from_environment().map(|client| (client, None)));
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
-        .manage(AppState { core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
+        .manage(AppState { startup_error, core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
 .invoke_handler(tauri::generate_handler![list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
