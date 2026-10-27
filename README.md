@@ -98,6 +98,15 @@ ao serviço Ollama; sua instalação e inicialização continuam sendo externas.
 
 ### Voz e fala locais
 
+Configure uma vez em **Sistema → Voz local · Whisper.cpp e Piper**, valide os
+arquivos e clique em **Salvar e aplicar**. Os caminhos ficam persistidos para
+as próximas sessões, sem precisar declarar variáveis. O painel também permite
+testar transcrição de WAV e reprodução local. Veja o
+[guia de preferências de voz](docs/VOICE_SETTINGS.md).
+
+As variáveis abaixo permanecem disponíveis como valores iniciais antes do
+primeiro salvamento pela interface:
+
 Para transcrever, configure caminhos absolutos do `whisper-cli` do
 whisper.cpp e de um modelo GGUF:
 
