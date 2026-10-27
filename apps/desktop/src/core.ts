@@ -22,7 +22,7 @@ export type ConversationMessage = {
   turn_id: string;
   role: "user" | "assistant";
   content: string;
-  kind: "deterministic" | "local_ai";
+  kind: "deterministic" | "local_ai" | "local_ai_context";
 };
 
 // The token and URL remain in Rust memory. React only invokes named commands.
@@ -61,7 +61,7 @@ export const restoreBackup = (path: string) => invoke<{ safety_backup: string }>
 export type AuditEntry = { kind: string; state: string; message: string; occurred_at: string };
 export const getAuditLog = () => invoke<AuditEntry[]>("audit_log");
 export const searchLocal = (query: string, status: string) => invoke<{ notes: NoteListItem[]; tasks: TaskItem[] }>("search_local", { query, status });
-export type MemoryEntry = { id: string; source: "note" | "task" | "conversation"; title: string; excerpt: string };
+export type MemoryEntry = { id: string; source: "note" | "task" | "conversation" | "project"; title: string; excerpt: string };
 export const searchMemory = (query: string) => invoke<MemoryEntry[]>("search_memory", { query });
 export type ContextProposal = { approval_id: string; entries: MemoryEntry[] };
 export const proposeMemoryContext = (entryIds: string[]) => invoke<ContextProposal>("propose_memory_context", { entryIds });
