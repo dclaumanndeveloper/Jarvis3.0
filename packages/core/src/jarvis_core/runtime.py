@@ -89,6 +89,9 @@ class CoreRuntime:
     def recent_activity(self, limit: int = 100) -> tuple[AuditEntry, ...]:
         return self._store.recent_activity(limit)
 
+    def set_responder(self, responder) -> None:
+        self._responder = responder
+
     def record_scheduled_effect(self, summary: str, receipt: ExecutionReceipt) -> None:
         turn = self.receive(summary)
         self._store.complete_turn(Turn(turn.text, TurnStatus.RESPONDED, turn.id), receipt)

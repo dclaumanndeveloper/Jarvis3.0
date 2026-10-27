@@ -18,6 +18,9 @@ A interface organiza recursos locais em seis áreas:
 - **Memória**: recuperação, prévia, confirmação de uso único e gestão do
   índice;
 - **Sistema**: backup/restauração, notificações, capabilities e auditoria.
+- **Sistema → IA local · Ollama**: ativação, endereço loopback, teste de conexão,
+  listagem/seleção de modelo e salvamento persistente. Salvar e aplicar atualiza
+  o core sem reiniciar; as preferências são gerais e sobrevivem à troca de projeto.
 
 Criação, alteração e exclusão de notas, tarefas, rotinas e contexto seguem
 proposta e confirmação. A tela de **Sistema** não ativa integrações ausentes:
