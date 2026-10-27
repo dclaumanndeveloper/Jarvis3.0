@@ -21,6 +21,10 @@ fn settings_path() -> Result<PathBuf, String> {
     Ok(root.join("voice-settings.json"))
 }
 
+pub fn assets_directory() -> Result<PathBuf, String> {
+    Ok(settings_path()?.parent().ok_or("Diretório de voz indisponível.")?.join("voice-assets"))
+}
+
 pub fn read() -> Result<VoiceSettings, String> {
     read_at(&settings_path()?)
 }
