@@ -73,7 +73,14 @@ ollama pull qwen2.5:3b
 ollama serve
 ```
 
-No terminal que inicia o desktop:
+Na interface, abra **Sistema → IA local · Ollama**. Informe o endereço local,
+clique em **Testar conexão e listar modelos**, selecione o modelo instalado,
+marque **Ativar IA local** e clique em **Salvar e aplicar**. A configuração é
+aplicada imediatamente e carregada nas próximas inicializações.
+
+Não é mais necessário declarar variáveis a cada sessão. Para compatibilidade,
+estas variáveis ainda fornecem os valores iniciais quando não há configuração
+salva:
 
 ```powershell
 $env:JARVIS_LOCAL_AI_ENABLED = "true"
@@ -83,6 +90,11 @@ $env:JARVIS_OLLAMA_MODEL = "qwen2.5:3b"
 
 Somente endpoints loopback são aceitos. Se o Ollama estiver indisponível, o
 Jarvis continua operando com respostas determinísticas.
+
+As preferências gerais ficam em `local-ai.json` no diretório de dados do
+Jarvis (`.jarvis3` no perfil do usuário por padrão), fora dos projetos. Uma
+configuração salva tem prioridade sobre as variáveis iniciais. O Jarvis conecta
+ao serviço Ollama; sua instalação e inicialização continuam sendo externas.
 
 ### Voz e fala locais
 

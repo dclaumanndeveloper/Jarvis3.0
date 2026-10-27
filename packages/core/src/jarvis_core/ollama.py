@@ -26,6 +26,13 @@ class OllamaClient:
     def health(self) -> None:
         self._request("/api/tags", None)
 
+    def models(self) -> list[str]:
+        data = self._request("/api/tags", None)
+        items = data.get("models") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise OllamaError("Lista de modelos inválida.")
+        return [item["name"] for item in items if isinstance(item, dict) and isinstance(item.get("name"), str)]
+
     def generate(self, text: str, *, context: str = "") -> str:
         if not text.strip() or len(text) > 4_000:
             raise OllamaError("Entrada local inválida.")
