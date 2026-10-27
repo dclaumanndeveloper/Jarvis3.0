@@ -11,6 +11,7 @@ from typing import Iterable, Iterator
 from .conversation import ConversationMessage
 from .notes import LocalNoteExecutor
 from .tasks import LocalTaskExecutor
+from .project_notebook import ProjectNotebook
 
 
 class MemoryError(RuntimeError):
@@ -28,7 +29,7 @@ class MemoryEntry:
 class LocalMemoryIndex:
     """Snapshot local de notas, tarefas e conversas; não chama modelos nem rede."""
 
-    _SCHEMA_VERSION = 2
+    _SCHEMA_VERSION = 3
     _MAX_ENTRIES = 1_000
     _MAX_EXCERPT = 1_000
 
@@ -83,15 +84,37 @@ class LocalMemoryIndex:
                     PRAGMA user_version = 2;
                     """
                 )
+            if version < 3:
+                connection.executescript("""
+                    ALTER TABLE memory_entries RENAME TO old_memory_entries;
+                    CREATE TABLE memory_entries (
+                        id TEXT PRIMARY KEY,
+                        source TEXT NOT NULL CHECK(source IN ('note', 'task', 'conversation', 'project')),
+                        title TEXT NOT NULL, excerpt TEXT NOT NULL, searchable TEXT NOT NULL
+                    );
+                    INSERT INTO memory_entries SELECT * FROM old_memory_entries;
+                    DROP TABLE old_memory_entries;
+                    CREATE INDEX memory_entries_source_idx ON memory_entries(source);
+                    PRAGMA user_version = 3;
+                """)
 
     def refresh(
         self,
         notes: LocalNoteExecutor,
         tasks: LocalTaskExecutor,
         messages: Iterable[ConversationMessage],
+        notebook: ProjectNotebook | None = None,
     ) -> None:
         """Substitui o snapshot inteiro para refletir alterações e exclusões."""
         entries: list[MemoryEntry] = []
+        if notebook is not None:
+            data = notebook.read()
+            labels = {"objective": "Objetivo do projeto", "description": "Descrição do projeto", "stopping_point": "Onde parei no projeto", "next_step": "Próximo passo do projeto"}
+            for key, label in labels.items():
+                if data[key].strip():
+                    entries.append(MemoryEntry(f"project:{key}", "project", label, data[key]))
+            for index, decision in enumerate(data["decisions"]):
+                entries.append(MemoryEntry(f"project:decision:{index}", "project", "Decisão do projeto", decision["text"]))
         for note in notes.list():
             content = notes.read(note["id"])
             if content:
@@ -100,6 +123,9 @@ class LocalMemoryIndex:
             detail = f"{task['title']} · {task['status']}"
             if task["due_date"]:
                 detail += f" · prazo: {task['due_date']}"
+            detail += f" · estado: {task['phase']} · responsável: {task['assignee'] or 'não definido'}"
+            if task["steps"]:
+                detail += "\n" + "\n".join(f"{'Concluída' if step['done'] else 'Pendente'}: {step['title']}" for step in task["steps"])
             entries.append(MemoryEntry(f"task:{task['id']}", "task", task["title"], detail))
         retention = self.conversation_retention()
         retained_messages = () if retention == 0 else tuple(messages)[-retention:]

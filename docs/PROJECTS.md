@@ -16,4 +16,21 @@ O caderno fica em `project-notebook.json` dentro do workspace ativo. Tarefas
 guardam seu responsável no próprio arquivo. Ambos acompanham o backup ZIP;
 projetos antigos abrem com campos vazios. Alterações confirmadas ficam na
 auditoria. Os campos do caderno não são incluídos automaticamente no contexto
-da IA; esta entrega não adiciona envio do caderno à IA.
+da IA.
+
+## Contexto do projeto na conversa
+
+Com Ollama habilitado, abra Memória e busque por `projeto` ou por palavras do
+caderno. Objetivo, descrição, ponto de parada, próximo passo e cada decisão
+aparecem como itens selecionáveis. Notas e tarefas podem ser selecionadas na
+mesma busca; as tarefas incluem estado, responsável e etapas.
+
+Selecione os itens, prepare o contexto, revise os trechos e confirme. O contexto
+vale somente para a próxima mensagem enviada. A resposta da IA fica marcada
+como **IA local · contexto confirmado utilizado**, inclusive no histórico.
+Se a resposta usar o fallback determinístico, essa marca não aparece.
+
+O índice mostra trechos de até 1.000 caracteres por item. O contexto aceita
+até oito itens e 6.000 caracteres no total; a prévia mostra exatamente os trechos
+selecionados. Exclusões do índice continuam respeitadas. Trocar de projeto
+reinicia a sessão do core e invalida contextos antigos.
