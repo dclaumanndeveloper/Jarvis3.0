@@ -24,6 +24,7 @@ from .conversation import DeterministicResponder, LocalAIResponder
 from .memory import LocalMemoryIndex
 from .projects import ProjectCatalog
 from .project_notebook import ProjectNotebook
+from .local_ai_settings import LocalAISettings
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -62,15 +63,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     capabilities.publish(CapabilityStatus("voice", CapabilityState.READY, "Push-to-talk local disponível; transcrição ainda não ativada."))
     capabilities.publish(CapabilityStatus("memory", CapabilityState.READY, "Índice local de notas, tarefas e conversas disponível sob consulta."))
     responder = DeterministicResponder(capabilities)
-    if settings.local_ai_enabled:
-        client = OllamaClient(settings.ollama_url, settings.ollama_model)
-        try:
-            client.health()
-            capabilities.publish(CapabilityStatus("local_ai", CapabilityState.READY, f"Ollama local: {settings.ollama_model}."))
-            responder = LocalAIResponder(responder, client)
-        except OllamaError:
-            capabilities.publish(CapabilityStatus("local_ai", CapabilityState.DEGRADED, "Ollama local indisponível; fallback determinístico ativo."))
     runtime = CoreRuntime(capabilities, store=SQLiteRuntimeStore(workspace / "runtime.sqlite3"), responder=responder)
+    local_ai = LocalAISettings(settings, runtime, capabilities)
+    local_ai.apply()
     notes = LocalNoteExecutor(workspace / "notes")
     tasks = LocalTaskExecutor(workspace / "tasks")
     runtime.register_executor("notes", notes)
@@ -87,6 +82,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         backups=LocalBackupService(workspace),
         memory=LocalMemoryIndex(workspace / "memory.sqlite3"),
         projects=projects,
+        local_ai=local_ai,
     )
     server.start()
     try:

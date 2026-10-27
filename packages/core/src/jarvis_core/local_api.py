@@ -25,6 +25,7 @@ from .turns import ActionProposal
 from .memory import LocalMemoryIndex, MemoryEntry, MemoryError
 from .projects import ProjectCatalog, ProjectError
 from .project_notebook import ProjectNotebook
+from .ollama import OllamaError
 
 
 class LocalApiError(ValueError):
@@ -63,7 +64,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -80,6 +81,7 @@ class LocalApiServer:
         self._routines = routines
         self._memory = memory
         self._projects = projects
+        self._local_ai = local_ai
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -142,6 +144,10 @@ class LocalApiServer:
                 if not self._authorized():
                     return
                 route = urlparse(self.path)
+                if route.path == "/v1/local-ai/settings":
+                    if outer._local_ai is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "settings_unavailable"})
+                    return self._json(HTTPStatus.OK, outer._local_ai.snapshot())
                 if route.path == "/v1/health":
                     return self._json(
                         HTTPStatus.OK,
@@ -247,6 +253,16 @@ class LocalApiServer:
                     return
                 route = urlparse(self.path)
                 if route.path == "/v1/backups/preview": return self._backup_preview()
+                if route.path in {"/v1/local-ai/settings", "/v1/local-ai/test"}:
+                    if outer._local_ai is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "settings_unavailable"})
+                    payload = self._body()
+                    if payload is None: return
+                    try:
+                        result = outer._local_ai.test(payload) if route.path.endswith("/test") else outer._local_ai.save(payload)
+                    except (ValueError, OllamaError, OSError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(exc)})
+                    return self._json(HTTPStatus.OK, result)
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
