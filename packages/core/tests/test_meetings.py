@@ -1,0 +1,58 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
+import sys
+import unittest
+sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
+from jarvis_core.meetings import Meetings
+from jarvis_core.runtime import CoreRuntime
+from jarvis_core.capabilities import CapabilityRegistry, CapabilityStatus, CapabilityState
+from jarvis_core.turns import ActionProposal
+from jarvis_core.receipts import EffectState
+from jarvis_core.backups import LocalBackupService
+
+
+class MeetingTests(unittest.TestCase):
+    def test_meeting_save_and_draft_require_separate_approval(self):
+        with TemporaryDirectory() as temp:
+            ai = SimpleNamespace(value={"enabled": True, "url": "http://127.0.0.1:11434", "model": "test"})
+            service = Meetings(Path(temp) / "meetings", ai)
+            registry = CapabilityRegistry(["meetings"])
+            registry.publish(CapabilityStatus("meetings", CapabilityState.READY))
+            runtime = CoreRuntime(registry)
+            runtime.register_executor("meetings", service)
+            save = ActionProposal("meetings", "save", {"title": "Revisão", "transcript": "Decidimos testar o projeto."}, "Salvar")
+            with patch("jarvis_core.meetings.OllamaClient.generate", return_value="Rascunho revisável") as generate:
+                request = runtime.request_approval(runtime.receive("Salvar").id, save)
+                self.assertEqual(service.list(), [])
+                runtime.confirm_and_execute(request)
+                generate.assert_not_called()
+                draft = runtime.request_approval(runtime.receive("Ata").id, ActionProposal("meetings", "draft", {"meeting_id": save.id}, "Gerar ata"))
+                generate.assert_not_called()
+                runtime.confirm_and_execute(draft)
+                self.assertEqual(generate.call_args.kwargs["context"], "Decidimos testar o projeto.")
+                self.assertEqual(service.get(save.id)["draft"], "Rascunho revisável")
+                with self.assertRaises(ValueError): runtime.confirm_and_execute(draft)
+            self.assertTrue(any(item.state == "confirmed" for item in runtime.recent_activity()))
+
+    def test_backup_restart_isolation_and_disabled_ai(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            ai = SimpleNamespace(value={"enabled": False})
+            service = Meetings(root / "project" / "meetings", ai)
+            save = ActionProposal("meetings", "save", {"title": "Revisão", "transcript": "Texto revisado"}, "Salvar")
+            service(save)
+            self.assertEqual(service(ActionProposal("meetings", "draft", {"meeting_id": save.id}, "Ata")).state, EffectState.FAILED)
+            backup = LocalBackupService(root / "project")
+            archive = backup.create(root / "backup.zip")
+            (service.directory / f"{save.id}.json").unlink()
+            backup.restore(archive)
+            self.assertEqual(Meetings(service.directory, ai).get(save.id)["transcript"], "Texto revisado")
+            self.assertEqual(Meetings(root / "other" / "meetings", ai).list(), [])
+
+    def test_oversized_transcript_is_rejected(self):
+        with TemporaryDirectory() as temp:
+            service = Meetings(Path(temp), None)
+            result = service(ActionProposal("meetings", "save", {"title": "Reunião", "transcript": "x" * 6001}, "Salvar"))
+            self.assertEqual(result.state, EffectState.FAILED)
