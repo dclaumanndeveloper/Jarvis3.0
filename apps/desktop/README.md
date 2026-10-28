@@ -21,6 +21,9 @@ A interface organiza recursos locais em seis áreas:
 - **Sistema → IA local · Ollama**: ativação, endereço loopback, teste de conexão,
   listagem/seleção de modelo e salvamento persistente. Salvar e aplicar atualiza
   o core sem reiniciar; as preferências são gerais e sobrevivem à troca de projeto.
+- **Sistema → Voz local · Whisper.cpp e Piper**: caminhos persistentes dos
+  executáveis/modelos, validação de arquivos, transcrição de WAV e teste de
+  reprodução. Veja [preferências de voz](../../docs/VOICE_SETTINGS.md).
 
 Criação, alteração e exclusão de notas, tarefas, rotinas e contexto seguem
 proposta e confirmação. A tela de **Sistema** não ativa integrações ausentes:
