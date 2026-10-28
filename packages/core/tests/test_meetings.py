@@ -14,6 +14,21 @@ from jarvis_core.backups import LocalBackupService
 
 
 class MeetingTests(unittest.TestCase):
+    def test_ollama_failure_preserves_saved_meeting_and_reports_clear_error(self):
+        from jarvis_core.ollama import OllamaError
+        with TemporaryDirectory() as temp:
+            ai = SimpleNamespace(value={"enabled": True, "url": "http://127.0.0.1:11434", "model": "test"})
+            service = Meetings(Path(temp) / "meetings", ai)
+            save = ActionProposal("meetings", "save", {"title": "Teste", "transcript": "Transcrição revisada"}, "Salvar")
+            service(save)
+            path = service.directory / f"{save.id}.json"
+            before = path.read_bytes()
+            with patch("jarvis_core.meetings.OllamaClient.generate", side_effect=OllamaError("Timeout")):
+                receipt = service(ActionProposal("meetings", "draft", {"meeting_id": save.id}, "Gerar ata"))
+            self.assertEqual(receipt.state, EffectState.FAILED)
+            self.assertIn("Ollama", receipt.message)
+            self.assertEqual(path.read_bytes(), before)
+
     def test_meeting_save_and_draft_require_separate_approval(self):
         with TemporaryDirectory() as temp:
             ai = SimpleNamespace(value={"enabled": True, "url": "http://127.0.0.1:11434", "model": "test"})
