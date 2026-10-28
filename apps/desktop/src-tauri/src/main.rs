@@ -10,6 +10,23 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::State;
+mod voice_settings;
+
+#[tauri::command]
+async fn download_voice_asset(asset: String) -> Result<serde_json::Value, String> {
+    if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        return Err("Downloads automáticos disponíveis para Windows x64 nesta versão.".into());
+    }
+    if !matches!(asset.as_str(), "whisper" | "piper" | "whisper_model" | "piper_model") { return Err("Recurso inválido.".into()); }
+    let (python, source) = core_launch_paths()?;
+    let root = voice_settings::assets_directory()?;
+    let output = tauri::async_runtime::spawn_blocking(move || {
+        Command::new(python).args(["-m", "jarvis_core.voice_download", "--asset"]).arg(asset).arg("--root").arg(root).env("PYTHONPATH", source).stdin(Stdio::null()).output()
+    }).await.map_err(|_| "Download interrompido.")?.map_err(|_| "Não foi possível iniciar o download local.")?;
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|_| "O processo de download falhou sem retornar diagnóstico.")?;
+    if !output.status.success() { return Err(result.get("error").and_then(|value| value.as_str()).unwrap_or("Falha no download.").into()); }
+    Ok(result)
+}
 
 #[derive(Clone)]
 struct CoreClient {
@@ -610,16 +627,28 @@ async fn create_backup(state: State<'_, AppState>) -> Result<BackupCreated, Stri
  response.json().await.map_err(|_| "Resposta inválida do core local.".into())
 }
 fn whisper_configuration() -> Result<(PathBuf, PathBuf), String> {
-    let binary = PathBuf::from(env::var("JARVIS_WHISPER_CLI").map_err(|_| "Defina JARVIS_WHISPER_CLI para usar transcrição local.")?);
-    let model = PathBuf::from(env::var("JARVIS_WHISPER_MODEL").map_err(|_| "Defina JARVIS_WHISPER_MODEL para usar transcrição local.")?);
-    if !binary.is_absolute() || !binary.is_file() || !model.is_absolute() || !model.is_file() { return Err("O executável ou modelo local do Whisper não foi encontrado.".into()); }
-    Ok((binary, model))
+    voice_settings::read()?.whisper()
 }
 fn piper_configuration() -> Result<(PathBuf, PathBuf), String> {
-    let binary = PathBuf::from(env::var("JARVIS_PIPER_CLI").map_err(|_| "Defina JARVIS_PIPER_CLI para usar fala local.")?);
-    let model = PathBuf::from(env::var("JARVIS_PIPER_MODEL").map_err(|_| "Defina JARVIS_PIPER_MODEL para usar fala local.")?);
-    if !binary.is_absolute() || !binary.is_file() || !model.is_absolute() || !model.is_file() { return Err("O executável ou modelo local do Piper não foi encontrado.".into()); }
-    Ok((binary, model))
+    voice_settings::read()?.piper()
+}
+
+#[tauri::command]
+fn voice_preferences(action: String, settings: Option<voice_settings::VoiceSettings>) -> Result<serde_json::Value, String> {
+    match action.as_str() {
+        "read" => serde_json::to_value(voice_settings::read()?).map_err(|_| "Preferências inválidas.".into()),
+        "save" => {
+            let settings = settings.ok_or("Configuração ausente.")?;
+            voice_settings::save(&settings)?;
+            serde_json::to_value(settings).map_err(|_| "Preferências inválidas.".into())
+        },
+        "validate" => {
+            let settings = settings.ok_or("Configuração ausente.")?;
+            settings.validate()?;
+            Ok(serde_json::json!({"whisper": settings.whisper().err().unwrap_or("Arquivos Whisper encontrados; teste a transcrição.".into()), "piper": settings.piper().err().unwrap_or("Arquivos Piper encontrados; teste a reprodução.".into())}))
+        },
+        _ => Err("Operação de voz inválida.".into()),
+    }
 }
 #[tauri::command]
 fn voice_status() -> VoiceStatus { match whisper_configuration() { Ok(_) => VoiceStatus{ready:true,detail:"Worker Whisper local pronto.".into()}, Err(detail) => VoiceStatus{ready:false,detail} } }
@@ -728,7 +757,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(AppState { startup_error, core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
-.invoke_handler(tauri::generate_handler![local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+.invoke_handler(tauri::generate_handler![download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
