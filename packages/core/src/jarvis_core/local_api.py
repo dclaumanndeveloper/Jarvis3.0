@@ -26,6 +26,7 @@ from .memory import LocalMemoryIndex, MemoryEntry, MemoryError
 from .projects import ProjectCatalog, ProjectError
 from .project_notebook import ProjectNotebook
 from .ollama import OllamaError
+from .meetings import Meetings
 
 
 class LocalApiError(ValueError):
@@ -239,6 +240,13 @@ class LocalApiServer:
                     if outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "tasks_unavailable"})
                     return self._json(HTTPStatus.OK, {"tasks": list(outer._tasks.list())})
+                if route.path == "/v1/meetings":
+                    if outer._backups is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "meetings_unavailable"})
+                    try:
+                        return self._json(HTTPStatus.OK, {"meetings": Meetings(outer._backups.data_dir / "meetings", outer._local_ai).list()})
+                    except (ValueError, OSError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_meeting"})
                 if route.path == "/v1/productivity":
                     if outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "tasks_unavailable"})
@@ -330,6 +338,18 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path == "/v1/meeting-proposals":
+                    payload = self._body()
+                    if not isinstance(payload, dict) or payload.get("action") not in {"save", "draft"}:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_meeting"})
+                    try:
+                        turn = outer._runtime.receive("Reunião local")
+                        summary = "Salvar a transcrição revisada no projeto atual." if payload["action"] == "save" else "Enviar a transcrição salva ao Ollama local para gerar um rascunho de ata."
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("meetings", payload["action"], payload, summary))
+                    except (ValueError, RuntimeError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_meeting"})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path == "/v1/note-deletions":

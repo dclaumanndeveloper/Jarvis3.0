@@ -33,7 +33,7 @@ explícita.
 | Plugins | **Não migrada** | Não há aprovação por hash, subprocesso, RPC ou fronteira de permissões. |
 | Navegador, pesquisa e monitoramento de páginas | **Não migrada** | Não há sessão de navegador, pesquisa com fontes, comparação ou vigilância de páginas. |
 | Modo Desenvolvedor | **Não migrada** | Não há worktrees, propostas de commit/PR, sessões retomáveis ou publicação revisada dentro do aplicativo. |
-| Reuniões e atas | **Não migrada** | Não há captura/transcrição de reunião, decisões ou publicação de atas. |
+| Reuniões e atas | **Parcial** | Importação de WAV, revisão e salvamento de transcrição por projeto, rascunho de ata via Ollama mediante confirmação e publicação revisada de decisões/tarefas. Sem captura ao vivo, locutores ou áudio longo em lotes. |
 | Visão, câmera, gestos e identificação facial | **Não migrada** | A capability `vision` permanece desativada; não há worker nem interface de captura. |
 | Saúde, treinos e Apple Health | **Não migrada** | Não há importadores, dados de saúde ou painel correspondente. |
 | Foco, objetivos e digest diário | **Não migrada** | Não há temporizador de foco, objetivos, inbox ou briefing matinal. |
