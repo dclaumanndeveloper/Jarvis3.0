@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { wavChunks } from "./meetingAudio";
 import { invoke } from "@tauri-apps/api/core";
 import { transcribeVoice, proposeTask, confirmNote, NoteProposal } from "./core";
 
 type Meeting = { id: string; title: string; transcript: string; draft: string; created_at: string };
-export function Meetings() {
+export function Meetings({ projectId }: { projectId: string }) {
+  const cancelled = useRef(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [transcribing, setTranscribing] = useState(false);
   const [items, setItems] = useState<Meeting[]>([]);
   const [title, setTitle] = useState("");
   const [transcript, setTranscript] = useState("");
@@ -18,13 +22,33 @@ export function Meetings() {
   async function importAudio(file?: File) {
     if (!file) return;
     setBusy(true);
+    cancelled.current = false;
+    setTranscribing(true);
     try {
-      if (file.size > 25 * 1024 * 1024) throw new Error("WAV excede 25 MB.");
-      const text = await transcribeVoice(Array.from(new Uint8Array(await file.arrayBuffer())));
-      setTranscript(text); setNotice("Transcrição pronta para revisão. Ainda não foi salva nem enviada à IA.");
+      if (file.size > 250 * 1024 * 1024) throw new Error("WAV excede 250 MB.");
+      const buffer = await file.arrayBuffer();
+      const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", buffer))).map(value => value.toString(16).padStart(2, "0")).join("");
+      const chunks = wavChunks(buffer);
+      const key = `jarvis.meeting-segments.v1:${projectId}:${hash}`;
+      const saved = JSON.parse(localStorage.getItem(key) || "[]") as unknown;
+      if (!Array.isArray(saved) || saved.some(item => typeof item !== "string") || saved.length > chunks.length) throw new Error("Checkpoint inválido.");
+      const segments: string[] = saved;
+      setProgress({ done: segments.length, total: chunks.length });
+      for (let index = segments.length; index < chunks.length; index++) {
+        if (cancelled.current) break;
+        const text = await transcribeVoice(Array.from(chunks[index]));
+        segments.push(text);
+        localStorage.setItem(key, JSON.stringify(segments));
+        setTranscript(segments.join("\n\n"));
+        setProgress({ done: segments.length, total: chunks.length });
+        if (segments.join("\n\n").length > 120000) throw new Error("Transcrição excede 120.000 caracteres. Divida a reunião; os trechos concluídos foram preservados.");
+      }
+      setTranscript(segments.join("\n\n"));
+      setNotice(cancelled.current ? "Transcrição pausada. Selecione novamente o mesmo WAV para retomar dos trechos concluídos." : "Transcrição pronta para revisão. Ainda não foi salva nem enviada à IA.");
     } catch (error) { setNotice(String(error)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setTranscribing(false); }
   }
+  useEffect(() => () => { cancelled.current = true; }, []);
   async function prepare(action: "save" | "draft" | "task" | "decision") {
     setBusy(true);
     try {
@@ -44,11 +68,12 @@ export function Meetings() {
     finally { setBusy(false); }
   }
   const blocked = busy || proposal !== null;
-  return <div className="view-grid"><section><h2>Nova reunião</h2><p>Importe um WAV local de até 25 MB. O áudio não é arquivado. Revise a transcrição antes de salvar (até 6.000 caracteres).</p>
+  return <div className="view-grid"><section><h2>Nova reunião</h2><p>Importe WAV PCM 16 bits de até 250 MB. A transcrição usa trechos de 60 segundos. Os textos concluídos ficam salvos neste computador para retomada: selecione o mesmo arquivo.</p>
     <label>Título<input value={title} maxLength={200} disabled={blocked} onChange={event => setTitle(event.target.value)} /></label>
-    <label>Importar e transcrever WAV<input type="file" accept=".wav,audio/wav" disabled={blocked} onChange={event => void importAudio(event.target.files?.[0])} /></label>
-    <label>Transcrição revisada<textarea value={transcript} maxLength={6000} disabled={blocked} onChange={event => setTranscript(event.target.value)} /></label><small>{transcript.length}/6.000 caracteres</small>
-    <button disabled={blocked || !title.trim() || !transcript.trim() || transcript.length > 6000} onClick={() => void prepare("save")}>Revisar salvamento</button>
+    <label>Importar e transcrever WAV<input type="file" accept=".wav,audio/wav" disabled={blocked} onChange={event => { void importAudio(event.target.files?.[0]); event.target.value = ""; }} /></label>
+    {progress && <p>Trechos: {progress.done}/{progress.total}<progress max={progress.total} value={progress.done} /></p>}{transcribing && <button onClick={() => { cancelled.current = true; }}>Cancelar após o trecho atual</button>}
+    <label>Transcrição revisada<textarea value={transcript} maxLength={120000} disabled={blocked} onChange={event => setTranscript(event.target.value)} /></label><small>{transcript.length}/120.000 caracteres</small>
+    <button disabled={blocked || !title.trim() || !transcript.trim() || transcript.length > 120000} onClick={() => void prepare("save")}>Revisar salvamento</button>
   </section><section><h2>Reuniões do projeto</h2><label>Reunião salva<select disabled={blocked} value={selected} onChange={event => { setSelected(event.target.value); setExcerpt(""); }}><option value="">Selecione</option>{items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
     {meeting && <><h3>{meeting.title}</h3><details><summary>Transcrição salva</summary><pre className="note-content">{meeting.transcript}</pre></details><button disabled={blocked} onClick={() => void prepare("draft")}>Revisar geração de ata com IA local</button><h3>Rascunho de ata</h3><pre className="note-content">{meeting.draft || "Nenhuma ata gerada."}</pre>
     <label>Decisão ou encaminhamento revisado<textarea value={excerpt} maxLength={4000} disabled={blocked} onChange={event => setExcerpt(event.target.value)} /></label><p>Copie e revise um trecho antes de registrá-lo no projeto ou criar uma tarefa.</p><div className="row-actions"><button disabled={blocked || !excerpt.trim()} onClick={() => void prepare("decision")}>Revisar decisão no projeto</button><button disabled={blocked || !excerpt.trim() || excerpt.length > 500} onClick={() => void prepare("task")}>Revisar tarefa (até 500 caracteres)</button></div></>}
