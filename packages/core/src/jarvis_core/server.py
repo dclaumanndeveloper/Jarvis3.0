@@ -25,6 +25,7 @@ from .memory import LocalMemoryIndex
 from .projects import ProjectCatalog
 from .project_notebook import ProjectNotebook
 from .local_ai_settings import LocalAISettings
+from .meetings import Meetings
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -55,7 +56,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     settings = Settings.from_environ(os.environ, home=Path.home())
     projects = ProjectCatalog(settings.data_dir)
     workspace = projects.workspace(projects.active().id)
-    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects"))
+    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "meetings"))
+    capabilities.publish(CapabilityStatus("meetings", CapabilityState.READY, "Reuniões locais com confirmação."))
     capabilities.publish(CapabilityStatus("projects", CapabilityState.READY, "Caderno de projeto local disponível."))
     capabilities.publish(CapabilityStatus("notes", CapabilityState.READY, "Notas locais aguardam sua confirmação."))
     capabilities.publish(CapabilityStatus("tasks", CapabilityState.READY, "Tarefas locais aguardam sua confirmação."))
@@ -66,6 +68,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime = CoreRuntime(capabilities, store=SQLiteRuntimeStore(workspace / "runtime.sqlite3"), responder=responder)
     local_ai = LocalAISettings(settings, runtime, capabilities)
     local_ai.apply()
+    runtime.register_executor("meetings", Meetings(workspace / "meetings", local_ai))
     notes = LocalNoteExecutor(workspace / "notes")
     tasks = LocalTaskExecutor(workspace / "tasks")
     runtime.register_executor("notes", notes)

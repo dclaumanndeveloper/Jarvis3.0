@@ -12,6 +12,10 @@ limites documentados. Veja o estado verificado em
 
 ## O que já funciona
 
+- [reuniões locais](docs/MEETINGS.md) por projeto: importação de WAV,
+  transcrição revisada, rascunho de ata com consentimento e publicação revisada
+  de decisões/tarefas;
+
 - conversa local com histórico persistente, respostas determinísticas e
   cálculos restritos;
 - IA opcional com Ollama em loopback, sem ferramentas ou acesso automático a
