@@ -630,7 +630,8 @@ class LocalApiServer:
                 except ValueError:
                     self._json(HTTPStatus.BAD_REQUEST, {"error": "invalid_content_length"})
                     return None
-                if not 0 <= length <= outer._MAX_BODY_BYTES:
+                limit = 1024 * 1024 if urlparse(self.path).path == "/v1/meeting-proposals" else outer._MAX_BODY_BYTES
+                if not 0 <= length <= limit:
                     self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "body_too_large"})
                     return None
                 try:
