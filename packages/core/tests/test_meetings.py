@@ -14,6 +14,28 @@ from jarvis_core.backups import LocalBackupService
 
 
 class MeetingTests(unittest.TestCase):
+    def test_long_transcript_uses_all_chunks_and_resumes_summaries(self):
+        with TemporaryDirectory() as temp:
+            service = Meetings(Path(temp), None)
+            item = {"id": "a" * 32, "transcript": "A" * 6000 + "B" * 6000 + "C" * 20}
+            calls = []
+            class Client:
+                fail = True
+                def generate(self, prompt, *, context):
+                    calls.append(context)
+                    if context.startswith("B") and self.fail:
+                        raise OllamaError("interrompido")
+                    return "Resumo " + context[0]
+            from jarvis_core.ollama import OllamaError
+            client = Client()
+            with self.assertRaises(OllamaError): service.draft(client, item, {"model": "test"})
+            client.fail = False
+            self.assertTrue(service.draft(client, item, {"model": "test"}))
+            self.assertEqual(sum(context == "A" * 6000 for context in calls), 1)
+            self.assertIn("C" * 20, calls)
+            self.assertIn("Resumo A", calls[-1])
+            self.assertIn("Resumo C", calls[-1])
+
     def test_ollama_failure_preserves_saved_meeting_and_reports_clear_error(self):
         from jarvis_core.ollama import OllamaError
         with TemporaryDirectory() as temp:
@@ -69,5 +91,5 @@ class MeetingTests(unittest.TestCase):
     def test_oversized_transcript_is_rejected(self):
         with TemporaryDirectory() as temp:
             service = Meetings(Path(temp), None)
-            result = service(ActionProposal("meetings", "save", {"title": "Reunião", "transcript": "x" * 6001}, "Salvar"))
+            result = service(ActionProposal("meetings", "save", {"title": "Reunião", "transcript": "x" * 120001}, "Salvar"))
             self.assertEqual(result.state, EffectState.FAILED)

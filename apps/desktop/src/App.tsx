@@ -313,7 +313,7 @@ export function App() {
       {activeView === "overview" && activeProjectId && <ProjectNotebook key={activeProjectId} tasks={tasks} />}
       {activeView === "system" && <LocalAISettings key={`ai-${activeProjectId}`} onSaved={refresh} />}
       {activeView === "system" && <VoiceSettings key={`voice-${activeProjectId}`} onSaved={refresh} />}
-      {activeView === "meetings" && <Meetings key={activeProjectId} />}
+      {activeView === "meetings" && <Meetings key={activeProjectId} projectId={activeProjectId} />}
 
         {activeView === "overview" && <div className="view-grid overview">
           <section className="hero-panel"><p className="eyebrow">CENTRO DE COMANDO</p><h2>Seu dia, sem ruído.</h2><p>Converse, acompanhe prazos e mantenha seus dados no computador.</p><div className="hero-actions"><button type="button" onClick={() => setActiveView("conversation")}>Abrir conversa</button><button type="button" className="secondary" onClick={() => setActiveView("tasks")}>Ver tarefas</button></div></section>
