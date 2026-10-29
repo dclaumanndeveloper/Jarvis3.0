@@ -22,7 +22,8 @@ Reuniões ficam em `meetings` no workspace e acompanham o backup ZIP do projeto.
 Salvamento e geração aprovados produzem recibos na auditoria. Título, transcrição
 e rascunho permanecem após reiniciar e são isolados por projeto.
 
-Esta entrega não captura reuniões ao vivo nem identifica locutores.
+Esta entrega captura somente o microfone e não identifica locutores nem grava
+o áudio de outros aplicativos.
 Não há envio cloud nem inclusão automática das
 transcrições na memória ou no contexto da conversa. Configure Whisper/Piper e
 Ollama separadamente antes de testar a inferência real.
@@ -48,3 +49,25 @@ são preservados em `meetings/*.draft-progress`, permitindo retomar a primeira
 etapa após falha, sem repetir os trechos já resumidos. Mudança de transcrição
 ou configuração da IA invalida essa retomada. Cada trecho pode aguardar até
 180 segundos pelo Ollama; a geração total pode levar vários minutos.
+
+## Captura pelo microfone
+
+Em Reuniões → Capturar pelo microfone, clique em Iniciar gravação e conceda a
+permissão do sistema. A tela indica MICROFONE ATIVO e duração. Parar gravação
+desliga os tracks e preserva também as amostras finais; sair da tela ou trocar
+de projeto interrompe a captura. Fechar abruptamente o aplicativo pode perder
+até os últimos 30 segundos ainda não enviados pelo processador de áudio.
+
+Os trechos PCM de 30 segundos ficam temporariamente no IndexedDB da interface,
+separados por projeto. Não são enviados à IA. Clique em Transcrever / retomar
+captura para usar o Whisper.cpp configurado. O contador mostra progresso por
+trecho e permite cancelar após o trecho atual. Falhas preservam os trechos para
+nova tentativa; não se inicia outra captura até recuperar ou descartar a anterior.
+
+Após transcrever cada trecho, seu áudio é apagado e o texto é preservado no
+checkpoint. Apagar captura temporária remove áudio e textos desse checkpoint,
+mas mantém a transcrição já preenchida no formulário para revisão. Só Salvar
+confirmado grava uma reunião no projeto; só a autorização separada da ata chama
+o Ollama. Capturas temporárias não integram o backup do projeto e dependem da
+persistência do armazenamento da interface. Limpar dados do aplicativo remove
+essas capturas. Falta de espaço pode interromper a preservação do áudio.
