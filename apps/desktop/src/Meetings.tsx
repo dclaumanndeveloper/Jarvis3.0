@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { wavChunks } from "./meetingAudio";
+import { MeetingMicrophone } from "./MeetingMicrophone";
 import { invoke } from "@tauri-apps/api/core";
 import { transcribeVoice, proposeTask, confirmNote, NoteProposal } from "./core";
 
@@ -68,7 +69,7 @@ export function Meetings({ projectId }: { projectId: string }) {
     finally { setBusy(false); }
   }
   const blocked = busy || proposal !== null;
-  return <div className="view-grid"><section><h2>Nova reunião</h2><p>Importe WAV PCM 16 bits de até 250 MB. A transcrição usa trechos de 60 segundos. Os textos concluídos ficam salvos neste computador para retomada: selecione o mesmo arquivo.</p>
+  return <div className="view-grid"><MeetingMicrophone projectId={projectId} disabled={blocked} onBusy={setBusy} onTranscript={setTranscript} /><section><h2>Nova reunião</h2><p>Importe WAV PCM 16 bits de até 250 MB. A transcrição usa trechos de 60 segundos. Os textos concluídos ficam salvos neste computador para retomada: selecione o mesmo arquivo.</p>
     <label>Título<input value={title} maxLength={200} disabled={blocked} onChange={event => setTitle(event.target.value)} /></label>
     <label>Importar e transcrever WAV<input type="file" accept=".wav,audio/wav" disabled={blocked} onChange={event => { void importAudio(event.target.files?.[0]); event.target.value = ""; }} /></label>
     {progress && <p>Trechos: {progress.done}/{progress.total}<progress max={progress.total} value={progress.done} /></p>}{transcribing && <button onClick={() => { cancelled.current = true; }}>Cancelar após o trecho atual</button>}
