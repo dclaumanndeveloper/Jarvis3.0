@@ -67,7 +67,32 @@ nova tentativa; não se inicia outra captura até recuperar ou descartar a anter
 Após transcrever cada trecho, seu áudio é apagado e o texto é preservado no
 checkpoint. Apagar captura temporária remove áudio e textos desse checkpoint,
 mas mantém a transcrição já preenchida no formulário para revisão. Só Salvar
-confirmado grava uma reunião no projeto; só a autorização separada da ata chama
-o Ollama. Capturas temporárias não integram o backup do projeto e dependem da
+confirmado grava uma reunião no projeto; ata e extração de sugestões exigem
+autorizações separadas para chamar o Ollama. Capturas temporárias não integram o backup do projeto e dependem da
 persistência do armazenamento da interface. Limpar dados do aplicativo remove
 essas capturas. Falta de espaço pode interromper a preservação do áudio.
+
+## Sugestões revisáveis da reunião
+
+Na reunião salva, abra **Ações revisáveis → Revisar extração de sugestões com IA local**.
+Confirme o envio da transcrição ao Ollama local. A extração percorre todos os trechos
+de até 6.000 caracteres e não cria tarefas ou decisões. A ata e a transcrição são preservadas.
+Cada sugestão traz uma citação literal, mas ainda pode conter erros de interpretação.
+Responsáveis e datas não explícitos devem permanecer vazios (“não informado”).
+
+Revise cada texto, responsável e prazo e escolha **Revisar criação da tarefa** ou
+**Revisar registro da decisão**, depois **Confirmar**. Dúvidas permanecem apenas
+para consulta. Não há seleção nem execução automática em lote. Datas relativas
+devem ser preenchidas manualmente durante a revisão.
+
+Os identificadores e o estado das sugestões ficam no arquivo da reunião, por projeto,
+incluídos nos backups. Extrair novamente reutiliza as sugestões existentes.
+Confirmar novamente uma sugestão já aplicada não a duplica, mesmo se a tarefa tiver
+sido excluída. O registro manual de trechos é independente e não possui essa deduplicação.
+Se o processo cair durante uma confirmação, o item fica bloqueado: confira tarefas,
+decisões e auditoria antes de fazer qualquer registro manual. Não há repetição automática
+de efeitos cujo resultado seja incerto.
+
+Teste: salve uma transcrição com tarefa, responsável, data ISO, decisão e dúvida;
+extraia sugestões, revise e confirme uma de cada vez. Confira Tarefas e o caderno
+do projeto. Reinicie e verifique que os itens continuam registrados e desabilitados.

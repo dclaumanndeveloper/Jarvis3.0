@@ -342,11 +342,20 @@ class LocalApiServer:
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path == "/v1/meeting-proposals":
                     payload = self._body()
-                    if not isinstance(payload, dict) or payload.get("action") not in {"save", "draft"}:
+                    if not isinstance(payload, dict) or payload.get("action") not in {"save", "draft", "suggest", "apply"}:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_meeting"})
                     try:
                         turn = outer._runtime.receive("Reunião local")
                         summary = "Salvar a transcrição revisada no projeto atual." if payload["action"] == "save" else "Enviar a transcrição salva ao Ollama local para gerar um rascunho de ata."
+                        if payload["action"] == "suggest":
+                            summary = "Enviar toda a transcrição ao Ollama local para extrair sugestões; não criar tarefas ou decisões."
+                        elif payload["action"] == "apply":
+                            text = payload.get("text", "")
+                            assignee = payload.get("assignee", "")
+                            due = payload.get("due_date", "")
+                            if not all(isinstance(v, str) for v in (text, assignee, due)):
+                                raise ValueError("Campos inválidos")
+                            summary = f"Registrar apenas este item revisado: {text[:220]} | Responsável: {assignee or 'não informado'} | Prazo: {due or 'não informado'}"
                         request = outer._runtime.request_approval(turn.id, ActionProposal("meetings", payload["action"], payload, summary))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_meeting"})

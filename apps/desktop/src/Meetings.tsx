@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { wavChunks } from "./meetingAudio";
 import { MeetingMicrophone } from "./MeetingMicrophone";
+import { MeetingSuggestions, MeetingSuggestion } from "./MeetingSuggestions";
 import { invoke } from "@tauri-apps/api/core";
 import { transcribeVoice, proposeTask, confirmNote, NoteProposal } from "./core";
 
-type Meeting = { id: string; title: string; transcript: string; draft: string; created_at: string };
+type Meeting = { id: string; title: string; transcript: string; draft: string; created_at: string; suggestions?: MeetingSuggestion[] };
 export function Meetings({ projectId }: { projectId: string }) {
   const cancelled = useRef(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -50,7 +51,7 @@ export function Meetings({ projectId }: { projectId: string }) {
     finally { setBusy(false); setTranscribing(false); }
   }
   useEffect(() => () => { cancelled.current = true; }, []);
-  async function prepare(action: "save" | "draft" | "task" | "decision") {
+  async function prepare(action: "save" | "draft" | "suggest" | "task" | "decision") {
     setBusy(true);
     try {
       let result: NoteProposal;
@@ -58,6 +59,13 @@ export function Meetings({ projectId }: { projectId: string }) {
       else if (action === "decision") result = await invoke<NoteProposal>("propose_project_notebook", { parameters: { action: "decision", text: excerpt.trim() } });
       else result = await invoke<NoteProposal>("propose_meeting", { parameters: action === "save" ? { action, title, transcript } : { action, meeting_id: selected } });
       setProposal(result);
+    } catch (error) { setNotice(String(error)); }
+    finally { setBusy(false); }
+  }
+  async function prepareSuggestion(item: MeetingSuggestion) {
+    setBusy(true);
+    try {
+      setProposal(await invoke<NoteProposal>("propose_meeting", { parameters: { action: "apply", meeting_id: selected, suggestion_id: item.id, text: item.text, assignee: item.assignee, due_date: item.due_date } }));
     } catch (error) { setNotice(String(error)); }
     finally { setBusy(false); }
   }
@@ -77,6 +85,8 @@ export function Meetings({ projectId }: { projectId: string }) {
     <button disabled={blocked || !title.trim() || !transcript.trim() || transcript.length > 120000} onClick={() => void prepare("save")}>Revisar salvamento</button>
   </section><section><h2>Reuniões do projeto</h2><label>Reunião salva<select disabled={blocked} value={selected} onChange={event => { setSelected(event.target.value); setExcerpt(""); }}><option value="">Selecione</option>{items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
     {meeting && <><h3>{meeting.title}</h3><details><summary>Transcrição salva</summary><pre className="note-content">{meeting.transcript}</pre></details><button disabled={blocked} onClick={() => void prepare("draft")}>Revisar geração de ata com IA local</button><h3>Rascunho de ata</h3><pre className="note-content">{meeting.draft || "Nenhuma ata gerada."}</pre>
-    <label>Decisão ou encaminhamento revisado<textarea value={excerpt} maxLength={4000} disabled={blocked} onChange={event => setExcerpt(event.target.value)} /></label><p>Copie e revise um trecho antes de registrá-lo no projeto ou criar uma tarefa.</p><div className="row-actions"><button disabled={blocked || !excerpt.trim()} onClick={() => void prepare("decision")}>Revisar decisão no projeto</button><button disabled={blocked || !excerpt.trim() || excerpt.length > 500} onClick={() => void prepare("task")}>Revisar tarefa (até 500 caracteres)</button></div></>}
+    <h3>Ações revisáveis</h3><p>A extração usa a transcrição salva e não executa ações. Cada item exige uma nova confirmação.</p>
+    {meeting.suggestions ? <MeetingSuggestions key={meeting.id} items={meeting.suggestions} disabled={blocked} onPrepare={item => void prepareSuggestion(item)} /> : <button disabled={blocked} onClick={() => void prepare("suggest")}>Revisar extração de sugestões com IA local</button>}
+    <details><summary>Registrar trecho manualmente (sem deduplicação das sugestões)</summary><label>Decisão ou encaminhamento revisado<textarea value={excerpt} maxLength={4000} disabled={blocked} onChange={event => setExcerpt(event.target.value)} /></label><p>Copie e revise um trecho antes de registrá-lo no projeto ou criar uma tarefa.</p><div className="row-actions"><button disabled={blocked || !excerpt.trim()} onClick={() => void prepare("decision")}>Revisar decisão no projeto</button><button disabled={blocked || !excerpt.trim() || excerpt.length > 500} onClick={() => void prepare("task")}>Revisar tarefa (até 500 caracteres)</button></div></details></>}
   </section><section className="wide"><p role="status">{busy ? "Processando localmente…" : notice}</p>{proposal && <div className="proposal"><p>{proposal.summary}</p><p>Confira a transcrição ou o trecho acima antes de confirmar.</p><button disabled={busy} onClick={() => void confirm()}>Confirmar</button><button disabled={busy} onClick={() => setProposal(null)}>Cancelar</button></div>}</section></div>;
 }

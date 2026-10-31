@@ -33,7 +33,7 @@ class OllamaClient:
             raise OllamaError("Lista de modelos inválida.")
         return [item["name"] for item in items if isinstance(item, dict) and isinstance(item.get("name"), str)]
 
-    def generate(self, text: str, *, context: str = "") -> str:
+    def generate(self, text: str, *, context: str = "", json_mode: bool = False) -> str:
         if not text.strip() or len(text) > 4_000:
             raise OllamaError("Entrada local inválida.")
         if len(context) > 6_000:
@@ -55,6 +55,9 @@ class OllamaClient:
             "stream": False,
             "options": {"num_predict": 512},
         }
+        if json_mode:
+            payload["format"] = "json"
+            payload["options"] = {"num_predict": 2048, "temperature": 0}
         data = self._request("/api/generate", payload)
         response = data.get("response") if isinstance(data, dict) else None
         if not isinstance(response, str) or not response.strip() or len(response) > 10_000:
