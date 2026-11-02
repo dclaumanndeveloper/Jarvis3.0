@@ -16,6 +16,7 @@ from jarvis_core.runtime import CoreRuntime
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityStatus, CapabilityState
 from jarvis_core.local_api import LocalApiServer
 from jarvis_core.ollama import OllamaClient
+from jarvis_core.backups import LocalBackupService
 from urllib.request import Request, urlopen
 
 
@@ -142,3 +143,33 @@ class MeetingActionTests(TestCase):
             self.assertEqual(request.call_args.args[1]["options"]["num_predict"], 2048)
             client.generate("Conversa")
             self.assertNotIn("format", request.call_args.args[1])
+
+    def test_follow_up_identity_survives_task_changes_restart_backup_and_deletion(self):
+        self.extract()
+        suggestion = self.service.get(self.identifier)["suggestions"][0]
+        self.service(self.proposal("apply", suggestion_id=suggestion["id"]))
+        executor = LocalTaskExecutor(self.root / "tasks")
+        identifier = suggestion["id"]
+        operations = [
+            ActionProposal("tasks", "update", {"task_id": identifier, "title": "Renomeada", "due_date": "2026-12-01"}, "Revisar"),
+            ActionProposal("tasks", "progress", {"task_id": identifier, "operation": "assign", "assignee": "Bruno"}, "Revisar"),
+            ActionProposal("tasks", "progress", {"task_id": identifier, "operation": "pause"}, "Revisar"),
+        ]
+        for proposal in operations:
+            self.assertEqual(executor(proposal).state, EffectState.CONFIRMED)
+        task = executor.list()[0]
+        self.assertEqual((task["id"], task["title"], task["due_date"], task["assignee"], task["phase"]), (identifier, "Renomeada", "2026-12-01", "Bruno", "paused"))
+        archive = LocalBackupService(self.root).create(self.root.parent / f"{self.root.name}-follow-up.zip")
+        self.addCleanup(archive.unlink, missing_ok=True)
+        restored = self.root / "restored"
+        LocalBackupService(restored).restore(archive)
+        saved = Meetings(restored / "meetings", self.ai).get(self.identifier)
+        current = LocalTaskExecutor(restored / "tasks")
+        self.assertEqual(saved["suggestions"][0]["id"], current.list()[0]["id"])
+        for operation in ("cancel", "resume"):
+            self.assertEqual(current(ActionProposal("tasks", "progress", {"task_id": identifier, "operation": operation}, "Revisar")).state, EffectState.CONFIRMED)
+        self.assertEqual(current(ActionProposal("tasks", "complete", {"task_id": identifier}, "Revisar")).state, EffectState.CONFIRMED)
+        self.assertEqual(current.list()[0]["status"], "completed")
+        current(ActionProposal("tasks", "delete", {"task_id": identifier}, "Revisar"))
+        self.assertEqual(current.list(), ())
+        self.assertTrue(Meetings(restored / "meetings", self.ai).get(self.identifier)["suggestions"][0]["applied"])

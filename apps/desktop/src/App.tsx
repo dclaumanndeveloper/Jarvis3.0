@@ -26,6 +26,8 @@ async function wavFromBlob(blob: Blob): Promise<number[]> {
 
 export function App() {
   const [activeView, setActiveView] = useState<View>("overview");
+  const [taskFocusId, setTaskFocusId] = useState("");
+  const [meetingFocusId, setMeetingFocusId] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState("");
   const [switchingProject, setSwitchingProject] = useState(false);
@@ -131,6 +133,7 @@ export function App() {
       setMemoryEntries(null);
       setManagedMemory([]);
       setActiveProjectId(project.id);
+      setTaskFocusId(""); setMeetingFocusId("");
       setNotice(`Projeto “${project.name}” selecionado. Carregando dados isolados…`);
       await refresh();
     } catch { setNotice("Não foi possível trocar de projeto. Seus dados atuais permanecem preservados."); }
@@ -309,11 +312,11 @@ export function App() {
         <header className="topbar"><div><p className="eyebrow">PROJETO ATUAL · {projects.find((project) => project.id === activeProjectId)?.name ?? "CARREGANDO"}</p><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div><div className="topbar-actions"><select aria-label="Projeto ativo" value={activeProjectId} onChange={(event) => void onActivateProject(event.target.value)} disabled={switchingProject || projects.length === 0}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}<option value="__create">+ Criar projeto…</option></select><button type="button" className="quiet-button" onClick={() => void refresh()}>↻ Atualizar</button></div></header>
         <p className="notice" role="status">{notice}</p>
       {activeView === "tasks" && <Schedules key={activeProjectId} />}
-      {activeView === "tasks" && <TaskProgress key={`progress-${activeProjectId}`} tasks={tasks} onChanged={refresh} />}
+      {activeView === "tasks" && <TaskProgress key={`progress-${activeProjectId}-${taskFocusId}`} tasks={tasks} onChanged={refresh} initialTaskId={taskFocusId} onOpenMeeting={id => { setMeetingFocusId(id); setActiveView("meetings"); }} />}
       {activeView === "overview" && activeProjectId && <ProjectNotebook key={activeProjectId} tasks={tasks} />}
       {activeView === "system" && <LocalAISettings key={`ai-${activeProjectId}`} onSaved={refresh} />}
       {activeView === "system" && <VoiceSettings key={`voice-${activeProjectId}`} onSaved={refresh} />}
-      {activeView === "meetings" && <Meetings key={activeProjectId} projectId={activeProjectId} />}
+      {activeView === "meetings" && <Meetings key={`${activeProjectId}-${meetingFocusId}`} projectId={activeProjectId} initialMeetingId={meetingFocusId} onOpenTask={id => { setTaskFocusId(id); setActiveView("tasks"); }} />}
 
         {activeView === "overview" && <div className="view-grid overview">
           <section className="hero-panel"><p className="eyebrow">CENTRO DE COMANDO</p><h2>Seu dia, sem ruído.</h2><p>Converse, acompanhe prazos e mantenha seus dados no computador.</p><div className="hero-actions"><button type="button" onClick={() => setActiveView("conversation")}>Abrir conversa</button><button type="button" className="secondary" onClick={() => setActiveView("tasks")}>Ver tarefas</button></div></section>
