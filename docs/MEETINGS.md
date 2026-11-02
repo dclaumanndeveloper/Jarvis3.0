@@ -96,3 +96,28 @@ de efeitos cujo resultado seja incerto.
 Teste: salve uma transcrição com tarefa, responsável, data ISO, decisão e dúvida;
 extraia sugestões, revise e confirme uma de cada vez. Confira Tarefas e o caderno
 do projeto. Reinicie e verifique que os itens continuam registrados e desabilitados.
+
+## Acompanhar encaminhamentos
+
+Ao selecionar uma reunião salva, **Acompanhamento dos encaminhamentos** mostra as
+tarefas criadas pelas sugestões confirmadas: estado atual (aberta, concluída,
+pausada ou cancelada), responsável, prazo e progresso das etapas. A leitura é
+atualizada a cada cinco segundos enquanto a tela está aberta e pelo botão
+**Atualizar acompanhamento**. Falhas de leitura são exibidas, sem apresentar
+o último estado conhecido como se fosse atual.
+
+**Abrir tarefa** leva diretamente à tarefa selecionada em **Etapas e progresso**.
+Ali, **Reunião de origem** volta à reunião correspondente. Alterações de tarefa
+continuam exigindo as aprovações existentes; acompanhar não modifica dados nem chama IA.
+
+O vínculo utiliza os identificadores já persistidos nas sugestões da reunião,
+inclusive nas criadas na fase anterior. Renomear a tarefa não perde o vínculo.
+Excluir uma tarefa a deixa indisponível no acompanhamento e não a recria.
+Confirmações interrompidas continuam sinalizadas como incertas, mesmo se a tarefa
+existir. Tarefas registradas manualmente por cópia de texto não recebem vínculo
+automático. Os vínculos continuam no backup da reunião, isolados por projeto.
+
+Teste: confirme uma tarefa sugerida, abra-a pelo acompanhamento, revise seu
+responsável e pause-a. Volte pelo botão da reunião de origem e confira o estado.
+Retome/conclua a tarefa, teste exclusão e reinicie o aplicativo. Confira também
+que trocar de projeto não mantém a seleção da reunião ou tarefa anterior.
