@@ -29,6 +29,8 @@ from .ollama import OllamaError
 from .meetings import Meetings
 from .productivity import ProductivityHub
 from .memory_maintenance import MemoryMaintenance
+from .workouts import Workouts
+import csv
 
 
 class LocalApiError(ValueError):
@@ -250,6 +252,14 @@ class LocalApiServer:
                     if outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "tasks_unavailable"})
                     return self._json(HTTPStatus.OK, {"tasks": list(outer._tasks.list())})
+                if route.path == "/v1/workouts":
+                    if outer._backups is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "health_unavailable"})
+                    try:
+                        offset = int(parse_qs(route.query).get("offset", ["0"])[0])
+                        return self._json(HTTPStatus.OK, Workouts(outer._backups.data_dir).history(offset))
+                    except (ValueError, OSError, TypeError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_workout_history"})
                 if route.path == "/v1/productivity-hub":
                     if outer._backups is None or outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "productivity_unavailable"})
@@ -355,6 +365,23 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/workout-preview", "/v1/workout-proposals"}:
+                    payload = self._body()
+                    if not isinstance(payload, dict) or outer._backups is None:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_workout_import"})
+                    try:
+                        preview, _ = Workouts(outer._backups.data_dir).preview(payload.get("path"), payload.get("source", ""))
+                        if route.path == "/v1/workout-preview":
+                            return self._json(HTTPStatus.OK, preview)
+                        if payload.get("fingerprint") != preview["fingerprint"]:
+                            raise ValueError("Arquivo mudou; faça nova prévia.")
+                        turn = outer._runtime.receive("Importar treinos locais")
+                        summary = f"Importar {preview['added']} treinos, ignorar {preview['duplicates']} repetidos; total {preview['total']}. Fonte: {preview['source'] or 'declarada no arquivo'}. Sem IA ou rede."
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("health", "import_workouts", {key: preview[key] for key in ("path", "source", "fingerprint")}, summary))
+                    except (ValueError, RuntimeError, OSError, TypeError, csv.Error) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_workout_import", "message": str(exc)[:400]})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path == "/v1/memory/maintenance-proposals":

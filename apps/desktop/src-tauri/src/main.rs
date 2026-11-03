@@ -734,6 +734,26 @@ async fn memory_maintenance(state: State<'_, AppState>, action: String) -> Resul
 }
 
 #[tauri::command]
+async fn workouts(state: State<'_, AppState>, action: String, parameters: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    let parameters = parameters.unwrap_or(serde_json::json!({}));
+    if action == "propose" {
+        let proposal = task_proposal(state, "/v1/workout-proposals", parameters).await?;
+        return serde_json::to_value(proposal).map_err(|_| "Proposta inválida.".into());
+    }
+    let client = state.core.lock().map_err(|_| "Core indisponível.")?.clone().ok_or("Core ausente.")?;
+    let response = if action == "read" {
+        let offset = parameters.get("offset").and_then(|value| value.as_u64()).unwrap_or(0).min(1000);
+        client.client.get(endpoint(&client, &format!("/v1/workouts?offset={offset}"))?).bearer_auth(&client.token).send().await
+    } else if action == "preview" {
+        client.client.post(endpoint(&client, "/v1/workout-preview")?).bearer_auth(&client.token).json(&parameters).send().await
+    } else { return Err("Ação inválida.".into()); }.map_err(|_| "Core indisponível.".to_string())?;
+    let success = response.status().is_success();
+    let payload: serde_json::Value = response.json().await.map_err(|_| "Resposta inválida.".to_string())?;
+    if !success { return Err(payload.get("message").and_then(|value| value.as_str()).unwrap_or("Histórico ou importação inválidos.").chars().take(400).collect()); }
+    Ok(payload)
+}
+
+#[tauri::command]
 async fn propose_meeting(state: State<'_, AppState>, parameters: serde_json::Value) -> Result<NoteProposal, String> {
     task_proposal(state, "/v1/meeting-proposals", parameters).await
 }
@@ -790,7 +810,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(AppState { startup_error, core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
-.invoke_handler(tauri::generate_handler![memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+.invoke_handler(tauri::generate_handler![workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
