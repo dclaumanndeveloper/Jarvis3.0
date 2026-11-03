@@ -27,6 +27,7 @@ from .projects import ProjectCatalog, ProjectError
 from .project_notebook import ProjectNotebook
 from .ollama import OllamaError
 from .meetings import Meetings
+from .productivity import ProductivityHub
 
 
 class LocalApiError(ValueError):
@@ -240,6 +241,13 @@ class LocalApiServer:
                     if outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "tasks_unavailable"})
                     return self._json(HTTPStatus.OK, {"tasks": list(outer._tasks.list())})
+                if route.path == "/v1/productivity-hub":
+                    if outer._backups is None or outer._tasks is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "productivity_unavailable"})
+                    try:
+                        return self._json(HTTPStatus.OK, ProductivityHub(outer._backups.data_dir, outer._tasks).snapshot())
+                    except (ValueError, OSError, KeyError, TypeError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_productivity_data"})
                 if route.path == "/v1/meetings":
                     if outer._backups is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "meetings_unavailable"})
@@ -338,6 +346,18 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path == "/v1/productivity-proposals":
+                    payload = self._body()
+                    if not isinstance(payload, dict) or payload.get("action") not in ProductivityHub.ACTIONS:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_productivity_action"})
+                    try:
+                        turn = outer._runtime.receive("Produtividade local")
+                        summary = "Alterar produtividade do projeto: " + json.dumps(payload, ensure_ascii=False)[:420]
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("productivity", payload["action"], payload, summary))
+                    except (ValueError, RuntimeError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_productivity_action"})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path == "/v1/meeting-proposals":
