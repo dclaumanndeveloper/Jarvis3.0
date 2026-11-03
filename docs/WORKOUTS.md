@@ -37,6 +37,6 @@ Não são diagnósticos médicos, nem estimativas de métricas ausentes.
 
 Arquivos do Jarvis 2.0 podem ser selecionados como entrada; o original nunca é
 apagado ou modificado. Não há migração automática de dados de saúde pessoais.
-Apple Saúde XML/ZIP, correlações, sono e métricas do banco Apple permanecem
-pendentes. Sem testes nesta entrega por solicitação do usuário; somente
+Apple Saúde XML/ZIP, correlações, sono e métricas têm painel e banco próprios;
+consulte [Apple Saúde](APPLE_HEALTH.md). Sem testes nesta entrega por solicitação do usuário; somente
 compilação, revisão do código e sintaxe Python.

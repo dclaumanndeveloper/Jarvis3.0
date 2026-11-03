@@ -35,7 +35,7 @@ export const submitTurn = (text: string, contextId?: string) => invoke<TurnCreat
 export const getConversationHistory = () => invoke<ConversationMessage[]>("conversation_history");
 
 export type NoteProposal = { approval_id: string; proposal_id: string; summary: string };
-export type NoteReceipt = { state: "confirmed" | "failed" | "uncertain"; message: string };
+export type NoteReceipt = { state: "dispatched" | "confirmed" | "failed" | "uncertain"; message: string };
 export const proposeNote = (content: string) => invoke<NoteProposal>("propose_note", { content });
 export const confirmNote = (approvalId: string) => invoke<NoteReceipt>("confirm_note", { approvalId });
 export type NoteListItem = { id: string; preview: string };
