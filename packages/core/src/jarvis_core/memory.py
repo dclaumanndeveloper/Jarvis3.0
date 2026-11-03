@@ -106,6 +106,8 @@ class LocalMemoryIndex:
         notebook: ProjectNotebook | None = None,
     ) -> None:
         """Substitui o snapshot inteiro para refletir alterações e exclusões."""
+        if self.snapshot_frozen():
+            return
         entries: list[MemoryEntry] = []
         if notebook is not None:
             data = notebook.read()
@@ -146,6 +148,15 @@ class LocalMemoryIndex:
                     for entry in entries
                 ],
             )
+
+    def snapshot_frozen(self) -> bool:
+        with self._connection() as connection:
+            row = connection.execute("SELECT value FROM memory_settings WHERE key = 'snapshot_frozen'").fetchone()
+            return bool(row and row[0])
+
+    def freeze_snapshot(self, frozen: bool) -> None:
+        with self._connection() as connection, connection:
+            connection.execute("INSERT OR REPLACE INTO memory_settings(key, value) VALUES ('snapshot_frozen', ?)", (int(frozen),))
 
     def search(self, query: str, *, limit: int = 20) -> tuple[MemoryEntry, ...]:
         normalized = query.casefold().strip()
