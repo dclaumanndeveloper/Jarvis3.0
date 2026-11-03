@@ -70,7 +70,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -89,6 +89,7 @@ class LocalApiServer:
         self._projects = projects
         self._local_ai = local_ai
         self._apple_health = apple_health
+        self._mcp = mcp
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -124,6 +125,9 @@ class LocalApiServer:
             if self._apple_health is not None:
                 try: self._apple_health.drain_audit(self._runtime.record_scheduled_effect)
                 except (OSError, ValueError, RuntimeError): pass
+            if self._mcp is not None:
+                try: self._mcp.drain_audit(self._runtime.record_scheduled_effect)
+                except (OSError, ValueError, RuntimeError): pass
         server.scheduler_tick = tick
         self._server = server
         self._thread = Thread(target=server.serve_forever, name="jarvis-local-api", daemon=True)
@@ -141,6 +145,9 @@ class LocalApiServer:
         if self._apple_health is not None:
             self._apple_health.close()
             self._apple_health.drain_audit(self._runtime.record_scheduled_effect)
+        if self._mcp is not None:
+            self._mcp.close()
+            self._mcp.drain_audit(self._runtime.record_scheduled_effect)
 
     def _handler(self):
         outer = self
@@ -260,6 +267,11 @@ class LocalApiServer:
                     if outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "tasks_unavailable"})
                     return self._json(HTTPStatus.OK, {"tasks": list(outer._tasks.list())})
+                if route.path == "/v1/mcp":
+                    if outer._mcp is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "mcp_unavailable"})
+                    try: value = outer._mcp.snapshot()
+                    except (OSError, ValueError, TypeError): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_mcp_config"})
+                    return self._json(HTTPStatus.OK, value)
                 if route.path.startswith("/v1/apple-health/"):
                     if outer._apple_health is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "apple_health_unavailable"})
@@ -348,6 +360,8 @@ class LocalApiServer:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "backups_unavailable"})
                     if outer._apple_health and outer._apple_health.status()["busy"]:
                         return self._json(HTTPStatus.CONFLICT, {"error": "health_job_in_progress"})
+                    if outer._mcp and outer._mcp.snapshot()["busy"]:
+                        return self._json(HTTPStatus.CONFLICT, {"error": "mcp_job_in_progress"})
                     path = outer._backups.create(outer._backups.data_dir / "backups" / f"jarvis3-{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip")
                     return self._json(HTTPStatus.CREATED, {"path": str(path)})
                 if route.path == "/v1/note-proposals":
@@ -391,6 +405,23 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/mcp/cancel", "/v1/mcp/proposals"}:
+                    payload = self._body()
+                    if outer._mcp is None or not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "mcp_unavailable"})
+                    if route.path.endswith("/cancel"):
+                        outer._mcp.cancel()
+                        return self._json(HTTPStatus.ACCEPTED, {"message": "Cancelamento solicitado; confira o resultado e possíveis efeitos do processo."})
+                    try:
+                        action = payload.get("action")
+                        summary = outer._mcp.summary(action, payload)
+                        parameters = {"servers": payload["servers"], "enabled": payload["enabled"]} if action == "save" else {"server": payload.get("server"), "binding": outer._mcp.binding(payload.get("server"))}
+                        turn = outer._runtime.receive("Configuração/descoberta MCP local")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("mcp", action, parameters, summary))
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_mcp_action", "message": str(exc)[:400]})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/apple-health/preview", "/v1/apple-health/cancel", "/v1/apple-health/query", "/v1/apple-health/proposals"}:
@@ -617,6 +648,8 @@ class LocalApiServer:
                 return self._json(HTTPStatus.OK, value)
 
             def _backup_restore(self) -> None:
+                if outer._mcp and outer._mcp.snapshot()["busy"]:
+                    return self._json(HTTPStatus.CONFLICT, {"error": "mcp_job_in_progress"})
                 if outer._apple_health and outer._apple_health.status()["busy"]:
                     return self._json(HTTPStatus.CONFLICT, {"error": "health_job_in_progress"})
                 if outer._apple_health:
