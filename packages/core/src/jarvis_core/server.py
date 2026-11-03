@@ -32,6 +32,7 @@ from .workouts import Workouts
 from .apple_health import AppleHealth
 from .mcp import LocalMCP
 from .execution_plans import ExecutionPlans
+from .plan_assistant import PlanAssistant
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -62,7 +63,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     settings = Settings.from_environ(os.environ, home=Path.home())
     projects = ProjectCatalog(settings.data_dir)
     workspace = projects.workspace(projects.active().id)
-    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "meetings", "productivity", "health", "apple_health", "mcp", "plans"))
+    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "meetings", "productivity", "health", "apple_health", "mcp", "plans", "planner"))
+    capabilities.publish(CapabilityStatus("planner", CapabilityState.READY, "Rascunhos por IA local, com objetivo/schemas explicitamente selecionados; sem execução autônoma."))
     capabilities.publish(CapabilityStatus("plans", CapabilityState.READY, "Planos MCP por etapa, sempre com revisão humana."))
     capabilities.publish(CapabilityStatus("mcp", CapabilityState.READY, "Configuração MCP local: desativada inicialmente; descoberta somente após aprovação."))
     capabilities.publish(CapabilityStatus("apple_health", CapabilityState.READY, "Apple Saúde local: prévia, importação confirmada e consultas; parser opcional instalado pelo painel."))
@@ -99,6 +101,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         capabilities.publish(CapabilityStatus("plans", CapabilityState.DEGRADED, "Arquivo de planos inválido ou indisponível; originais preservados. Outros recursos permanecem disponíveis."))
     mcp.plans = plans
     runtime.register_executor("plans", plans)
+    planner = PlanAssistant(mcp, local_ai)
+    runtime.register_executor("planner", planner)
     memory = LocalMemoryIndex(workspace / "memory.sqlite3")
     runtime.register_executor("memory", MemoryMaintenance(memory, notes, tasks, runtime, workspace))
     server = LocalApiServer(
@@ -114,6 +118,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         apple_health=apple_health,
         mcp=mcp,
         plans=plans,
+        planner=planner,
     )
     server.start()
     try:

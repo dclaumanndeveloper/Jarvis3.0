@@ -6,11 +6,16 @@ import json
 from typing import Any
 from urllib.error import URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 
 
 class OllamaError(RuntimeError):
     """O processo Ollama não está apto a responder localmente."""
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise OllamaError("Redirecionamentos do Ollama não são permitidos.")
 
 class OllamaClient:
     def __init__(self, url: str, model: str, *, timeout_s: float = 15.0) -> None:
@@ -68,7 +73,10 @@ class OllamaClient:
         try:
             body = None if payload is None else json.dumps(payload, ensure_ascii=False).encode()
             request = Request(self._url + path, data=body, headers={"Content-Type": "application/json"} if body else {})
-            with urlopen(request, timeout=self._timeout) as response:
-                return json.loads(response.read())
+            # Loopback inference must not send local context to an ambient HTTP proxy.
+            with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=self._timeout) as response:
+                content = response.read(1024 * 1024 + 1)
+                if len(content) > 1024 * 1024: raise OllamaError("Resposta Ollama excede 1 MiB.")
+                return json.loads(content)
         except (URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
             raise OllamaError("Ollama local indisponível.") from exc

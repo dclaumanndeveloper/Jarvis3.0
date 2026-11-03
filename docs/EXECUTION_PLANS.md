@@ -76,9 +76,11 @@ Restauração de backup invalida revisões efêmeras de chamadas e rascunhos.
 
 ## Limites da paridade e verificação
 
-Planos são manuais, lineares e exclusivamente MCP. Não há criação autônoma por
-LLM, gatilhos, execução em lote, sequências de shell, desvios condicionais,
-edição de planos salvos ou verificadores específicos de efeitos externos.
+Planos são lineares e exclusivamente MCP. Podem ser compostos manualmente ou
+usar [rascunho da IA local](PLAN_ASSISTANT.md), sempre revisado antes de salvar.
+Não há criação/execução autônoma por LLM, gatilhos, execução em lote, sequências
+de shell, desvios condicionais, edição de planos salvos ou verificadores
+específicos de efeitos externos.
 
 Sem testes adicionados/executados conforme pedido do usuário. Checagens limitadas
 a build TypeScript/Vite, sintaxe Python e revisão de diff. Não executou ferramenta
