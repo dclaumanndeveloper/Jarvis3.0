@@ -33,6 +33,7 @@ from .apple_health import AppleHealth
 from .mcp import LocalMCP
 from .execution_plans import ExecutionPlans
 from .plan_assistant import PlanAssistant
+from .semantic_memory import SemanticMemory
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -63,7 +64,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     settings = Settings.from_environ(os.environ, home=Path.home())
     projects = ProjectCatalog(settings.data_dir)
     workspace = projects.workspace(projects.active().id)
-    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "meetings", "productivity", "health", "apple_health", "mcp", "plans", "planner"))
+    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "meetings", "productivity", "health", "apple_health", "mcp", "plans", "planner", "semantic"))
+    capabilities.publish(CapabilityStatus("semantic", CapabilityState.READY, "Configuração de busca semântica local: desativada inicialmente, seleção e geração de vetores confirmadas."))
     capabilities.publish(CapabilityStatus("planner", CapabilityState.READY, "Rascunhos por IA local, com objetivo/schemas explicitamente selecionados; sem execução autônoma."))
     capabilities.publish(CapabilityStatus("plans", CapabilityState.READY, "Planos MCP por etapa, sempre com revisão humana."))
     capabilities.publish(CapabilityStatus("mcp", CapabilityState.READY, "Configuração MCP local: desativada inicialmente; descoberta somente após aprovação."))
@@ -105,6 +107,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime.register_executor("planner", planner)
     memory = LocalMemoryIndex(workspace / "memory.sqlite3")
     runtime.register_executor("memory", MemoryMaintenance(memory, notes, tasks, runtime, workspace))
+    semantic = SemanticMemory(workspace, memory)
+    runtime.register_executor("semantic", semantic)
     server = LocalApiServer(
         runtime,
         capabilities,
@@ -119,6 +123,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         mcp=mcp,
         plans=plans,
         planner=planner,
+        semantic=semantic,
     )
     server.start()
     try:
