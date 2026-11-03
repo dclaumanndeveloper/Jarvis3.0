@@ -12,6 +12,7 @@ dependencies = []
 
 [project.optional-dependencies]
 health = ["defusedxml==0.7.1"]
+mcp = ["jsonschema==4.25.1"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["packages/core/src/jarvis_core"]

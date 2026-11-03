@@ -797,6 +797,7 @@ async fn local_mcp(state: State<'_, AppState>, action: String, parameters: Optio
     let client = state.core.lock().map_err(|_| "Core indisponível.")?.clone().ok_or("Core ausente.")?;
     let request = if action == "read" { client.client.get(endpoint(&client, "/v1/mcp")?) }
         else if action == "cancel" { client.client.post(endpoint(&client, "/v1/mcp/cancel")?).json(&serde_json::json!({})) }
+        else if action == "discard" { client.client.post(endpoint(&client, "/v1/mcp/discard")?).json(&serde_json::json!({})) }
         else { return Err("Ação MCP inválida.".into()); };
     request.bearer_auth(&client.token).send().await.map_err(|_| "Core indisponível.")?.error_for_status().map_err(|_| "MCP indisponível.")?.json().await.map_err(|_| "Resposta MCP inválida.".into())
 }
