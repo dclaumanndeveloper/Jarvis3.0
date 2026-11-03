@@ -29,7 +29,7 @@ explícita.
 | Perfis multiusuário | **Não migrada** | Não há perfis, cofre separado ou troca de identidade no 3.0. |
 | Backup e restauração | **Migrada para dados atuais** | ZIP com manifesto, prévia e cópia antes de restaurar. Runtime, memória, notas, tarefas, rotinas, caderno, reuniões e produtividade do projeto; não migra todos os formatos do 2.0. Inclusão de produtividade sem testes nesta entrega. |
 | Interface desktop/HUD | **Parcial** | Tauri/React com Visão geral, Conversa, Notas, Tarefas, Memória, Reuniões, Produtividade e Sistema. Sem HUD Pulse/PyQt, janelas múltiplas ou painel de várias telas. |
-| MCP local | **Não migrada** | Não há cliente `stdio`, catálogo de ferramentas ou autorização de processo. |
+| MCP local | **Parcial; nova integração sem testes** | Configuração opt-in por projeto, cliente stdio portado, descoberta confirmada vinculada à configuração/hash do executável, catálogo, cancelamento e recibos. Ainda sem chamadas de ferramentas, validação completa de argumentos ou integração com planos/agentes. |
 | Plugins | **Não migrada** | Não há aprovação por hash, subprocesso, RPC ou fronteira de permissões. |
 | Navegador, pesquisa e monitoramento de páginas | **Não migrada** | Não há sessão de navegador, pesquisa com fontes, comparação ou vigilância de páginas. |
 | Modo Desenvolvedor | **Não migrada** | Não há worktrees, propostas de commit/PR, sessões retomáveis ou publicação revisada dentro do aplicativo. |

@@ -9,6 +9,7 @@ import { ProductivityHub } from "./ProductivityHub";
 import { MemoryMaintenance } from "./MemoryMaintenance";
 import { Workouts } from "./Workouts";
 import { AppleHealth } from "./AppleHealth";
+import { LocalMCP } from "./LocalMCP";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { AlertItem, AuditEntry, Capability, ContextProposal, ConversationMessage, MemoryEntry, MemoryExclusionProposal, NoteListItem, NoteProposal, Productivity, Project, RoutineItem, TaskItem, activateProject, confirmMemoryContext, confirmMemoryExclusion, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, createProject, discardMemoryContext, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getMemorySettings, getProductivity, getSpeechStatus, getVoiceStatus, listMemory, listNotes, listProjects, listRoutines, listTasks, previewBackup, proposeMemoryContext, proposeMemoryExclusion, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, searchMemory, setMemoryRetention, speakText, submitTurn, transcribeVoice } from "./core";
 
@@ -322,6 +323,7 @@ export function App() {
       {activeView === "overview" && activeProjectId && <ProjectNotebook key={activeProjectId} tasks={tasks} />}
       {activeView === "system" && <LocalAISettings key={`ai-${activeProjectId}`} onSaved={refresh} />}
       {activeView === "system" && <VoiceSettings key={`voice-${activeProjectId}`} onSaved={refresh} />}
+      {activeView === "system" && <LocalMCP key={`mcp-${activeProjectId}`} />}
       {activeView === "meetings" && <Meetings key={`${activeProjectId}-${meetingFocusId}`} projectId={activeProjectId} initialMeetingId={meetingFocusId} onOpenTask={id => { setTaskFocusId(id); setActiveView("tasks"); }} />}
       {activeView === "productivity" && <ProductivityHub key={activeProjectId} onOpenTask={id => { setTaskFocusId(id); setActiveView("tasks"); }} />}
       {activeView === "memory" && <MemoryMaintenance key={activeProjectId} onChanged={async () => { setMemoryEntries(null); setSelectedMemory(new Set()); setContextProposal(null); await refreshManagedMemory(); }} />}
