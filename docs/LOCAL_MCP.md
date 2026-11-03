@@ -1,8 +1,9 @@
 # MCP local — configuração e descoberta
 
 Abra **Sistema → MCP local — catálogo de ferramentas**. Este lote implementa
-configuração persistente e descoberta de metadados `stdio`, não execução de
-ferramentas. Metadados não entram no prompt da IA nem autorizam ações.
+configuração persistente e descoberta de metadados `stdio`. [Chamadas de ferramentas](MCP_CALLS.md)
+têm fluxo separado com validação e confirmação individual. Metadados não entram
+no prompt da IA nem autorizam ações.
 
 ## Configurar sem terminal
 
@@ -73,9 +74,9 @@ Restaurar dados não inicia processos nem restaura autorizações de execução.
 
 ## Paridade e verificação
 
-Ainda faltam validação completa de argumentos, chamadas de ferramentas,
-vínculos de schema/configuração em planos e integração revisada com agentes
-do 2.0. Este lote não anuncia MCP completo.
+Chamadas individuais com validação de argumentos e vínculo de schema/configuração
+estão descritas no [guia de chamadas](MCP_CALLS.md). Planos e integração revisada
+com agentes do 2.0 continuam separados. Isto não anuncia MCP completo.
 
 Sem testes adicionados/executados conforme solicitação do usuário. Checagens:
 build TypeScript/Vite, sintaxe Python e diff. Não executou servidor MCP real,
