@@ -18,25 +18,25 @@ explícita.
 | Conversa, histórico e turnos | **Parcial** | Há histórico SQLite, respostas determinísticas, cálculos restritos e Ollama opcional. Não há o roteamento completo, aprendizado ou a composição de provedores do 2.0. |
 | Aprovação, recibos e auditoria | **Migrada para ações locais** | Proposta → aprovação de uso único → executor → recibo/auditoria. Uma capability indisponível não executa. Isto ainda não cobre os adaptadores externos do 2.0. |
 | Notas locais | **Migrada** | Criar, listar, abrir, buscar e excluir exigem fluxo local e confirmação para escrita/exclusão. |
-| Tarefas locais | **Parcial** | CRUD confirmado, prazo, filtros, agenda por data, alertas e resumo de produtividade. Não há plano executável, progresso, cancelamento, retomada ou verificação de efeitos externos. |
-| Rotinas | **Parcial** | Rotinas semanais/mensais locais e criação manual de tarefa. Não há sequências de comandos, gatilhos de evento, execução, pausa ou retomada. |
-| Agenda e lembretes | **Parcial** | Datas de tarefas, alertas locais e notificações do Windows opt-in. Não há recorrência persistente, ocorrências perdidas, comandos de voz de agenda ou caixa de entrada. |
+| Tarefas locais | **Parcial** | CRUD confirmado, prazo, filtros, agenda, alertas, responsável, etapas, pausa/cancelamento/retomada e acompanhamento das tarefas de reuniões. Planos e verificação de efeitos externos pendentes. |
+| Rotinas | **Parcial** | Recorrência semanal/mensal persistente, geração autorizada de tarefas, prevenção de duplicatas, desativação, retomada e recuperação revisada de ocorrências perdidas. Sem sequências de comandos ou gatilhos externos. |
+| Agenda e lembretes | **Parcial** | Datas, alertas locais, recorrência persistente, recuperação de ocorrências perdidas, notificações Windows opt-in e caixa de entrada. Sem interpretação de comandos de agenda por voz. |
 | Calendários Google/Outlook | **Não migrada** | Qualquer leitura/escrita externa deverá ter capability separada, autorização e revisão antes de executar. |
 | IA local e cloud | **Parcial** | Ollama local é opt-in e aceito somente em loopback; não recebe ferramentas. GGUF/llama.cpp, cloud, NVIDIA NIM, perfis de provedores e diagnósticos do 2.0 não foram migrados. |
 | Memória | **Parcial** | Índice textual SQLite de notas, tarefas e conversas, recuperado apenas sob consulta. O usuário seleciona, revisa e confirma contexto de uso único. Não há embeddings, busca semântica, grafo, reindexação ou rollback de índice do 2.0. |
 | Transcrição e voz | **Parcial** | Push-to-talk via whisper.cpp e revisão de texto antes de enviar; Piper reproduz apenas texto escolhido. Wake word, Vosk/VAD, faster-whisper, Edge TTS e reconhecimento de locutor não foram migrados. |
-| Projetos | **Parcial** | Catálogo e workspaces isolados existem no core; a primeira execução cria **Pessoal** e copia dados legados sem apagá-los. Ainda não existem criação, seleção ou troca de projeto pela UI/API. |
+| Projetos | **Parcial** | Criar, selecionar e trocar projetos pela UI/API, workspaces isolados, caderno com objetivo/decisões/retomada e contexto revisado para IA. Sem modo Desenvolvedor completo. |
 | Perfis multiusuário | **Não migrada** | Não há perfis, cofre separado ou troca de identidade no 3.0. |
-| Backup e restauração | **Migrada para dados atuais** | ZIP local com manifesto, prévia, validação de caminho e cópia de segurança antes de restaurar. Cobre runtime, memória, notas e tarefas do workspace atual; não é ainda uma migração geral dos formatos do 2.0. |
-| Interface desktop/HUD | **Parcial** | Tauri/React com áreas Visão geral, Conversa, Notas, Tarefas, Memória e Sistema. Não há HUD Pulse/PyQt, janelas múltiplas, painel de várias telas ou animações equivalentes. |
+| Backup e restauração | **Migrada para dados atuais** | ZIP com manifesto, prévia e cópia antes de restaurar. Runtime, memória, notas, tarefas, rotinas, caderno, reuniões e produtividade do projeto; não migra todos os formatos do 2.0. Inclusão de produtividade sem testes nesta entrega. |
+| Interface desktop/HUD | **Parcial** | Tauri/React com Visão geral, Conversa, Notas, Tarefas, Memória, Reuniões, Produtividade e Sistema. Sem HUD Pulse/PyQt, janelas múltiplas ou painel de várias telas. |
 | MCP local | **Não migrada** | Não há cliente `stdio`, catálogo de ferramentas ou autorização de processo. |
 | Plugins | **Não migrada** | Não há aprovação por hash, subprocesso, RPC ou fronteira de permissões. |
 | Navegador, pesquisa e monitoramento de páginas | **Não migrada** | Não há sessão de navegador, pesquisa com fontes, comparação ou vigilância de páginas. |
 | Modo Desenvolvedor | **Não migrada** | Não há worktrees, propostas de commit/PR, sessões retomáveis ou publicação revisada dentro do aplicativo. |
-| Reuniões e atas | **Parcial** | Importação de WAV, revisão e salvamento de transcrição por projeto, rascunho de ata via Ollama mediante confirmação e publicação revisada de decisões/tarefas. Sem captura ao vivo, locutores ou áudio longo em lotes. |
+| Reuniões e atas | **Parcial** | WAV longo em lotes, captura explícita pelo microfone com checkpoints, ata, sugestões estruturadas, publicação revisada e acompanhamento de tarefas vinculadas. Sem locutores ou áudio de outros aplicativos. |
 | Visão, câmera, gestos e identificação facial | **Não migrada** | A capability `vision` permanece desativada; não há worker nem interface de captura. |
 | Saúde, treinos e Apple Health | **Não migrada** | Não há importadores, dados de saúde ou painel correspondente. |
-| Foco, objetivos e digest diário | **Não migrada** | Não há temporizador de foco, objetivos, inbox ou briefing matinal. |
+| Foco, objetivos e digest diário | **Parcial; nova entrega sem testes** | Objetivos no caderno, foco persistente com pausa/retomada, caixa local com resolver/adiar/reabrir e briefing determinístico sob consulta com fala explícita. Sem fontes externas, Telegram ou agendamento matinal. |
 
 ## Invariantes que toda nova migração deve preservar
 
