@@ -5,6 +5,8 @@ import sys
 
 def main():
     try:
+        from importlib.metadata import version
+        if version("jsonschema") != "4.25.1": raise ValueError()
         from jsonschema import validators, Draft202012Validator
         from referencing import Registry
         packet = sys.stdin.buffer.read(300000 + 1)

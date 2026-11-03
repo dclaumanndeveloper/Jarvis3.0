@@ -15,7 +15,7 @@ from threading import Thread
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from .capabilities import CapabilityRegistry
+from .capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from .notes import LocalNoteExecutor
 from .tasks import LocalTaskExecutor
 from .backups import LocalBackupService
@@ -70,7 +70,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -90,6 +90,7 @@ class LocalApiServer:
         self._local_ai = local_ai
         self._apple_health = apple_health
         self._mcp = mcp
+        self._plans = plans
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -267,6 +268,16 @@ class LocalApiServer:
                     if outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "tasks_unavailable"})
                     return self._json(HTTPStatus.OK, {"tasks": list(outer._tasks.list())})
+                if route.path == "/v1/plans":
+                    if outer._plans is None or outer._mcp is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "plans_unavailable"})
+                    try:
+                        value = outer._plans.snapshot()
+                        try: mcp = outer._mcp.snapshot()
+                        except (OSError, ValueError, TypeError, KeyError):
+                            mcp = {"enabled": False, "catalog": {}, "busy": outer._mcp.busy, "message": "Configuração MCP indisponível; planos continuam consultáveis. Confira Sistema antes de executar.", "last_call": None, "validator_available": False}
+                        value["mcp"] = {key: mcp[key] for key in ("enabled", "catalog", "busy", "message", "last_call", "validator_available")}
+                    except (OSError, ValueError, TypeError, KeyError): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_plans"})
+                    return self._json(HTTPStatus.OK, value)
                 if route.path == "/v1/mcp":
                     if outer._mcp is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "mcp_unavailable"})
                     try: value = outer._mcp.snapshot()
@@ -360,7 +371,7 @@ class LocalApiServer:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "backups_unavailable"})
                     if outer._apple_health and outer._apple_health.status()["busy"]:
                         return self._json(HTTPStatus.CONFLICT, {"error": "health_job_in_progress"})
-                    if outer._mcp and outer._mcp.snapshot()["busy"]:
+                    if outer._mcp and outer._mcp.busy:
                         return self._json(HTTPStatus.CONFLICT, {"error": "mcp_job_in_progress"})
                     path = outer._backups.create(outer._backups.data_dir / "backups" / f"jarvis3-{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip")
                     return self._json(HTTPStatus.CREATED, {"path": str(path)})
@@ -407,7 +418,36 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/mcp/cancel", "/v1/mcp/discard", "/v1/mcp/proposals"}:
+                if route.path in {"/v1/plan-proposals", "/v1/plans/discard"}:
+                    payload = self._body()
+                    if not isinstance(payload, dict) or outer._plans is None or outer._mcp is None:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "plans_unavailable"})
+                    if route.path.endswith("/discard"):
+                        outer._plans.discard_drafts()
+                        outer._mcp.invalidate_calls()
+                        outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability != "plans" and not (request.proposal.capability == "mcp" and request.proposal.action == "call")}
+                        return self._json(HTTPStatus.OK, {"message": "Revisões pendentes descartadas."})
+                    try:
+                        action = payload.get("action")
+                        capability = "plans"
+                        if action == "create":
+                            parameters = outer._plans.prepare_creation(payload.get("title"), payload.get("steps"))
+                            summary = f"Salvar plano revisado com {len(payload['steps'])} etapas MCP. Não executar etapas. Argumentos ficam no arquivo e backup do projeto sem criptografia."
+                        elif action == "step":
+                            parameters = outer._plans.prepare_step(payload.get("plan_id"), payload.get("revision"))
+                            summary = f"Iniciar UMA etapa MCP do plano revisado. Argumentos SHA-256 {parameters['arguments_hash']}. Não avançar automaticamente nem repetir; conferir efeitos externos antes de revisar a etapa."
+                            capability, action = "mcp", "call"
+                        elif action in {"pause", "resume", "cancel", "review"}:
+                            parameters = {key: payload.get(key) for key in ("plan_id", "revision", "step_id", "note")}
+                            summary = {"pause": "Pausar plano; não iniciar próximas etapas nem desfazer a chamada corrente.", "resume": "Retomar plano; cada etapa ainda exige nova aprovação.", "cancel": "Cancelar plano e solicitar interrupção da sua chamada corrente, se houver. Não desfaz efeitos já realizados.", "review": "Registrar revisão humana da etapa conforme a nota informada. Isto não é verificação automática do efeito externo; libera apenas a preparação revisada da próxima etapa."}[action]
+                        else: raise ValueError("Ação de plano inválida.")
+                        turn = outer._runtime.receive("Plano de execução revisável")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal(capability, action, parameters, summary))
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_plan_action", "message": str(exc)[:400]})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/mcp/cancel", "/v1/mcp/discard", "/v1/mcp/validate", "/v1/mcp/proposals"}:
                     payload = self._body()
                     if outer._mcp is None or not isinstance(payload, dict):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "mcp_unavailable"})
@@ -416,7 +456,16 @@ class LocalApiServer:
                         return self._json(HTTPStatus.ACCEPTED, {"message": "Cancelamento solicitado; confira o resultado e possíveis efeitos do processo."})
                     if route.path.endswith("/discard"):
                         outer._mcp.invalidate_calls()
+                        outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability != "mcp"}
                         return self._json(HTTPStatus.OK, {"message": "Revisões MCP pendentes descartadas."})
+                    if route.path.endswith("/validate"):
+                        try:
+                            from .mcp_arguments import validate_arguments
+                            binding, schema = outer._mcp.definition(payload.get("server"), payload.get("tool"))
+                            validate_arguments(schema, payload.get("arguments"))
+                        except (OSError, ValueError, TypeError) as exc:
+                            return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_mcp_arguments", "message": str(exc)[:400]})
+                        return self._json(HTTPStatus.OK, {"valid": True, "binding": binding})
                     try:
                         action = payload.get("action")
                         if action == "call":
@@ -655,7 +704,7 @@ class LocalApiServer:
                 return self._json(HTTPStatus.OK, value)
 
             def _backup_restore(self) -> None:
-                if outer._mcp and outer._mcp.snapshot()["busy"]:
+                if outer._mcp and outer._mcp.busy:
                     return self._json(HTTPStatus.CONFLICT, {"error": "mcp_job_in_progress"})
                 if outer._mcp: outer._mcp.invalidate_calls()
                 if outer._apple_health and outer._apple_health.status()["busy"]:
@@ -666,6 +715,11 @@ class LocalApiServer:
                 if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
+                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp"}}
+                if outer._plans:
+                    try: outer._plans.recover()
+                    except (OSError, ValueError, TypeError, KeyError):
+                        outer._capabilities.publish(CapabilityStatus("plans", CapabilityState.DEGRADED, "Planos restaurados indisponíveis; outros dados preservados. Confira o arquivo de planos antes de reiniciar."))
                 return self._json(HTTPStatus.OK, {"safety_backup": str(safety)})
 
             def _create_note_proposal(self) -> None:
