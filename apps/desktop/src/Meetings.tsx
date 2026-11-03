@@ -2,24 +2,47 @@ import { useEffect, useRef, useState } from "react";
 import { wavChunks } from "./meetingAudio";
 import { MeetingMicrophone } from "./MeetingMicrophone";
 import { MeetingSuggestions, MeetingSuggestion } from "./MeetingSuggestions";
+import { MeetingFollowUp } from "./MeetingFollowUp";
+import type { MeetingRecord as Meeting } from "./meetingFollowUp";
 import { invoke } from "@tauri-apps/api/core";
-import { transcribeVoice, proposeTask, confirmNote, NoteProposal } from "./core";
+import { transcribeVoice, proposeTask, confirmNote, NoteProposal, listTasks, TaskItem } from "./core";
 
-type Meeting = { id: string; title: string; transcript: string; draft: string; created_at: string; suggestions?: MeetingSuggestion[] };
-export function Meetings({ projectId }: { projectId: string }) {
+export function Meetings({ projectId, initialMeetingId = "", onOpenTask }: { projectId: string; initialMeetingId?: string; onOpenTask: (id: string) => void }) {
   const cancelled = useRef(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [transcribing, setTranscribing] = useState(false);
   const [items, setItems] = useState<Meeting[]>([]);
   const [title, setTitle] = useState("");
   const [transcript, setTranscript] = useState("");
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(initialMeetingId);
+  const [tasks, setTasks] = useState<TaskItem[] | null>(null);
+  const [taskError, setTaskError] = useState("");
+  const mounted = useRef(false);
+  const taskRequest = useRef(0);
+  const readingTasks = useRef(false);
   const [excerpt, setExcerpt] = useState("");
   const [proposal, setProposal] = useState<NoteProposal | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const meeting = items.find(item => item.id === selected);
   async function refresh() { setItems((await invoke<{ meetings: Meeting[] }>("list_meetings")).meetings); }
+  async function refreshFollowUp() {
+    if (readingTasks.current || !mounted.current) return;
+    readingTasks.current = true;
+    const request = ++taskRequest.current;
+    try {
+      const current = await listTasks();
+      if (mounted.current && request === taskRequest.current) { setTasks(current); setTaskError(""); }
+    } catch {
+      if (mounted.current && request === taskRequest.current) setTaskError("Não foi possível atualizar as tarefas. Confira a conexão com o core e tente novamente.");
+    } finally { readingTasks.current = false; }
+  }
+  useEffect(() => {
+    mounted.current = true;
+    void refreshFollowUp();
+    const timer = setInterval(() => { void refreshFollowUp(); }, 5000);
+    return () => { mounted.current = false; taskRequest.current++; clearInterval(timer); };
+  }, []);
   useEffect(() => { let active = true; invoke<{ meetings: Meeting[] }>("list_meetings").then(value => { if (active) setItems(value.meetings); }).catch(error => { if (active) setNotice(String(error)); }); return () => { active = false; }; }, []);
   async function importAudio(file?: File) {
     if (!file) return;
@@ -72,7 +95,7 @@ export function Meetings({ projectId }: { projectId: string }) {
   async function confirm() {
     if (!proposal) return;
     setBusy(true);
-    try { const receipt = await confirmNote(proposal.approval_id); setNotice(receipt.message); setProposal(null); await refresh(); }
+    try { const receipt = await confirmNote(proposal.approval_id); setNotice(receipt.message); setProposal(null); await Promise.all([refresh(), refreshFollowUp()]); }
     catch (error) { setProposal(null); setNotice(String(error)); }
     finally { setBusy(false); }
   }
@@ -83,10 +106,10 @@ export function Meetings({ projectId }: { projectId: string }) {
     {progress && <p>Trechos: {progress.done}/{progress.total}<progress max={progress.total} value={progress.done} /></p>}{transcribing && <button onClick={() => { cancelled.current = true; }}>Cancelar após o trecho atual</button>}
     <label>Transcrição revisada<textarea value={transcript} maxLength={120000} disabled={blocked} onChange={event => setTranscript(event.target.value)} /></label><small>{transcript.length}/120.000 caracteres</small>
     <button disabled={blocked || !title.trim() || !transcript.trim() || transcript.length > 120000} onClick={() => void prepare("save")}>Revisar salvamento</button>
-  </section><section><h2>Reuniões do projeto</h2><label>Reunião salva<select disabled={blocked} value={selected} onChange={event => { setSelected(event.target.value); setExcerpt(""); }}><option value="">Selecione</option>{items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
+  </section><section><h2>Reuniões do projeto</h2><label>Reunião salva<select autoFocus={!!initialMeetingId} disabled={blocked} value={selected} onChange={event => { setSelected(event.target.value); setExcerpt(""); }}><option value="">Selecione</option>{items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
     {meeting && <><h3>{meeting.title}</h3><details><summary>Transcrição salva</summary><pre className="note-content">{meeting.transcript}</pre></details><button disabled={blocked} onClick={() => void prepare("draft")}>Revisar geração de ata com IA local</button><h3>Rascunho de ata</h3><pre className="note-content">{meeting.draft || "Nenhuma ata gerada."}</pre>
     <h3>Ações revisáveis</h3><p>A extração usa a transcrição salva e não executa ações. Cada item exige uma nova confirmação.</p>
     {meeting.suggestions ? <MeetingSuggestions key={meeting.id} items={meeting.suggestions} disabled={blocked} onPrepare={item => void prepareSuggestion(item)} /> : <button disabled={blocked} onClick={() => void prepare("suggest")}>Revisar extração de sugestões com IA local</button>}
     <details><summary>Registrar trecho manualmente (sem deduplicação das sugestões)</summary><label>Decisão ou encaminhamento revisado<textarea value={excerpt} maxLength={4000} disabled={blocked} onChange={event => setExcerpt(event.target.value)} /></label><p>Copie e revise um trecho antes de registrá-lo no projeto ou criar uma tarefa.</p><div className="row-actions"><button disabled={blocked || !excerpt.trim()} onClick={() => void prepare("decision")}>Revisar decisão no projeto</button><button disabled={blocked || !excerpt.trim() || excerpt.length > 500} onClick={() => void prepare("task")}>Revisar tarefa (até 500 caracteres)</button></div></details></>}
-  </section><section className="wide"><p role="status">{busy ? "Processando localmente…" : notice}</p>{proposal && <div className="proposal"><p>{proposal.summary}</p><p>Confira a transcrição ou o trecho acima antes de confirmar.</p><button disabled={busy} onClick={() => void confirm()}>Confirmar</button><button disabled={busy} onClick={() => setProposal(null)}>Cancelar</button></div>}</section></div>;
+  </section>{meeting && <MeetingFollowUp meeting={meeting} tasks={tasks} error={taskError} disabled={blocked} onOpenTask={onOpenTask} onRefresh={() => void refreshFollowUp()} />}<section className="wide"><p role="status">{busy ? "Processando localmente…" : notice}</p>{proposal && <div className="proposal"><p>{proposal.summary}</p><p>Confira a transcrição ou o trecho acima antes de confirmar.</p><button disabled={busy} onClick={() => void confirm()}>Confirmar</button><button disabled={busy} onClick={() => setProposal(null)}>Cancelar</button></div>}</section></div>;
 }
