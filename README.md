@@ -14,6 +14,9 @@ validação isolada de argumentos e confirmação separada.
 Em **Tarefas → Planos de execução MCP**, [planos revisáveis](docs/EXECUTION_PLANS.md)
 organizam etapas com confirmação individual, pausa/retomada e recuperação sem
 repetição automática; não certificam efeitos externos.
+O [assistente de planos](docs/PLAN_ASSISTANT.md) sugere rascunhos com o Ollama
+local somente a partir de objetivo e ferramentas selecionados; não salva nem
+executa ações automaticamente.
 
 Jarvis 3.0 é a reescrita desktop, local-first e orientada a capacidades do
 Jarvis 2.0. O núcleo Python não depende da interface, de hardware ou de um

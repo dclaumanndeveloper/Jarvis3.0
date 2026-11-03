@@ -70,7 +70,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -91,6 +91,7 @@ class LocalApiServer:
         self._apple_health = apple_health
         self._mcp = mcp
         self._plans = plans
+        self._planner = planner
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -129,6 +130,9 @@ class LocalApiServer:
             if self._mcp is not None:
                 try: self._mcp.drain_audit(self._runtime.record_scheduled_effect)
                 except (OSError, ValueError, RuntimeError): pass
+            if self._planner is not None:
+                try: self._planner.drain_audit(self._runtime.record_scheduled_effect)
+                except (OSError, ValueError, RuntimeError): pass
         server.scheduler_tick = tick
         self._server = server
         self._thread = Thread(target=server.serve_forever, name="jarvis-local-api", daemon=True)
@@ -149,6 +153,9 @@ class LocalApiServer:
         if self._mcp is not None:
             self._mcp.close()
             self._mcp.drain_audit(self._runtime.record_scheduled_effect)
+        if self._planner is not None:
+            self._planner.close()
+            self._planner.drain_audit(self._runtime.record_scheduled_effect)
 
     def _handler(self):
         outer = self
@@ -268,6 +275,9 @@ class LocalApiServer:
                     if outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "tasks_unavailable"})
                     return self._json(HTTPStatus.OK, {"tasks": list(outer._tasks.list())})
+                if route.path == "/v1/plan-assistant":
+                    if outer._planner is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "planner_unavailable"})
+                    return self._json(HTTPStatus.OK, outer._planner.status())
                 if route.path == "/v1/plans":
                     if outer._plans is None or outer._mcp is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "plans_unavailable"})
                     try:
@@ -416,6 +426,24 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/plan-assistant/preview", "/v1/plan-assistant/proposals", "/v1/plan-assistant/discard"}:
+                    payload = self._body()
+                    if not isinstance(payload, dict) or outer._planner is None:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "planner_unavailable"})
+                    try:
+                        if route.path.endswith("/preview"):
+                            return self._json(HTTPStatus.OK, outer._planner.preview(payload.get("goal"), payload.get("tools")))
+                        if route.path.endswith("/discard"):
+                            outer._planner.discard()
+                            outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability != "planner"}
+                            return self._json(HTTPStatus.OK, {"message": "Prévia/rascunho descartados; inferência em andamento pode continuar até retornar, sem executar ferramentas."})
+                        summary = outer._planner.summary(payload.get("request_id"), payload.get("payload_hash"))
+                        turn = outer._runtime.receive("Solicitar rascunho de plano à IA local")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("planner", "generate", {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}, summary))
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_planner_request", "message": str(exc)[:400]})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/plan-proposals", "/v1/plans/discard"}:
@@ -707,6 +735,7 @@ class LocalApiServer:
                 if outer._mcp and outer._mcp.busy:
                     return self._json(HTTPStatus.CONFLICT, {"error": "mcp_job_in_progress"})
                 if outer._mcp: outer._mcp.invalidate_calls()
+                if outer._planner: outer._planner.discard()
                 if outer._apple_health and outer._apple_health.status()["busy"]:
                     return self._json(HTTPStatus.CONFLICT, {"error": "health_job_in_progress"})
                 if outer._apple_health:
@@ -715,7 +744,7 @@ class LocalApiServer:
                 if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
-                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp"}}
+                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner"}}
                 if outer._plans:
                     try: outer._plans.recover()
                     except (OSError, ValueError, TypeError, KeyError):

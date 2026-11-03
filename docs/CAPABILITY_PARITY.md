@@ -18,7 +18,7 @@ explícita.
 | Conversa, histórico e turnos | **Parcial** | Há histórico SQLite, respostas determinísticas, cálculos restritos e Ollama opcional. Não há o roteamento completo, aprendizado ou a composição de provedores do 2.0. |
 | Aprovação, recibos e auditoria | **Migrada para ações locais** | Proposta → aprovação de uso único → executor → recibo/auditoria. Uma capability indisponível não executa. Isto ainda não cobre os adaptadores externos do 2.0. |
 | Notas locais | **Migrada** | Criar, listar, abrir, buscar e excluir exigem fluxo local e confirmação para escrita/exclusão. |
-| Tarefas locais | **Parcial** | CRUD, prazo/filtros/agenda, responsável, etapas, pausa/cancelamento/retomada, tarefas de reuniões e planos MCP lineares com confirmação/revisão por etapa. Sem verificadores automáticos de efeitos externos ou planos autônomos por LLM. |
+| Tarefas locais | **Parcial** | CRUD, prazo/filtros/agenda, responsável, etapas, pausa/cancelamento/retomada, tarefas de reuniões e planos MCP lineares com confirmação/revisão por etapa. IA local pode sugerir rascunho somente com objetivo/catálogo selecionados. Sem verificação automática de efeitos ou execução autônoma. |
 | Rotinas | **Parcial** | Recorrência semanal/mensal persistente, geração autorizada de tarefas, prevenção de duplicatas, desativação, retomada e recuperação revisada de ocorrências perdidas. Sem sequências de comandos ou gatilhos externos. |
 | Agenda e lembretes | **Parcial** | Datas, alertas locais, recorrência persistente, recuperação de ocorrências perdidas, notificações Windows opt-in e caixa de entrada. Sem interpretação de comandos de agenda por voz. |
 | Calendários Google/Outlook | **Não migrada** | Qualquer leitura/escrita externa deverá ter capability separada, autorização e revisão antes de executar. |
@@ -29,7 +29,7 @@ explícita.
 | Perfis multiusuário | **Não migrada** | Não há perfis, cofre separado ou troca de identidade no 3.0. |
 | Backup e restauração | **Migrada para dados atuais** | ZIP com manifesto, prévia e cópia antes de restaurar. Runtime, memória, notas, tarefas, rotinas, caderno, reuniões e produtividade do projeto; não migra todos os formatos do 2.0. Inclusão de produtividade sem testes nesta entrega. |
 | Interface desktop/HUD | **Parcial** | Tauri/React com Visão geral, Conversa, Notas, Tarefas, Memória, Reuniões, Produtividade e Sistema. Sem HUD Pulse/PyQt, janelas múltiplas ou painel de várias telas. |
-| MCP local | **Parcial; nova integração sem testes** | Configuração opt-in, descoberta/catálogo, chamadas confirmadas, argumentos validados em processo isolado, vínculos e cancelamento/recibos, planos manuais revisados por etapa. Sem integração autônoma com agentes ou verificação automática de efeitos externos. |
+| MCP local | **Parcial; nova integração sem testes** | Configuração opt-in, descoberta, chamadas confirmadas, validação isolada/vínculos, cancelamento/recibos e planos revisados. IA local pode propor rascunhos a partir de seleção explícita de ferramentas. Sem execução autônoma ou verificação automática de efeitos externos. |
 | Plugins | **Não migrada** | Não há aprovação por hash, subprocesso, RPC ou fronteira de permissões. |
 | Navegador, pesquisa e monitoramento de páginas | **Não migrada** | Não há sessão de navegador, pesquisa com fontes, comparação ou vigilância de páginas. |
 | Modo Desenvolvedor | **Não migrada** | Não há worktrees, propostas de commit/PR, sessões retomáveis ou publicação revisada dentro do aplicativo. |
