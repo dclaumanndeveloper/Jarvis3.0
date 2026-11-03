@@ -27,6 +27,7 @@ from .project_notebook import ProjectNotebook
 from .local_ai_settings import LocalAISettings
 from .meetings import Meetings
 from .productivity import ProductivityHub
+from .memory_maintenance import MemoryMaintenance
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -79,6 +80,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     routines = LocalRoutineExecutor(workspace / "routines")
     runtime.register_executor("routines", routines)
     runtime.register_executor("projects", ProjectNotebook(workspace))
+    memory = LocalMemoryIndex(workspace / "memory.sqlite3")
+    runtime.register_executor("memory", MemoryMaintenance(memory, notes, tasks, runtime, workspace))
     server = LocalApiServer(
         runtime,
         capabilities,
@@ -86,7 +89,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         tasks=tasks,
         routines=routines,
         backups=LocalBackupService(workspace),
-        memory=LocalMemoryIndex(workspace / "memory.sqlite3"),
+        memory=memory,
         projects=projects,
         local_ai=local_ai,
     )

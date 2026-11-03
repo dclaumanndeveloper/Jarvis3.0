@@ -2,6 +2,8 @@
 
 O painel **Produtividade** reúne foco persistente, caixa de entrada de pendências
 e resumo local do dia. Consulte [Produtividade](docs/PRODUCTIVITY.md) para limites.
+Em **Memória**, [manutenção do índice](docs/MEMORY_MAINTENANCE.md) permite
+reindexação e rollback confirmados, sem modificar os arquivos originais.
 
 Jarvis 3.0 é a reescrita desktop, local-first e orientada a capacidades do
 Jarvis 2.0. O núcleo Python não depende da interface, de hardware ou de um
