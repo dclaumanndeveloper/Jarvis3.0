@@ -31,6 +31,7 @@ from .productivity import ProductivityHub
 from .memory_maintenance import MemoryMaintenance
 from .workouts import Workouts
 import csv
+import sqlite3
 
 
 class LocalApiError(ValueError):
@@ -69,7 +70,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -87,6 +88,7 @@ class LocalApiServer:
         self._memory = memory
         self._projects = projects
         self._local_ai = local_ai
+        self._apple_health = apple_health
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -113,13 +115,16 @@ class LocalApiServer:
         if self._server is not None:
             raise LocalApiError("API local já está iniciada.")
         server = _LocalHTTPServer((self._host, self._port), self._handler())
-        if self._routines is not None and self._tasks is not None:
-            def tick():
+        def tick():
+            if self._routines is not None and self._tasks is not None:
                 try:
                     self._routines.tick(self._tasks, audit=self._runtime.record_scheduled_effect)
                 except (OSError, ValueError, TypeError, KeyError):
                     pass  # Keep core available; malformed schedules never authorize more work.
-            server.scheduler_tick = tick
+            if self._apple_health is not None:
+                try: self._apple_health.drain_audit(self._runtime.record_scheduled_effect)
+                except (OSError, ValueError, RuntimeError): pass
+        server.scheduler_tick = tick
         self._server = server
         self._thread = Thread(target=server.serve_forever, name="jarvis-local-api", daemon=True)
         self._thread.start()
@@ -133,6 +138,9 @@ class LocalApiServer:
         server.server_close()
         if thread is not None:
             thread.join(timeout=2)
+        if self._apple_health is not None:
+            self._apple_health.close()
+            self._apple_health.drain_audit(self._runtime.record_scheduled_effect)
 
     def _handler(self):
         outer = self
@@ -252,6 +260,22 @@ class LocalApiServer:
                     if outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "tasks_unavailable"})
                     return self._json(HTTPStatus.OK, {"tasks": list(outer._tasks.list())})
+                if route.path.startswith("/v1/apple-health/"):
+                    if outer._apple_health is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "apple_health_unavailable"})
+                    query = parse_qs(route.query)
+                    try:
+                        if route.path.endswith("/status"):
+                            value = outer._apple_health.status()
+                        elif route.path.endswith("/history"):
+                            value = outer._apple_health.history(int(query.get("offset", ["0"])[0]), query.get("filter", [""])[0], query.get("conflicts", ["false"])[0] == "true")
+                        elif route.path.endswith("/detail"):
+                            value = outer._apple_health.detail(query.get("id", [""])[0])
+                        else:
+                            return self._json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+                    except (ValueError, TypeError, OSError, sqlite3.Error):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_health_request"})
+                    return self._json(HTTPStatus.OK, value)
                 if route.path == "/v1/workouts":
                     if outer._backups is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "health_unavailable"})
@@ -322,6 +346,8 @@ class LocalApiServer:
                 if route.path == "/v1/backups":
                     if outer._backups is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "backups_unavailable"})
+                    if outer._apple_health and outer._apple_health.status()["busy"]:
+                        return self._json(HTTPStatus.CONFLICT, {"error": "health_job_in_progress"})
                     path = outer._backups.create(outer._backups.data_dir / "backups" / f"jarvis3-{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip")
                     return self._json(HTTPStatus.CREATED, {"path": str(path)})
                 if route.path == "/v1/note-proposals":
@@ -367,6 +393,28 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/apple-health/preview", "/v1/apple-health/cancel", "/v1/apple-health/query", "/v1/apple-health/proposals"}:
+                    payload = self._body()
+                    if outer._apple_health is None or not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "apple_health_unavailable"})
+                    try:
+                        if route.path.endswith("/preview"):
+                            outer._apple_health.preview(payload.get("path"))
+                        elif route.path.endswith("/cancel"):
+                            outer._apple_health.cancel()
+                        elif route.path.endswith("/query"):
+                            outer._apple_health.query(payload.get("topic"), payload.get("start"), payload.get("end"))
+                        else:
+                            action = payload.get("action")
+                            if action not in {"import_preview", "install_parser"}: raise ValueError("Ação inválida.")
+                            summary = outer._apple_health.proposal_summary(action, payload.get("preview_id"))
+                            turn = outer._runtime.receive("Apple Saúde local")
+                            request = outer._runtime.request_approval(turn.id, ActionProposal("apple_health", action, {"preview_id": payload.get("preview_id")} if action == "import_preview" else {}, summary))
+                            outer._note_requests[request.approval_id] = request
+                            return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                    except (ValueError, RuntimeError, OSError, TypeError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_health_action", "message": str(exc)[:400]})
+                    return self._json(HTTPStatus.ACCEPTED, outer._apple_health.status())
                 if route.path in {"/v1/workout-preview", "/v1/workout-proposals"}:
                     payload = self._body()
                     if not isinstance(payload, dict) or outer._backups is None:
@@ -569,6 +617,10 @@ class LocalApiServer:
                 return self._json(HTTPStatus.OK, value)
 
             def _backup_restore(self) -> None:
+                if outer._apple_health and outer._apple_health.status()["busy"]:
+                    return self._json(HTTPStatus.CONFLICT, {"error": "health_job_in_progress"})
+                if outer._apple_health:
+                    outer._apple_health.cancel()  # A restore invalidates all ephemeral previews.
                 payload = self._body(); path = payload.get("path") if isinstance(payload, dict) else None
                 if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 try: safety = outer._backups.restore(Path(path))
