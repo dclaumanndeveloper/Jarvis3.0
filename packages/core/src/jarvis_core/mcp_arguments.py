@@ -1,5 +1,6 @@
 """Validação com processo próprio e deadline; não executa servidor MCP."""
 import importlib.util
+from importlib.metadata import version, PackageNotFoundError
 import json
 from pathlib import Path
 import subprocess
@@ -7,7 +8,10 @@ import sys
 
 
 def validator_available():
-    return importlib.util.find_spec("jsonschema") is not None and importlib.util.find_spec("referencing") is not None
+    try:
+        return importlib.util.find_spec("jsonschema") is not None and importlib.util.find_spec("referencing") is not None and version("jsonschema") == "4.25.1"
+    except (PackageNotFoundError, ValueError):
+        return False
 
 
 def validate_arguments(schema, arguments):
