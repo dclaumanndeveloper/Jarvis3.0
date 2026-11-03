@@ -30,6 +30,7 @@ from .productivity import ProductivityHub
 from .memory_maintenance import MemoryMaintenance
 from .workouts import Workouts
 from .apple_health import AppleHealth
+from .mcp import LocalMCP
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -60,7 +61,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     settings = Settings.from_environ(os.environ, home=Path.home())
     projects = ProjectCatalog(settings.data_dir)
     workspace = projects.workspace(projects.active().id)
-    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "meetings", "productivity", "health", "apple_health"))
+    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "meetings", "productivity", "health", "apple_health", "mcp"))
+    capabilities.publish(CapabilityStatus("mcp", CapabilityState.READY, "Configuração MCP local: desativada inicialmente; descoberta somente após aprovação."))
     capabilities.publish(CapabilityStatus("apple_health", CapabilityState.READY, "Apple Saúde local: prévia, importação confirmada e consultas; parser opcional instalado pelo painel."))
     capabilities.publish(CapabilityStatus("health", CapabilityState.READY, "Treinos JSON/CSV locais com revisão; sem interpretação médica."))
     capabilities.publish(CapabilityStatus("productivity", CapabilityState.READY, "Foco, caixa de entrada e briefing locais."))
@@ -87,6 +89,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime.register_executor("health", Workouts(workspace))
     apple_health = AppleHealth(workspace)
     runtime.register_executor("apple_health", apple_health)
+    mcp = LocalMCP(workspace)
+    runtime.register_executor("mcp", mcp)
     memory = LocalMemoryIndex(workspace / "memory.sqlite3")
     runtime.register_executor("memory", MemoryMaintenance(memory, notes, tasks, runtime, workspace))
     server = LocalApiServer(
@@ -100,6 +104,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         projects=projects,
         local_ai=local_ai,
         apple_health=apple_health,
+        mcp=mcp,
     )
     server.start()
     try:

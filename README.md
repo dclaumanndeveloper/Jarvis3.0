@@ -8,6 +8,8 @@ Em **Saúde**, [treinos JSON/CSV](docs/WORKOUTS.md) podem ser revisados e import
 localmente, preservando fontes, unidades e rejeitando conflitos.
 O painel [Apple Saúde](docs/APPLE_HEALTH.md) importa XML/ZIP com prévia e
 cancelamento e consulta métricas por fonte, sem IA ou diagnóstico.
+Em **Sistema**, [MCP local](docs/LOCAL_MCP.md) cadastra servidores e descobre
+ferramentas após revisão do processo; não executa ferramentas nesta etapa.
 
 Jarvis 3.0 é a reescrita desktop, local-first e orientada a capacidades do
 Jarvis 2.0. O núcleo Python não depende da interface, de hardware ou de um
