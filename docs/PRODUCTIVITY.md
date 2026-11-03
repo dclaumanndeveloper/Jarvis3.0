@@ -1,0 +1,35 @@
+# Produtividade local
+
+Abra **Produtividade** na barra lateral. Os dados ficam no projeto selecionado,
+em `productivity.json`, incluído no backup ZIP. Esta entrega não foi submetida a
+testes automatizados por solicitação do usuário; compilação não comprova funcionamento.
+
+## Foco
+
+Escolha um nome e 1 a 240 minutos. Iniciar, pausar, retomar e encerrar exigem
+proposta e confirmação com recibo. O prazo absoluto é persistido: fechar o
+aplicativo não reinicia a sessão nem pausa o tempo. Ao reabrir após o prazo,
+ela aparece concluída. Uma sessão pausada conserva o tempo restante.
+Há uma sessão por projeto; o temporizador depende do relógio do computador.
+Não bloqueia outros aplicativos, não mede atividade e não abre o microfone.
+Não há alarme sonoro nem notificação automática ao concluir nesta versão.
+
+## Caixa de entrada
+
+Registre pendências com título de até 200 caracteres e descrição de até 2.000.
+O limite é de 500 pendências manuais. Alertas das tarefas também aparecem,
+com **Abrir tarefa**. Resolva, reabra ou adie por uma hora após revisar e
+confirmar. A API aceita adiamentos entre 15 minutos e sete dias. Decisões
+sobre até 1.000 itens são preservadas, inclusive após reiniciar.
+
+Resolver um alerta não conclui a tarefa. Alterar seu prazo produz novo alerta;
+concluir, cancelar ou excluir a tarefa retira seu alerta da caixa atual.
+Não recebe ainda eventos externos, páginas, calendários ou Telegram.
+
+## Resumo do dia
+
+O briefing determinístico usa tarefas, objetivo e próximo passo do caderno,
+mais até dez pendências visíveis. Atualiza enquanto a tela está aberta, ou
+pelo botão Atualizar. **Ouvir resumo** envia até 2.000 caracteres ao Piper local
+somente após o clique. Não há IA, envio externo, execução ou fala automática.
+Clima, cotações e agendamento matinal do Jarvis 2.0 permanecem pendentes.

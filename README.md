@@ -1,5 +1,8 @@
 # Jarvis 3.0
 
+O painel **Produtividade** reúne foco persistente, caixa de entrada de pendências
+e resumo local do dia. Consulte [Produtividade](docs/PRODUCTIVITY.md) para limites.
+
 Jarvis 3.0 é a reescrita desktop, local-first e orientada a capacidades do
 Jarvis 2.0. O núcleo Python não depende da interface, de hardware ou de um
 provedor de IA para iniciar. A interface Tauri/React conversa apenas com o
