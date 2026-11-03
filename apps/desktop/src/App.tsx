@@ -10,6 +10,7 @@ import { MemoryMaintenance } from "./MemoryMaintenance";
 import { Workouts } from "./Workouts";
 import { AppleHealth } from "./AppleHealth";
 import { LocalMCP } from "./LocalMCP";
+import { ExecutionPlans } from "./ExecutionPlans";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { AlertItem, AuditEntry, Capability, ContextProposal, ConversationMessage, MemoryEntry, MemoryExclusionProposal, NoteListItem, NoteProposal, Productivity, Project, RoutineItem, TaskItem, activateProject, confirmMemoryContext, confirmMemoryExclusion, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, createProject, discardMemoryContext, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getMemorySettings, getProductivity, getSpeechStatus, getVoiceStatus, listMemory, listNotes, listProjects, listRoutines, listTasks, previewBackup, proposeMemoryContext, proposeMemoryExclusion, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, searchMemory, setMemoryRetention, speakText, submitTurn, transcribeVoice } from "./core";
 
@@ -33,6 +34,7 @@ export function App() {
   const [activeView, setActiveView] = useState<View>("overview");
   const [taskFocusId, setTaskFocusId] = useState("");
   const [meetingFocusId, setMeetingFocusId] = useState("");
+  const [plansOpen, setPlansOpen] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState("");
   const [switchingProject, setSwitchingProject] = useState(false);
@@ -139,6 +141,7 @@ export function App() {
       setManagedMemory([]);
       setActiveProjectId(project.id);
       setTaskFocusId(""); setMeetingFocusId("");
+      setPlansOpen(false);
       setNotice(`Projeto “${project.name}” selecionado. Carregando dados isolados…`);
       await refresh();
     } catch { setNotice("Não foi possível trocar de projeto. Seus dados atuais permanecem preservados."); }
@@ -319,6 +322,7 @@ export function App() {
         <header className="topbar"><div><p className="eyebrow">PROJETO ATUAL · {projects.find((project) => project.id === activeProjectId)?.name ?? "CARREGANDO"}</p><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div><div className="topbar-actions"><select aria-label="Projeto ativo" value={activeProjectId} onChange={(event) => void onActivateProject(event.target.value)} disabled={switchingProject || projects.length === 0}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}<option value="__create">+ Criar projeto…</option></select><button type="button" className="quiet-button" onClick={() => void refresh()}>↻ Atualizar</button></div></header>
         <p className="notice" role="status">{notice}</p>
       {activeView === "tasks" && <Schedules key={activeProjectId} />}
+      {activeView === "tasks" && <details open={plansOpen} onToggle={event => setPlansOpen(event.currentTarget.open)}><summary>Planos de execução MCP — revisar e acompanhar etapas</summary>{plansOpen && <ExecutionPlans key={activeProjectId} />}</details>}
       {activeView === "tasks" && <TaskProgress key={`progress-${activeProjectId}-${taskFocusId}`} tasks={tasks} onChanged={refresh} initialTaskId={taskFocusId} onOpenMeeting={id => { setMeetingFocusId(id); setActiveView("meetings"); }} />}
       {activeView === "overview" && activeProjectId && <ProjectNotebook key={activeProjectId} tasks={tasks} />}
       {activeView === "system" && <LocalAISettings key={`ai-${activeProjectId}`} onSaved={refresh} />}

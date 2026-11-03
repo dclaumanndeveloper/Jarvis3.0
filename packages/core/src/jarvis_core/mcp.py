@@ -71,6 +71,10 @@ class LocalMCP:
         with self._lock:
             return {"enabled": data["enabled"], "servers": data["servers"], "catalog": data["catalog"] if data["enabled"] else {}, "busy": self._busy, "message": self._notice, "validator_available": validator_available(), "last_call": self._last_call}
 
+    @property
+    def busy(self):
+        with self._lock: return self._busy
+
     def binding(self, name):
         data = self.read()
         if not data["enabled"] or name not in data["servers"]: raise ValueError("Ative e salve este servidor antes de descobrir ferramentas.")
@@ -178,6 +182,11 @@ class LocalMCP:
     def cancel(self):
         self._cancel.set()
 
+    def cancel_call(self, call_id):
+        with self._lock:
+            if self._last_call and self._last_call["id"] == call_id and self._last_call["state"] == "running":
+                self._cancel.set()
+
     def definition(self, name, tool):
         if not isinstance(name, str) or not isinstance(tool, str): raise ValueError("Servidor ou ferramenta inválidos.")
         data, binding = self.read(), self.binding(name)
@@ -279,7 +288,11 @@ class LocalMCP:
                         except Exception: state = "uncertain"
                         with self._lock:
                             self._last_call = {"id": proposal.parameters["call_id"], "server": call["server"], "tool": call["tool"], "state": state, "result": result}
-                        if call["plan_ref"] and self.plans: self.plans.finish(proposal.parameters["call_id"], state)
+                        if call["plan_ref"] and self.plans:
+                            try: self.plans.finish(proposal.parameters["call_id"], state)
+                            except Exception:
+                                with self._lock: self._last_call["state"] = "uncertain"
+                                raise
                     message = "Resposta MCP recebida. Efeitos externos não foram verificados; revise o resultado." if state == "responded" else "Resultado MCP incerto ou erro reportado. Confira efeitos antes de qualquer nova ação."
                     return message, ExecutionReceipt(EffectState.DISPATCHED if state == "responded" else EffectState.UNCERTAIN, message, {"response_received": result is not None})
                 try: self._background("Chamada MCP explicitamente autorizada", invoke)

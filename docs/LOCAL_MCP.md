@@ -75,8 +75,9 @@ Restaurar dados não inicia processos nem restaura autorizações de execução.
 ## Paridade e verificação
 
 Chamadas individuais com validação de argumentos e vínculo de schema/configuração
-estão descritas no [guia de chamadas](MCP_CALLS.md). Planos e integração revisada
-com agentes do 2.0 continuam separados. Isto não anuncia MCP completo.
+estão descritas no [guia de chamadas](MCP_CALLS.md). [Planos manuais por etapa](EXECUTION_PLANS.md)
+também estão disponíveis. Integração autônoma com agentes do 2.0 permanece
+pendente. Isto não anuncia MCP completo.
 
 Sem testes adicionados/executados conforme solicitação do usuário. Checagens:
 build TypeScript/Vite, sintaxe Python e diff. Não executou servidor MCP real,
