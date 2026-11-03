@@ -23,7 +23,7 @@ explícita.
 | Agenda e lembretes | **Parcial** | Datas, alertas locais, recorrência persistente, recuperação de ocorrências perdidas, notificações Windows opt-in e caixa de entrada. Sem interpretação de comandos de agenda por voz. |
 | Calendários Google/Outlook | **Não migrada** | Qualquer leitura/escrita externa deverá ter capability separada, autorização e revisão antes de executar. |
 | IA local e cloud | **Parcial** | Ollama local é opt-in e aceito somente em loopback; não recebe ferramentas. GGUF/llama.cpp, cloud, NVIDIA NIM, perfis de provedores e diagnósticos do 2.0 não foram migrados. |
-| Memória | **Parcial** | Índice textual SQLite de notas, tarefas e conversas, recuperado apenas sob consulta. O usuário seleciona, revisa e confirma contexto de uso único. Não há embeddings, busca semântica, grafo, reindexação ou rollback de índice do 2.0. |
+| Memória | **Parcial; manutenção nova sem testes** | Índice textual de notas, tarefas, conversas e caderno; contexto revisado de uso único, exclusões/retenção e reindexação/rollback confirmados com snapshots e congelamento. Sem embeddings, busca semântica ou grafo. |
 | Transcrição e voz | **Parcial** | Push-to-talk via whisper.cpp e revisão de texto antes de enviar; Piper reproduz apenas texto escolhido. Wake word, Vosk/VAD, faster-whisper, Edge TTS e reconhecimento de locutor não foram migrados. |
 | Projetos | **Parcial** | Criar, selecionar e trocar projetos pela UI/API, workspaces isolados, caderno com objetivo/decisões/retomada e contexto revisado para IA. Sem modo Desenvolvedor completo. |
 | Perfis multiusuário | **Não migrada** | Não há perfis, cofre separado ou troca de identidade no 3.0. |

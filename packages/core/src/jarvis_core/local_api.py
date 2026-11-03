@@ -28,6 +28,7 @@ from .project_notebook import ProjectNotebook
 from .ollama import OllamaError
 from .meetings import Meetings
 from .productivity import ProductivityHub
+from .memory_maintenance import MemoryMaintenance
 
 
 class LocalApiError(ValueError):
@@ -213,6 +214,14 @@ class LocalApiServer:
                         {"id": entry.id, "source": entry.source, "title": entry.title, "excerpt": entry.excerpt}
                         for entry in entries
                     ]})
+                if route.path == "/v1/memory/maintenance":
+                    if outer._memory is None or outer._backups is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
+                    try:
+                        service = MemoryMaintenance(outer._memory, outer._notes, outer._tasks, outer._runtime, outer._backups.data_dir)
+                        return self._json(HTTPStatus.OK, service.info())
+                    except (ValueError, OSError, MemoryError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_memory_snapshot"})
                 if route.path == "/v1/memory/list":
                     return self._memory_list()
                 if route.path == "/v1/memory/exclusions":
@@ -346,6 +355,18 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path == "/v1/memory/maintenance-proposals":
+                    payload = self._body()
+                    if not isinstance(payload, dict) or payload.get("action") not in {"reindex", "rollback"}:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_memory_action"})
+                    summary = "Reconstruir índice local com snapshot anterior; preservar originais e exclusões." if payload["action"] == "reindex" else "Restaurar e congelar índice anterior, incluindo retenção e exclusões daquele snapshot. Não restaurar notas/tarefas originais."
+                    try:
+                        turn = outer._runtime.receive("Manutenção da memória")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("memory", payload["action"], {}, summary))
+                    except (ValueError, RuntimeError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "memory_unavailable"})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path == "/v1/productivity-proposals":
