@@ -38,6 +38,30 @@ class OllamaClient:
             raise OllamaError("Lista de modelos inválida.")
         return [item["name"] for item in items if isinstance(item, dict) and isinstance(item.get("name"), str)]
 
+    def model_identity(self) -> dict[str, str]:
+        data = self._request("/api/tags", None)
+        models = data.get("models") if isinstance(data, dict) else None
+        if not isinstance(models, list): raise OllamaError("Lista de modelos inválida.")
+        for item in models:
+            if isinstance(item, dict) and item.get("name") in {self._model, self._model + ":latest"}:
+                digest = item.get("digest")
+                if not isinstance(digest, str) or len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+                    raise OllamaError("Digest do modelo indisponível; não comparar vetores sem identidade do modelo.")
+                return {"name": item["name"], "digest": digest}
+        raise OllamaError("Modelo não instalado no Ollama. Revise/baixe o modelo pelo painel.")
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        if not isinstance(texts, list) or not 1 <= len(texts) <= 4 or any(not isinstance(text, str) or not text.strip() or len(text) > 2000 for text in texts):
+            raise OllamaError("Embeddings exigem de um a quatro textos de até 2.000 caracteres por lote.")
+        data = self._request("/api/embed", {"model": self._model, "input": texts, "truncate": False})
+        vectors = data.get("embeddings") if isinstance(data, dict) else None
+        if not isinstance(vectors, list) or len(vectors) != len(texts): raise OllamaError("Resposta de embeddings inválida.")
+        return vectors
+
+    def pull(self) -> None:
+        data = self._request("/api/pull", {"model": self._model, "stream": False})
+        if not isinstance(data, dict) or data.get("status") != "success": raise OllamaError("Download do modelo não confirmado pelo Ollama.")
+
     def generate(self, text: str, *, context: str = "", json_mode: bool = False) -> str:
         if not text.strip() or len(text) > 4_000:
             raise OllamaError("Entrada local inválida.")

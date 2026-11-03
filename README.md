@@ -61,9 +61,11 @@ Tarefas também oferecem [etapas e progresso](docs/TASK_PROGRESS.md), com pausa,
 cancelamento e retomada manual, preservação nos backups e auditoria.
 
 O Jarvis 3.0 ainda **não** substitui o 2.0 em IA cloud/GGUF, wake word,
-Vosk/VAD, memória semântica por embeddings, calendários externos, MCP,
-plugins, navegador/pesquisa, modo Desenvolvedor, reuniões, visão/câmera,
-saúde, perfis multiusuário ou múltiplas telas. Tarefas, agenda, projetos e
+Vosk/VAD, calendários externos, plugins, navegador/pesquisa, modo Desenvolvedor,
+visão/câmera, perfis multiusuário ou múltiplas telas. Memória possui
+[busca semântica opt-in](docs/SEMANTIC_MEMORY.md), ainda sem grafo. MCP, planos,
+reuniões e saúde possuem recortes locais documentados, não paridade integral.
+Tarefas, agenda, projetos e
 rotinas atuais são funcionalidades locais menores que as equivalentes do 2.0.
 
 ## Desenvolvimento

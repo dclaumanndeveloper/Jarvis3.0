@@ -7,6 +7,7 @@ import { VoiceSettings } from "./VoiceSettings";
 import { Meetings } from "./Meetings";
 import { ProductivityHub } from "./ProductivityHub";
 import { MemoryMaintenance } from "./MemoryMaintenance";
+import { SemanticMemory } from "./SemanticMemory";
 import { Workouts } from "./Workouts";
 import { AppleHealth } from "./AppleHealth";
 import { LocalMCP } from "./LocalMCP";
@@ -35,6 +36,7 @@ export function App() {
   const [taskFocusId, setTaskFocusId] = useState("");
   const [meetingFocusId, setMeetingFocusId] = useState("");
   const [plansOpen, setPlansOpen] = useState(false);
+  const [semanticOpen, setSemanticOpen] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState("");
   const [switchingProject, setSwitchingProject] = useState(false);
@@ -142,6 +144,7 @@ export function App() {
       setActiveProjectId(project.id);
       setTaskFocusId(""); setMeetingFocusId("");
       setPlansOpen(false);
+      setSemanticOpen(false);
       setNotice(`Projeto “${project.name}” selecionado. Carregando dados isolados…`);
       await refresh();
     } catch { setNotice("Não foi possível trocar de projeto. Seus dados atuais permanecem preservados."); }
@@ -331,6 +334,7 @@ export function App() {
       {activeView === "meetings" && <Meetings key={`${activeProjectId}-${meetingFocusId}`} projectId={activeProjectId} initialMeetingId={meetingFocusId} onOpenTask={id => { setTaskFocusId(id); setActiveView("tasks"); }} />}
       {activeView === "productivity" && <ProductivityHub key={activeProjectId} onOpenTask={id => { setTaskFocusId(id); setActiveView("tasks"); }} />}
       {activeView === "memory" && <MemoryMaintenance key={activeProjectId} onChanged={async () => { setMemoryEntries(null); setSelectedMemory(new Set()); setContextProposal(null); await refreshManagedMemory(); }} />}
+      {activeView === "memory" && <details open={semanticOpen} onToggle={event => setSemanticOpen(event.currentTarget.open)}><summary>Busca por significado — embeddings locais opcionais</summary>{semanticOpen && <SemanticMemory key={activeProjectId} contextLocked={!!contextProposal || confirmedContextId !== null} onResults={entries => { setMemoryEntries(entries); setSelectedMemory(new Set()); setContextProposal(null); setNotice("Resultados disponíveis na seleção de contexto. Selecione até oito e revise antes de confirmar."); }} />}</details>}
       {activeView === "health" && <div key={activeProjectId}><AppleHealth /><Workouts /></div>}
 
         {activeView === "overview" && <div className="view-grid overview">

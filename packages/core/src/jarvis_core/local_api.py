@@ -70,7 +70,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -92,6 +92,7 @@ class LocalApiServer:
         self._mcp = mcp
         self._plans = plans
         self._planner = planner
+        self._semantic = semantic
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -133,6 +134,9 @@ class LocalApiServer:
             if self._planner is not None:
                 try: self._planner.drain_audit(self._runtime.record_scheduled_effect)
                 except (OSError, ValueError, RuntimeError): pass
+            if self._semantic is not None:
+                try: self._semantic.drain_audit(self._runtime.record_scheduled_effect)
+                except (OSError, ValueError, RuntimeError): pass
         server.scheduler_tick = tick
         self._server = server
         self._thread = Thread(target=server.serve_forever, name="jarvis-local-api", daemon=True)
@@ -156,6 +160,9 @@ class LocalApiServer:
         if self._planner is not None:
             self._planner.close()
             self._planner.drain_audit(self._runtime.record_scheduled_effect)
+        if self._semantic is not None:
+            self._semantic.close()
+            self._semantic.drain_audit(self._runtime.record_scheduled_effect)
 
     def _handler(self):
         outer = self
@@ -275,6 +282,11 @@ class LocalApiServer:
                     if outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "tasks_unavailable"})
                     return self._json(HTTPStatus.OK, {"tasks": list(outer._tasks.list())})
+                if route.path == "/v1/semantic":
+                    if outer._semantic is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "semantic_unavailable"})
+                    try: value = outer._semantic.status()
+                    except (OSError, ValueError, TypeError, sqlite3.Error, MemoryError): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_semantic_index"})
+                    return self._json(HTTPStatus.OK, value)
                 if route.path == "/v1/plan-assistant":
                     if outer._planner is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "planner_unavailable"})
                     return self._json(HTTPStatus.OK, outer._planner.status())
@@ -383,6 +395,8 @@ class LocalApiServer:
                         return self._json(HTTPStatus.CONFLICT, {"error": "health_job_in_progress"})
                     if outer._mcp and outer._mcp.busy:
                         return self._json(HTTPStatus.CONFLICT, {"error": "mcp_job_in_progress"})
+                    if outer._semantic and outer._semantic.busy:
+                        return self._json(HTTPStatus.CONFLICT, {"error": "semantic_job_in_progress"})
                     path = outer._backups.create(outer._backups.data_dir / "backups" / f"jarvis3-{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip")
                     return self._json(HTTPStatus.CREATED, {"path": str(path)})
                 if route.path == "/v1/note-proposals":
@@ -426,6 +440,37 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/semantic/preview", "/v1/semantic/proposals", "/v1/semantic/discard", "/v1/semantic/models"}:
+                    payload = self._body()
+                    if not isinstance(payload, dict) or outer._semantic is None:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "semantic_unavailable"})
+                    try:
+                        if route.path.endswith("/discard"):
+                            outer._semantic.discard()
+                            outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability != "semantic"}
+                            return self._json(HTTPStatus.OK, {"message": "Revisões/resultados descartados; requisição em andamento no Ollama pode continuar até retornar."})
+                        if route.path.endswith("/models"):
+                            from .ollama import OllamaClient
+                            settings = outer._semantic.settings()
+                            return self._json(HTTPStatus.OK, {"models": OllamaClient(settings["url"], settings["model"], timeout_s=5).models()})
+                        if route.path.endswith("/preview"):
+                            if outer._memory is None or outer._notes is None or outer._tasks is None: raise ValueError("Índice textual indisponível.")
+                            outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
+                            return self._json(HTTPStatus.OK, outer._semantic.preview(payload.get("action"), payload.get("entry_ids") if payload.get("action") == "build" else payload.get("query")))
+                        from .semantic_memory import digest
+                        action = payload.get("action")
+                        if action == "save": parameters = {"settings": outer._semantic.validate_settings(payload.get("settings"))}
+                        elif action == "pull": parameters = {"settings_hash": digest(outer._semantic.settings())}
+                        elif action in {"build", "query"}: parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
+                        elif action == "clear": parameters = {}
+                        else: raise ValueError("Ação semântica inválida.")
+                        summary = outer._semantic.summary(action, parameters)
+                        turn = outer._runtime.receive("Memória semântica local revisada")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("semantic", action, parameters, summary))
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error, MemoryError, OllamaError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_semantic_action", "message": str(exc)[:400]})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/plan-assistant/preview", "/v1/plan-assistant/proposals", "/v1/plan-assistant/discard"}:
@@ -732,6 +777,9 @@ class LocalApiServer:
                 return self._json(HTTPStatus.OK, value)
 
             def _backup_restore(self) -> None:
+                if outer._semantic and outer._semantic.busy:
+                    return self._json(HTTPStatus.CONFLICT, {"error": "semantic_job_in_progress"})
+                if outer._semantic: outer._semantic.discard()
                 if outer._mcp and outer._mcp.busy:
                     return self._json(HTTPStatus.CONFLICT, {"error": "mcp_job_in_progress"})
                 if outer._mcp: outer._mcp.invalidate_calls()
@@ -744,7 +792,7 @@ class LocalApiServer:
                 if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
-                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner"}}
+                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic"}}
                 if outer._plans:
                     try: outer._plans.recover()
                     except (OSError, ValueError, TypeError, KeyError):
@@ -773,8 +821,10 @@ class LocalApiServer:
                 if request is None or not isinstance(token, str) or not compare_digest(token, request.token):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
                 try:
+                    if request.proposal.capability == "semantic" and request.proposal.action in {"build", "query"} and outer._memory and outer._notes and outer._tasks:
+                        outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
                     receipt = outer._runtime.confirm_and_execute(request)
-                except (ValueError, RuntimeError):
+                except (ValueError, RuntimeError, MemoryError, OSError, sqlite3.Error):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
                 outer._note_requests.pop(approval_id, None)
                 return self._json(HTTPStatus.OK, {"id": receipt.id, "state": receipt.state, "message": receipt.message})
