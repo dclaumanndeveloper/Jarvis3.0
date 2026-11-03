@@ -2,11 +2,17 @@
 from collections import deque
 import hashlib
 import json
+import importlib
+import subprocess
+import sys
+import secrets
+import time
 from pathlib import Path
 from threading import Event, RLock, Thread, Timer
 
 from .mcp_client import StdioMCPClient, validate_servers
 from .receipts import EffectState, ExecutionReceipt
+from .mcp_arguments import validate_arguments, validator_available
 
 
 def fingerprint(value):
@@ -21,6 +27,9 @@ class LocalMCP:
         self._thread, self._busy, self._closed = None, False, False
         self._notice = "Nenhum processo MCP iniciado."
         self._receipts = deque()
+        self._calls = {}
+        self._last_call = None
+        self.plans = None
 
     def validate(self, servers):
         if len(json.dumps(servers, allow_nan=False).encode()) > 32000:
@@ -60,7 +69,7 @@ class LocalMCP:
     def snapshot(self):
         data = self.read()
         with self._lock:
-            return {"enabled": data["enabled"], "servers": data["servers"], "catalog": data["catalog"] if data["enabled"] else {}, "busy": self._busy, "message": self._notice}
+            return {"enabled": data["enabled"], "servers": data["servers"], "catalog": data["catalog"] if data["enabled"] else {}, "busy": self._busy, "message": self._notice, "validator_available": validator_available(), "last_call": self._last_call}
 
     def binding(self, name):
         data = self.read()
@@ -78,6 +87,8 @@ class LocalMCP:
         return {"config": fingerprint(spec), "executable": digest.hexdigest()}
 
     def summary(self, action, parameters):
+        if action == "install_validator":
+            return "Baixar jsonschema 4.25.1 e dependências do PyPI no Python do aplicativo, para validar argumentos MCP. Requer rede, mas não envia argumentos ou dados de projeto."
         if action == "save":
             servers = self.validate(parameters.get("servers"))
             if type(parameters.get("enabled")) is not bool: raise ValueError("Ativação inválida.")
@@ -108,8 +119,10 @@ class LocalMCP:
         return cleaned
 
     def __call__(self, proposal):
-        if proposal.capability != "mcp" or proposal.action not in {"save", "discover"}:
+        if proposal.capability != "mcp" or proposal.action not in {"save", "discover", "call", "install_validator"}:
             return ExecutionReceipt(EffectState.FAILED, "Proposta MCP inválida.", {"execution_skipped": True})
+        if proposal.action == "call": return self.execute_call(proposal)
+        if proposal.action == "install_validator": return self.install_validator()
         try:
             with self._lock:
                 if self._busy or self._closed: raise ValueError("Aguarde ou cancele a descoberta atual.")
@@ -118,6 +131,7 @@ class LocalMCP:
                 if proposal.action == "save":
                     self._write({"enabled": proposal.parameters["enabled"], "servers": proposal.parameters["servers"], "catalog": {}})
                     self._notice = "Configuração salva; catálogo invalidado e nenhum processo iniciado."
+                    self._calls.clear()
                     return ExecutionReceipt(EffectState.CONFIRMED, "Configuração MCP salva; nenhum processo iniciado. Catálogo anterior invalidado.", {"state_verified": True})
                 name = proposal.parameters.get("server")
                 binding = self.binding(name)
@@ -163,6 +177,118 @@ class LocalMCP:
 
     def cancel(self):
         self._cancel.set()
+
+    def definition(self, name, tool):
+        if not isinstance(name, str) or not isinstance(tool, str): raise ValueError("Servidor ou ferramenta inválidos.")
+        data, binding = self.read(), self.binding(name)
+        catalog = data["catalog"].get(name)
+        if not catalog or catalog["binding"] != binding:
+            raise ValueError("Descubra novamente o catálogo: configuração ou executável mudou.")
+        definition = next((item for item in catalog["tools"] if item["name"] == tool), None)
+        if definition is None: raise ValueError("Ferramenta ausente do catálogo aprovado.")
+        return {**binding, "schema": fingerprint(definition["inputSchema"])}, definition["inputSchema"]
+
+    def prepare_call(self, name, tool, arguments, plan_ref=None):
+        with self._lock:
+            if self._busy or self._closed: raise ValueError("Aguarde o trabalho MCP atual.")
+            self._calls = {key: item for key, item in self._calls.items() if item["expires"] > time.monotonic()}
+            if len(self._calls) >= 20: raise ValueError("Limite de 20 chamadas em revisão; aguarde cinco minutos ou descarte as revisões.")
+            binding, schema = self.definition(name, tool)
+            validate_arguments(schema, arguments)
+            identifier = secrets.token_hex(16)
+            self._calls[identifier] = {"server": name, "tool": tool, "arguments": json.loads(json.dumps(arguments, allow_nan=False)), "binding": binding, "expires": time.monotonic() + 300, "plan_ref": plan_ref}
+            return {"call_id": identifier, "arguments_hash": fingerprint(arguments), "binding": binding}
+
+    def invalidate_calls(self):
+        with self._lock: self._calls.clear()
+
+    def _background(self, title, worker):
+        with self._lock:
+            if self._busy or self._closed: raise ValueError("Trabalho MCP em andamento.")
+            self._busy, self._cancel = True, Event()
+            cancel = self._cancel
+            self._notice = title
+            def run():
+                try:
+                    message, receipt = worker(cancel)
+                except Exception:
+                    message = "Trabalho MCP interrompido ou falhou. Não há repetição automática; confira possíveis efeitos antes de tentar novamente."
+                    receipt = ExecutionReceipt(EffectState.UNCERTAIN, message, {})
+                with self._lock:
+                    self._notice, self._busy = message, False
+                    self._receipts.append((title, receipt))
+            self._thread = Thread(target=run, daemon=True, name="jarvis-mcp-operation")
+            try: self._thread.start()
+            except Exception:
+                self._busy = False
+                raise
+
+    def install_validator(self):
+        def install(cancel):
+            process = subprocess.Popen([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--only-binary=:all:", "--index-url", "https://pypi.org/simple", "jsonschema==4.25.1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                deadline = time.monotonic() + 180
+                while process.poll() is None:
+                    if cancel.wait(0.2) or time.monotonic() >= deadline: raise ValueError("Instalação interrompida.")
+                if process.returncode: raise ValueError("Instalação falhou.")
+                importlib.invalidate_caches()
+                if not validator_available(): raise ValueError("Validador indisponível.")
+                message = "Validador JSON Schema instalado; nenhuma ferramenta MCP chamada."
+                return message, ExecutionReceipt(EffectState.CONFIRMED, message, {"state_verified": True})
+            finally:
+                if process.poll() is None: process.kill()
+                process.wait()
+        try: self._background("Instalação autorizada do validador MCP", install)
+        except ValueError as exc: return ExecutionReceipt(EffectState.FAILED, str(exc), {"execution_skipped": True})
+        return ExecutionReceipt(EffectState.DISPATCHED, "Instalação iniciada. Acompanhe o resultado; se interrompida, o ambiente pode ter sido alterado.", {})
+
+    def execute_call(self, proposal):
+        try:
+            with self._lock:
+                if self._busy or self._closed: raise ValueError("Aguarde o trabalho MCP atual.")
+                call = self._calls.pop(proposal.parameters.get("call_id"), None)
+                if call is None or call["expires"] <= time.monotonic(): raise ValueError("Revisão ausente ou expirada. Prepare uma nova chamada.")
+                binding, schema = self.definition(call["server"], call["tool"])
+                if binding != call["binding"] or fingerprint(call["arguments"]) != proposal.parameters.get("arguments_hash") or binding != proposal.parameters.get("binding"):
+                    raise ValueError("Vínculo da chamada mudou. Faça nova revisão.")
+                validate_arguments(schema, call["arguments"])
+                spec = self.read()["servers"][call["server"]]
+                if call["plan_ref"]:
+                    if self.plans is None: raise ValueError("Plano indisponível.")
+                    self.plans.reserve(call["plan_ref"], proposal.parameters["call_id"])
+                self._last_call = {"id": proposal.parameters["call_id"], "server": call["server"], "tool": call["tool"], "state": "running", "result": None}
+                def invoke(cancel):
+                    client = StdioMCPClient(spec, cancel_event=cancel, terminate_tree=True, cwd=str(self.workspace))
+                    timer = Timer(60, cancel.set)
+                    timer.daemon = True
+                    result, state = None, "uncertain"
+                    try:
+                        timer.start()
+                        # Revalidate the tool schema from the actual fresh session before tools/call.
+                        fresh = self._tools(client.list_tools())
+                        current = next((item for item in fresh if item["name"] == call["tool"]), None)
+                        if current is None or fingerprint(current["inputSchema"]) != binding["schema"]:
+                            raise ValueError("Schema mudou na sessão atual.")
+                        validate_arguments(current["inputSchema"], call["arguments"])
+                        if self.definition(call["server"], call["tool"])[0] != binding: raise ValueError("Vínculo mudou antes do envio.")
+                        result = client.request("tools/call", {"name": call["tool"], "arguments": call["arguments"]})
+                        state = "uncertain" if result.get("isError", False) is not False else "responded"
+                    finally:
+                        timer.cancel()
+                        try: client.close()
+                        except Exception: state = "uncertain"
+                        with self._lock:
+                            self._last_call = {"id": proposal.parameters["call_id"], "server": call["server"], "tool": call["tool"], "state": state, "result": result}
+                        if call["plan_ref"] and self.plans: self.plans.finish(proposal.parameters["call_id"], state)
+                    message = "Resposta MCP recebida. Efeitos externos não foram verificados; revise o resultado." if state == "responded" else "Resultado MCP incerto ou erro reportado. Confira efeitos antes de qualquer nova ação."
+                    return message, ExecutionReceipt(EffectState.DISPATCHED if state == "responded" else EffectState.UNCERTAIN, message, {"response_received": result is not None})
+                try: self._background("Chamada MCP explicitamente autorizada", invoke)
+                except Exception:
+                    if call["plan_ref"] and self.plans: self.plans.finish(proposal.parameters["call_id"], "uncertain")
+                    raise
+        except (ValueError, TypeError, KeyError) as exc:
+            return ExecutionReceipt(EffectState.FAILED, str(exc), {"execution_skipped": True})
+        return ExecutionReceipt(EffectState.DISPATCHED, "Chamada MCP autorizada iniciada; aguarde o resultado. Não repita sem conferir os efeitos.", {})
 
     def drain_audit(self, callback):
         while self._receipts:

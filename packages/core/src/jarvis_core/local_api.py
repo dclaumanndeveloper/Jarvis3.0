@@ -407,17 +407,24 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/mcp/cancel", "/v1/mcp/proposals"}:
+                if route.path in {"/v1/mcp/cancel", "/v1/mcp/discard", "/v1/mcp/proposals"}:
                     payload = self._body()
                     if outer._mcp is None or not isinstance(payload, dict):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "mcp_unavailable"})
                     if route.path.endswith("/cancel"):
                         outer._mcp.cancel()
                         return self._json(HTTPStatus.ACCEPTED, {"message": "Cancelamento solicitado; confira o resultado e possíveis efeitos do processo."})
+                    if route.path.endswith("/discard"):
+                        outer._mcp.invalidate_calls()
+                        return self._json(HTTPStatus.OK, {"message": "Revisões MCP pendentes descartadas."})
                     try:
                         action = payload.get("action")
-                        summary = outer._mcp.summary(action, payload)
-                        parameters = {"servers": payload["servers"], "enabled": payload["enabled"]} if action == "save" else {"server": payload.get("server"), "binding": outer._mcp.binding(payload.get("server"))}
+                        if action == "call":
+                            parameters = outer._mcp.prepare_call(payload.get("server"), payload.get("tool"), payload.get("arguments"))
+                            summary = f"Executar UMA chamada MCP {payload['server'][:80]}/{payload['tool'][:120]} com os argumentos revisados (SHA-256 {parameters['arguments_hash']}). O processo não tem sandbox; efeitos externos não são verificados automaticamente."
+                        else:
+                            summary = outer._mcp.summary(action, payload)
+                            parameters = {"servers": payload["servers"], "enabled": payload["enabled"]} if action == "save" else {} if action == "install_validator" else {"server": payload.get("server"), "binding": outer._mcp.binding(payload.get("server"))}
                         turn = outer._runtime.receive("Configuração/descoberta MCP local")
                         request = outer._runtime.request_approval(turn.id, ActionProposal("mcp", action, parameters, summary))
                     except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
@@ -650,6 +657,7 @@ class LocalApiServer:
             def _backup_restore(self) -> None:
                 if outer._mcp and outer._mcp.snapshot()["busy"]:
                     return self._json(HTTPStatus.CONFLICT, {"error": "mcp_job_in_progress"})
+                if outer._mcp: outer._mcp.invalidate_calls()
                 if outer._apple_health and outer._apple_health.status()["busy"]:
                     return self._json(HTTPStatus.CONFLICT, {"error": "health_job_in_progress"})
                 if outer._apple_health:
