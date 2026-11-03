@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal } from "./core";
+import { PlanAssistant } from "./PlanAssistant";
 
 type DraftStep = { server: string; tool: string; arguments: Record<string, unknown> };
 type Step = DraftStep & { id: string; state: "pending" | "running" | "responded" | "uncertain" | "reviewed"; note: string; call_id?: string };
@@ -21,6 +22,7 @@ export function ExecutionPlans() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [creatorOpen, setCreatorOpen] = useState(false);
   const active = useRef(false);
   const reading = useRef(false);
   async function refresh() {
@@ -75,7 +77,8 @@ export function ExecutionPlans() {
   return <section className="wide"><h2>Planos de execução revisáveis</h2><p>Planos MCP lineares, sem execução em lote, avanço automático ou repetição. Cada etapa exige confirmação e revisão humana do resultado. A resposta do servidor não comprova efeitos externos.</p>
     <button disabled={busy || !!proposal} onClick={() => void refresh()}>Atualizar planos</button>{error && <p role="alert">{error}</p>}
     {data && !data.mcp.enabled && <p>Primeiro habilite e descubra servidores em Sistema → MCP local.</p>}{data && !data.mcp.validator_available && <p>Instale o validador de argumentos em Sistema → MCP local antes de executar etapas.</p>}
-    <details><summary>Criar plano manual (sem iniciar ferramentas)</summary><p>Argumentos e notas serão salvos em plans.json e no backup do projeto, sem criptografia. Não coloque credenciais ou dados que não deseja persistir. O botão de adicionar valida a etapa sem iniciar servidor; argumentos e vínculos serão conferidos novamente ao revisar cada chamada.</p><label>Título<input maxLength={200} value={title} disabled={blocked} onChange={event => setTitle(event.target.value)} /></label><div className="inline-form"><label>Servidor<select value={server} disabled={blocked} onChange={event => { setServer(event.target.value); setTool(""); }}><option value="">Selecione</option>{Object.keys(data?.mcp.catalog ?? {}).map(name => <option key={name}>{name}</option>)}</select></label><label>Ferramenta<select value={tool} disabled={blocked} onChange={event => setTool(event.target.value)}><option value="">Selecione</option>{tools.map(item => <option key={item.name}>{item.name}</option>)}</select></label></div>
+    {data && <PlanAssistant catalog={data.mcp.catalog} disabled={blocked || !data.mcp.validator_available || data.mcp.busy} onUseDraft={value => { setTitle(value.title); setDraft(value.steps); setCreatorOpen(true); setNotice("Rascunho da IA copiado ao editor. Revise argumentos e salve separadamente; nada foi executado."); }} />}
+    <details open={creatorOpen} onToggle={event => setCreatorOpen(event.currentTarget.open)}><summary>Criar plano manual ou revisar sugestão da IA (sem iniciar ferramentas)</summary><p>Argumentos e notas serão salvos em plans.json e no backup do projeto, sem criptografia. Não coloque credenciais ou dados que não deseja persistir. O botão de adicionar valida a etapa sem iniciar servidor; argumentos e vínculos serão conferidos novamente ao revisar cada chamada.</p><label>Título<input maxLength={200} value={title} disabled={blocked} onChange={event => setTitle(event.target.value)} /></label><div className="inline-form"><label>Servidor<select value={server} disabled={blocked} onChange={event => { setServer(event.target.value); setTool(""); }}><option value="">Selecione</option>{Object.keys(data?.mcp.catalog ?? {}).map(name => <option key={name}>{name}</option>)}</select></label><label>Ferramenta<select value={tool} disabled={blocked} onChange={event => setTool(event.target.value)}><option value="">Selecione</option>{tools.map(item => <option key={item.name}>{item.name}</option>)}</select></label></div>
       {definition && <details><summary>Schema recebido</summary><pre className="note-content">{JSON.stringify(definition.inputSchema, null, 2)}</pre></details>}<label>Argumentos da nova etapa<textarea rows={6} maxLength={32000} value={args} disabled={blocked} onChange={event => setArgs(event.target.value)} /></label><button disabled={blocked || !definition || draft.length >= 20 || !data?.mcp.validator_available || data.mcp.busy} onClick={() => void addStep()}>Validar e adicionar ao rascunho</button>
       <ol>{draft.map((step, index) => <li key={index}><strong>{step.server}/{step.tool}</strong><pre className="note-content">{JSON.stringify(step.arguments, null, 2)}</pre><button disabled={blocked} onClick={() => setDraft(current => current.filter((_, position) => position !== index))}>Remover do rascunho</button></li>)}</ol><p>{draft.length}/20 etapas. A ordem mostrada será preservada e não poderá ser editada depois de salvar.</p><button disabled={blocked || !title.trim() || !draft.length || !data?.mcp.enabled || data.mcp.busy} onClick={() => void prepare("create")}>Revisar salvamento do plano</button>
     </details>
