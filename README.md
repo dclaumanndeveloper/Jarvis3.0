@@ -6,6 +6,8 @@ Em **Memória**, [manutenção do índice](docs/MEMORY_MAINTENANCE.md) permite
 reindexação e rollback confirmados, sem modificar os arquivos originais.
 Em **Saúde**, [treinos JSON/CSV](docs/WORKOUTS.md) podem ser revisados e importados
 localmente, preservando fontes, unidades e rejeitando conflitos.
+O painel [Apple Saúde](docs/APPLE_HEALTH.md) importa XML/ZIP com prévia e
+cancelamento e consulta métricas por fonte, sem IA ou diagnóstico.
 
 Jarvis 3.0 é a reescrita desktop, local-first e orientada a capacidades do
 Jarvis 2.0. O núcleo Python não depende da interface, de hardware ou de um

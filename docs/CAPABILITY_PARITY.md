@@ -35,7 +35,7 @@ explícita.
 | Modo Desenvolvedor | **Não migrada** | Não há worktrees, propostas de commit/PR, sessões retomáveis ou publicação revisada dentro do aplicativo. |
 | Reuniões e atas | **Parcial** | WAV longo em lotes, captura explícita pelo microfone com checkpoints, ata, sugestões estruturadas, publicação revisada e acompanhamento de tarefas vinculadas. Sem locutores ou áudio de outros aplicativos. |
 | Visão, câmera, gestos e identificação facial | **Não migrada** | A capability `vision` permanece desativada; não há worker nem interface de captura. |
-| Saúde, treinos e Apple Health | **Parcial; nova entrega sem testes** | Parser JSON/CSV portado do 2.0, prévia, digest de conteúdo, importação confirmada com deduplicação/rejeição de conflitos e histórico paginado por projeto. Apple Saúde XML/ZIP, sono, correlações e consultas ao banco Apple pendentes. |
+| Saúde, treinos e Apple Health | **Parcial; novas integrações sem testes** | JSON/CSV e Apple Saúde XML/ZIP portados do 2.0, prévia/confirmar/cancelar, transações, deduplicação, variantes conflitantes, histórico de registros/treinos/correlações/resumos e consultas por fonte incluindo sono. Sem monitor contínuo de treino ou validação de export real/Windows nesta integração. |
 | Foco, objetivos e digest diário | **Parcial; nova entrega sem testes** | Objetivos no caderno, foco persistente com pausa/retomada, caixa local com resolver/adiar/reabrir e briefing determinístico sob consulta com fala explícita. Sem fontes externas, Telegram ou agendamento matinal. |
 
 ## Invariantes que toda nova migração deve preservar

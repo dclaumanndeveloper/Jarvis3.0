@@ -754,6 +754,40 @@ async fn workouts(state: State<'_, AppState>, action: String, parameters: Option
 }
 
 #[tauri::command]
+async fn apple_health(state: State<'_, AppState>, action: String, parameters: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    let parameters = parameters.unwrap_or(serde_json::json!({}));
+    if action == "propose" {
+        let proposal = task_proposal(state, "/v1/apple-health/proposals", parameters).await?;
+        return serde_json::to_value(proposal).map_err(|_| "Proposta inválida.".into());
+    }
+    let path = match action.as_str() {
+        "status" => "/v1/apple-health/status", "history" => "/v1/apple-health/history",
+        "detail" => "/v1/apple-health/detail", "preview" => "/v1/apple-health/preview",
+        "cancel" => "/v1/apple-health/cancel", "query" => "/v1/apple-health/query",
+        _ => return Err("Ação inválida.".into()),
+    };
+    let client = state.core.lock().map_err(|_| "Core indisponível.")?.clone().ok_or("Core ausente.")?;
+    let mut url = endpoint(&client, path)?;
+    if action == "history" {
+        let offset = parameters.get("offset").and_then(|value| value.as_u64()).unwrap_or(0);
+        let filter = parameters.get("filter").and_then(|value| value.as_str()).unwrap_or("");
+        let conflicts = parameters.get("conflicts").and_then(|value| value.as_bool()).unwrap_or(false);
+        url.query_pairs_mut().append_pair("offset", &offset.to_string()).append_pair("filter", filter).append_pair("conflicts", if conflicts { "true" } else { "false" });
+    } else if action == "detail" {
+        let id = parameters.get("id").and_then(|value| value.as_str()).ok_or("Registro ausente.")?;
+        url.query_pairs_mut().append_pair("id", id);
+    }
+    let request = if action == "preview" || action == "cancel" || action == "query" {
+        client.client.post(url).json(&parameters)
+    } else { client.client.get(url) };
+    let response = request.bearer_auth(&client.token).send().await.map_err(|_| "Core indisponível.".to_string())?;
+    let success = response.status().is_success();
+    let payload: serde_json::Value = response.json().await.map_err(|_| "Resposta inválida.".to_string())?;
+    if !success { return Err(payload.get("message").and_then(|value| value.as_str()).unwrap_or("Consulta Apple Saúde indisponível; confira o trabalho em andamento.").chars().take(400).collect()); }
+    Ok(payload)
+}
+
+#[tauri::command]
 async fn propose_meeting(state: State<'_, AppState>, parameters: serde_json::Value) -> Result<NoteProposal, String> {
     task_proposal(state, "/v1/meeting-proposals", parameters).await
 }
@@ -810,7 +844,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(AppState { startup_error, core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
-.invoke_handler(tauri::generate_handler![workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+.invoke_handler(tauri::generate_handler![apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
