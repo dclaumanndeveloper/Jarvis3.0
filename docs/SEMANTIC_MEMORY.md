@@ -1,4 +1,8 @@
-# Busca semântica local (parcial, sem testes)
+# Busca semântica local (parcial)
+
+Atualização: [regressões dedicadas](REGRESSION_VALIDATION.md) agora cobrem os
+contratos do serviço com adaptador de modelo falso. A verificação da entrega
+original abaixo é histórica; não houve inferência real nessa regressão.
 
 Em **Memória → Busca por significado**, seção recolhível. Desabilitada por padrão
 e configurada por projeto, sem variáveis de ambiente. Salve, após revisão, o

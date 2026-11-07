@@ -1,8 +1,9 @@
 # Produtividade local
 
 Abra **Produtividade** na barra lateral. Os dados ficam no projeto selecionado,
-em `productivity.json`, incluído no backup ZIP. Esta entrega não foi submetida a
-testes automatizados por solicitação do usuário; compilação não comprova funcionamento.
+em `productivity.json`, incluído no backup ZIP. A entrega inicial não teve testes;
+a [fase de regressão](REGRESSION_VALIDATION.md) agora cobre transições e persistência
+com relógio controlado. Não equivale à validação da interface aberta.
 
 ## Foco
 

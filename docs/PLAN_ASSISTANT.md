@@ -1,5 +1,9 @@
 # Rascunho de plano por IA local
 
+Atualização: [regressões dedicadas](REGRESSION_VALIDATION.md) agora cobrem prévia,
+vínculos, schema e cancelamento com modelo falso. Limites de execução real
+continuam válidos; a descrição da entrega original abaixo é histórica.
+
 Em **Tarefas → Planos de execução MCP**, abra **Sugerir rascunho com IA local**.
 Requer Ollama habilitado, catálogo MCP descoberto e validador JSON Schema
 disponível. Não inicia servidores nem chama ferramentas para gerar sugestões.

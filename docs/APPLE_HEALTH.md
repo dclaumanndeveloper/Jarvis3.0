@@ -75,6 +75,10 @@ backup invalida uma prévia ociosa. Não publique exports ou bancos pessoais.
 
 ## Verificação desta entrega
 
+Atualização: a [fase de regressão](REGRESSION_VALIDATION.md) cobre XML/ZIP
+sintéticos, deduplicação, rollback e invalidação de prévia. O relato da entrega
+original abaixo é histórico; não foi usado export pessoal real.
+
 Somente sintaxe Python, build TypeScript/Vite e revisão de diff. Por solicitação
 do usuário, não foram adicionados nem executados testes. A existência de testes
 do código original no Jarvis 2.0 não comprova a integração nova. Rust, WebView

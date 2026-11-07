@@ -10,6 +10,8 @@ import zipfile
 class BackupError(ValueError): pass
 
 class LocalBackupService:
+    _ROOTS = ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines", "project-notebook.json", "meetings", "productivity.json", "memory-snapshots", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "semantic.sqlite3")
+
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = Path(data_dir)
         if not self.data_dir.is_absolute(): raise BackupError("Diretório de dados deve ser absoluto.")
@@ -17,16 +19,24 @@ class LocalBackupService:
     def create(self, destination: Path) -> Path:
         destination = Path(destination)
         if not destination.is_absolute() or destination.suffix != ".zip": raise BackupError("Backup deve ser um arquivo .zip absoluto.")
+        if self.data_dir.is_symlink() or destination.is_symlink(): raise BackupError("Links simbólicos não são permitidos no backup.")
+        sources = []
+        for relative in self._ROOTS:
+            source = self.data_dir / relative
+            if source.is_symlink(): raise BackupError("Origem do backup é um link simbólico.")
+            if source.is_file(): sources.append(source)
+            elif source.is_dir():
+                if destination.resolve().is_relative_to(source.resolve()): raise BackupError("Destino não pode ficar dentro dos dados exportados.")
+                for item in source.rglob("*"):
+                    if item.is_symlink(): raise BackupError("Origem do backup contém link simbólico.")
+                    if item.is_file(): sources.append(item)
+        # Validate all sources before opening/truncating an existing destination.
         destination.parent.mkdir(parents=True, exist_ok=True)
         manifest = {"format": "jarvis3-backup", "version": 1, "created_at": datetime.now(timezone.utc).isoformat()}
         with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("manifest.json", json.dumps(manifest, separators=(",", ":")))
-            for relative in ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines", "project-notebook.json", "meetings", "productivity.json", "memory-snapshots", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "semantic.sqlite3"):
-                source = self.data_dir / relative
-                if source.is_file(): archive.write(source, relative)
-                elif source.is_dir():
-                    for item in source.rglob("*"):
-                        if item.is_file() and not item.is_symlink(): archive.write(item, item.relative_to(self.data_dir).as_posix())
+            for source in sources:
+                archive.write(source, source.relative_to(self.data_dir).as_posix())
         return destination
 
     def preview(self, source: Path) -> dict[str, object]:
@@ -34,7 +44,7 @@ class LocalBackupService:
         with zipfile.ZipFile(source) as archive:
             try: manifest = json.loads(archive.read("manifest.json"))
             except (KeyError, json.JSONDecodeError) as exc: raise BackupError("Backup inválido.") from exc
-            if manifest.get("format") != "jarvis3-backup" or manifest.get("version") != 1: raise BackupError("Formato de backup incompatível.")
+            if not isinstance(manifest, dict) or manifest.get("format") != "jarvis3-backup" or manifest.get("version") != 1: raise BackupError("Formato de backup incompatível.")
             files = [name for name in archive.namelist() if not name.endswith("/")]
             if any(not self._allowed(name) for name in files): raise BackupError("Backup contém caminhos não permitidos.")
         return {"created_at": manifest.get("created_at"), "files": files}
@@ -49,7 +59,7 @@ class LocalBackupService:
                 for name in archive.namelist():
                     if name != "manifest.json" and not name.endswith("/"):
                         archive.extract(name, stage)
-            for relative in ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines", "project-notebook.json", "meetings", "productivity.json", "memory-snapshots", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "semantic.sqlite3"):
+            for relative in self._ROOTS:
                 target, staged = self.data_dir / relative, stage / relative
                 if target.is_dir(): shutil.rmtree(target)
                 elif target.exists(): target.unlink()
