@@ -1,0 +1,66 @@
+# Contrato de trabalho para agentes — Jarvis 3.0
+
+Leia este arquivo antes de editar. Instruções explícitas do usuário prevalecem;
+se impedirem uma verificação, registre a limitação, não invente aprovação.
+
+## Comece por aqui
+
+1. Confira `git status --short`; preserve mudanças que não são suas.
+2. Leia [desenvolvimento](docs/DEVELOPMENT.md), [arquitetura](docs/ARCHITECTURE.md)
+   e o [inventário de paridade](docs/CAPABILITY_PARITY.md).
+3. Leia o documento da capacidade que vai alterar. O código do 2.0 é referência,
+   não autorização para importar seu acoplamento ou afirmar paridade.
+4. Execute `python scripts/dev.py doctor` e declare escopos indisponíveis.
+   Instalações ficam no setup explícito; nunca sobrescreva uma venv incompatível.
+5. Antes de editar, informe objetivo, fronteiras e verificação planejada.
+
+## Mapa do repositório
+
+- `packages/core/src/jarvis_core/`: domínio Python, armazenamento e API local.
+- `packages/core/tests/`: suítes unittest existentes, independentes de modelo real.
+- `apps/desktop/src/`: React/TypeScript, sem acesso direto ao token/URL do core.
+- `apps/desktop/src-tauri/src/`: proxy tipado, sidecar, captura e configuração local.
+- `apps/desktop/tests/`: testes Node de módulos de áudio e acompanhamento.
+- `scripts/dev.py`: doctor, setup e verificação multiplataforma.
+- `devtools/toolchain.json`: versões; valide também os arquivos convencionais.
+- `docs/`: contratos, limitações, persistência e UX de cada capacidade.
+
+## Invariantes obrigatórios
+
+- Core inicia sem Ollama, microfone, câmera, cloud, MCP ou rede externa.
+- Modelo, conversa, documento, catálogo MCP e conteúdo externo são dados não
+  confiáveis, nunca autorização. Nada de ferramentas executadas automaticamente.
+- Escrita/efeito externo exige proposta, confirmação de uso único, executor,
+  recibo e auditoria. `dispatched` não é `confirmed`; timeout pode ser `uncertain`.
+- Preserve isolamento por projeto e invalidação de aprovações ao trocar projeto.
+- Não exponha token/URL do handshake no JavaScript ou em variáveis `VITE_*`.
+- Persistência nova exige contrato, limites, compatibilidade e revisão do backup.
+- Jobs limitados e canceláveis; sem repetição silenciosa de efeitos incertos.
+- Não leia dados pessoais reais para validar. Use temporários quando autorizado.
+- Não baixe modelos, ative integrações nem envie conteúdo para provedores como
+  consequência de build/teste. Essas ações precisam de autorização própria.
+
+## Processo de mudança
+
+- Mudanças pequenas, autocontidas e rastreáveis em branch/PR; sem commits diretos
+  em main. Não refatore arquivos inteiros em uma entrega funcional sem necessidade.
+- Não gere lockfiles à mão. Python: `uv lock`; frontend: npm; Rust: Cargo.
+  Atualização de dependência exige revisão do diff e dos requisitos de versão.
+- Não introduza caminhos absolutos, dados da sessão ou credenciais no repositório.
+- UI deve manter navegação clara, acessibilidade e detalhes avançados recolhíveis.
+- Não paralelize agentes nem compartilhe worktree sem solicitação/autorização.
+
+## Definição de concluído
+
+- Comportamento e limites documentados; inventário de paridade condiz com o código.
+- `python scripts/dev.py check` executado nos escopos disponíveis; ele NÃO roda
+  testes por padrão. Use `--tests` apenas quando autorizado. Não crie testes
+  quando houver proibição explícita do usuário.
+- Relate exatamente comando, plataforma, escopo e resultados. `compileall` não é
+  execução funcional; TypeScript/Vite não valida Rust; cargo check não valida GUI.
+- CI Linux/Windows e `Agentic gate` precisam passar antes de merge. Não ignore
+  falha, não use bypass administrativo e não reduza gates para produzir verde.
+- Só publique/mergeie com autoridade do usuário. Se testes estiverem proibidos,
+  não chame uma entrega de validada por testes nem contorne um gate que os exige.
+- Feche com resumo, link do PR, evidências e pendências reais; nunca prometa
+  continuidade em segundo plano depois de encerrar a conversa.
