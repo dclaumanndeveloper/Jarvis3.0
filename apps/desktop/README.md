@@ -8,7 +8,7 @@ URL configurável do core.
 
 ## Usar a interface
 
-A interface organiza recursos locais em seis áreas:
+A interface organiza recursos locais por área:
 
 - **Visão geral**: resumo de produtividade, alertas e busca rápida;
 - **Conversa**: histórico, envio de turno, voz push-to-talk e contexto de
@@ -18,6 +18,7 @@ A interface organiza recursos locais em seis áreas:
 - **Memória**: recuperação, prévia, confirmação de uso único e gestão do
   índice;
 - **Sistema**: backup/restauração, notificações, capabilities e auditoria.
+- **Reuniões**, **Produtividade** e **Saúde**: fluxos locais de atas, foco e importação.
 - **Sistema → IA local · Ollama**: ativação, endereço loopback, teste de conexão,
   listagem/seleção de modelo e salvamento persistente. Salvar e aplicar atualiza
   o core sem reiniciar; as preferências são gerais e sobrevivem à troca de projeto.
@@ -32,21 +33,25 @@ os estados de capability são apenas diagnóstico. Consulte o contrato de escopo
 
 ## Requisitos
 
-- Node `24.22.1` ou superior dentro da linha 24;
-- Rust `1.77` ou superior;
-- Python 3.14 com `.venv` criada na raiz do repositório.
+- Node `24.22.1` e npm `11.9.0`;
+- Rust `1.90.0` via `rust-toolchain.toml` e dependências nativas do Tauri;
+- Python `3.14.7` e uv `0.12.19` para o ambiente de desenvolvimento.
 
 O Node é usado somente no build. O aplicativo distribuído não inicia um
 servidor Node, Next.js, React Server Components ou Server Actions.
 
-Após instalar um Node corrigido, gere e revise o lockfile:
+Faça o setup na raiz do repositório (não regenere locks em uma instalação comum):
 
 ```powershell
-npm install --ignore-scripts
+python scripts/dev.py setup
+python scripts/dev.py doctor
+cd apps\desktop
 npm run tauri dev
 ```
 
-Execute o comando dentro de `apps/desktop`. O desktop localiza a raiz pelos
+Somente o comando `npm run tauri dev` é executado dentro de `apps/desktop`.
+Confira o [guia de desenvolvimento](../../docs/DEVELOPMENT.md) para CI e
+verificação por escopo. O desktop localiza a raiz pelos
 diretórios ancestrais, usa `.venv/Scripts/python.exe` no Windows ou
 `.venv/bin/python` no Linux/macOS e configura o código do core automaticamente.
 Não é necessário ativar a venv no terminal nem declarar variáveis a cada sessão.

@@ -153,6 +153,9 @@ activemq-data/
 .env
 .envrc
 .venv
+.venv.before-agentic-*/
+.artifacts/
+.devtools-cache/
 node_modules/
 apps/desktop/dist/
 apps/desktop/src-tauri/target/

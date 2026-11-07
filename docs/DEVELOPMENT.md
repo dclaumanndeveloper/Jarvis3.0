@@ -1,0 +1,144 @@
+# Desenvolvimento agentic-first
+
+Este contrato serve para humanos e agentes. Não depende de memória de conversa
+ou de um plugin específico. Leia [AGENTS.md](../AGENTS.md) e
+[arquitetura](ARCHITECTURE.md) antes de alterar uma capacidade.
+
+## Versões e instalação inicial
+
+`devtools/toolchain.json` registra as versões exatas usadas no desenvolvimento:
+Python **3.14.7**, Node **24.22.1**, npm **11.9.0**, Rust **1.90.0** e uv
+**0.12.19**. `.python-version`, `.node-version`, `rust-toolchain.toml` e engines
+do npm permitem descoberta pelas ferramentas; o doctor rejeita divergências.
+O runtime continua suportando a linha Python 3.14; fixar o patch é política do
+ambiente de desenvolvimento/CI, não migração de dados.
+
+Instale [uv](https://docs.astral.sh/uv/getting-started/installation/) na versão
+registrada, Node pela [distribuição oficial](https://nodejs.org/en/download) e
+[rustup](https://rustup.rs/). Depois de instalar Node, ajuste o npm:
+
+```sh
+npm install --global npm@11.9.0 --ignore-scripts --no-audit --no-fund
+```
+
+Pré-requisitos nativos do Tauri não são instalados pelo script:
+
+- **Windows:** Visual Studio Build Tools 2022, workload C++ para desktop,
+  Windows SDK e WebView2. Use Rust MSVC (`x86_64-pc-windows-msvc`), não GNU.
+- **Ubuntu 24.04:** `build-essential pkg-config libwebkit2gtk-4.1-dev libxdo-dev
+  libssl-dev libayatana-appindicator3-dev librsvg2-dev`. Instale-os pelo gerenciador
+  autorizado do ambiente. Nunca rode npm/uv/cargo com sudo.
+- **macOS:** pré-requisitos do [Tauri 2](https://v2.tauri.app/start/prerequisites/).
+  Não é plataforma coberta pela matriz de CI desta entrega.
+
+Na raiz do checkout, usando qualquer Python **3.11+** para o bootstrap:
+
+```sh
+python scripts/dev.py setup
+python scripts/dev.py doctor
+```
+
+No Windows também pode usar `py -3.14 scripts/dev.py setup`. O setup instala o
+Python fixado via uv, cria/sincroniza `.venv`, instala os extras opcionais de
+saúde/MCP e ferramentas de desenvolvimento, faz `npm ci --ignore-scripts` e
+busca crates com `cargo fetch --locked`. Não instala modelos, não inicia o app,
+não ativa integrações nem abre microfone. Requer rede para os registries.
+
+Se já existir `.venv` incompatível ou quebrada, o setup interrompe sem removê-la.
+Preserve-a com outro nome e repita; não apague um ambiente usado por outro
+trabalho. `uv sync` sincroniza exatamente as dependências do projeto, podendo
+remover pacotes extras na venv correta; `npm ci` recria `node_modules`.
+
+Para ambientes parciais, use `--scope core`, `--scope frontend` ou `--scope rust`.
+Um sucesso de escopo não valida o restante. `doctor` verifica versões e contratos,
+mas não prova disponibilidade de GTK, SDK, hardware, modelos ou comportamento.
+Se o diretório de usuário for somente leitura em cloud, configure caches e
+instalações em uma pasta temporária gravável, sem versionar caminhos da sessão.
+
+## Comando único de verificação
+
+```sh
+python scripts/dev.py check
+```
+
+Modo estático padrão, **sem executar testes**:
+
+- contratos de versões, existência dos três locks, manifesto npm coerente;
+- diff check, lock Python atualizado, compileall, Ruff crítico no core e lint
+  completo dos scripts de infraestrutura;
+- TypeScript e bundle Vite;
+- `cargo check --locked --all-targets` (compila alvos, não executa testes).
+
+O legado ainda não tem todo o estilo Ruff/rustfmt normalizado; não apresentamos
+esse gate como lint completo do produto. O Ruff crítico cobre erros de sintaxe
+e nomes indefinidos, sem esconder uma lista de falhas existentes.
+
+Quando autorizado, habilite explicitamente as suítes existentes:
+
+```sh
+python scripts/dev.py check --tests
+```
+
+Isso acrescenta unittest do core e testes Node de módulos do frontend. Não há
+suite Rust nem E2E de GUI/modelo/hardware nesta entrega. Não use `--tests` se o
+usuário proibiu sua execução. O script não altera essa preferência silenciosamente.
+Relatórios por comando/escopo em `.artifacts/` listam os subprocessos e seus
+resultados; não são dados pessoais nem devem ser commitados. Erros retornam
+código diferente de zero. Interrupção/timeout não contam como aprovação.
+
+## Dependências reproduzíveis
+
+Versione `uv.lock`, `apps/desktop/package-lock.json` e
+`apps/desktop/src-tauri/Cargo.lock`. Setup/CI falham em vez de resolver versões
+novas silenciosamente. Artefatos nativos e pacotes do sistema dependem da imagem
+de runner; isso não é garantia de build bit a bit idêntico.
+
+Para atualização deliberada: altere manifesto/versões, regenere o lock pela
+ferramenta correspondente, revise o diff e execute os escopos afetados. Nunca
+edite hashes manualmente ou atualize tudo para corrigir uma falha não relacionada.
+
+```sh
+uv lock
+# dentro de apps/desktop, com Node/npm fixados:
+npm install --package-lock-only --ignore-scripts
+# dentro de apps/desktop/src-tauri:
+cargo generate-lockfile
+```
+
+Sem instalação/execução automática de serviços externos. Build backend Python é
+fixado no pyproject; locks não fixam sistema operacional, SDK ou toolchain MSVC.
+Referência: [uv locked vs frozen](https://docs.astral.sh/uv/concepts/projects/sync/).
+
+## CI e gates de merge
+
+`.github/workflows/ci.yml` executa core, frontend e Rust em **Ubuntu 24.04** e
+**Windows 2025**, em PRs, pushes em main e execução manual. Testes existentes são
+habilitados explicitamente na CI. Jobs têm timeout e permissão somente leitura;
+não usam dados pessoais, secrets de provedores nem `pull_request_target`.
+Actions estão fixadas por SHA. O job final **Agentic gate** só passa se todos os
+seis jobs passarem; falhas/cancelamentos não são sucesso.
+
+**Atenção: workflow não equivale a proteção do branch.** Um administrador precisa
+ativar em Settings → Rules → Rulesets, para `main`:
+
+1. exigir pull request e conversas resolvidas;
+2. exigir status check **Agentic gate**, com branch atualizado antes do merge;
+3. bloquear force push e exclusão de main;
+4. não conceder bypass automático aos agentes.
+
+Use o primeiro PR desta infraestrutura para observar o nome do check. Antes de
+ativar como obrigatório, confirme que a matriz funciona. A integração desta sessão
+retornou HTTP 403 ao consultar branch protection: **não é possível afirmar que
+essa proteção esteja ativa**. Não alteramos regras existentes sem conhecê-las.
+Se não houver acesso administrativo, entregue o PR e registre essa pendência.
+
+O agente não deve fazer merge com gate falhando ou pendente, mesmo que o GitHub
+ainda permita. A autorização para merge não é autorização para contornar CI.
+O template de PR exige escopo, evidências, riscos, documentação e reversão.
+
+## Usar o aplicativo
+
+Após setup, dentro de `apps/desktop`: `npm run tauri dev`. O Rust encontra a
+`.venv` da raiz e inicia o core automaticamente. Configurações de Ollama/voz são
+feitas pelo painel; não declare variáveis em cada sessão. Sidecar empacotado,
+assinatura e instaladores de distribuição continuam fora deste setup de checkout.

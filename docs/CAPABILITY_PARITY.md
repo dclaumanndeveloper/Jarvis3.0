@@ -40,6 +40,11 @@ explícita.
 
 ## Invariantes que toda nova migração deve preservar
 
+A infraestrutura de desenvolvimento agora tem [contrato para agentes](../AGENTS.md),
+setup/versionamento reproduzível e [CI Linux/Windows](DEVELOPMENT.md). Isso não
+altera os estados de migração acima nem valida automaticamente hardware/modelos.
+Ativação obrigatória do gate no GitHub ainda exige acesso administrativo.
+
 1. Recursos opcionais começam desativados ou degradados, sem impedir o core de
    iniciar.
 2. Texto de conversa, conteúdo externo, modelos e plugins nunca são uma
