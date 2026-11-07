@@ -119,10 +119,13 @@ class SemanticMemoryRegressionTests(OfflineCase):
         self.start("query", "consulta")
         self.join(self.service)
         self.assertEqual(self.service.status()["results"], [])
-        other = SemanticMemory(self.root / "other", self.memory)
+        other_root = self.root / "other"
+        other = SemanticMemory(other_root, LocalMemoryIndex(other_root / "memory.sqlite3"))
         self.addCleanup(other.close)
         self.assertEqual(other.status()["count"], 0)
         self.assertFalse(other.settings()["enabled"])
+        with self.assertRaises(ValueError):
+            other.entries([identifier])
 
     def test_cancel_during_embedding_never_commits_the_batch(self):
         self.enable()
