@@ -1,4 +1,5 @@
 from pathlib import Path
+from contextlib import closing
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -21,7 +22,7 @@ class LocalMemoryIndexTests(unittest.TestCase):
         self.index.refresh(self.notes, self.tasks, ())
         self.index.exclude(f"note:{proposal.id}")
         self.index.set_conversation_retention(25)
-        with sqlite3.connect(self.index.path) as connection:
+        with closing(sqlite3.connect(self.index.path)) as connection, connection:
             connection.execute("PRAGMA user_version = 2")
         upgraded = LocalMemoryIndex(self.index.path)
         self.assertEqual(upgraded.conversation_retention(), 25)

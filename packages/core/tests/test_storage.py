@@ -1,4 +1,5 @@
 from pathlib import Path
+from contextlib import closing
 import sqlite3
 import sys
 from tempfile import TemporaryDirectory
@@ -90,7 +91,7 @@ class SQLiteRuntimeStoreTests(unittest.TestCase):
         migrated = SQLiteRuntimeStore(self.path)
 
         self.assertEqual(migrated.get_turn("legacy").text, "texto antigo")
-        with sqlite3.connect(self.path) as verification:
+        with closing(sqlite3.connect(self.path)) as verification:
             self.assertEqual(verification.execute("PRAGMA user_version").fetchone()[0], 2)
             self.assertIsNotNone(verification.execute("SELECT name FROM sqlite_master WHERE name='messages'").fetchone())
 
