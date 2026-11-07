@@ -130,12 +130,15 @@ ativar em Settings → Rules → Rulesets, para `main`:
 3. bloquear force push e exclusão de main;
 4. não conceder bypass automático aos agentes.
 
-A matriz passou no PR #69. Na conferência de 7 de novembro de 2026, a API listou
-o ruleset `check` com as regras esperadas, mas **enforcement Disabled**; a consulta
-de regras efetivas da `main` retornou vazia. É necessário ativá-lo como Active.
+A matriz passou no PR #69. Após ativação pelo proprietário em 7 de novembro de
+2026, a API confirmou o ruleset `check` **Active**, aplicado à branch padrão,
+com PR, `Agentic gate` atualizado, bloqueio de exclusão/force push e sem bypass.
 Consultas de secret scanning e alertas Dependabot retornaram HTTP 403; esses
 estados não foram confirmados. Veja [detalhes e checklist](DEPENDENCY_SECURITY.md).
 Não alteramos configurações administrativas desconhecidas nem ativamos licenças.
+
+A [fase de regressão](REGRESSION_VALIDATION.md) acrescenta casos dedicados aos
+serviços recentes e à API. Ela não substitui a validação de GUI/modelos reais.
 
 O agente não deve fazer merge com gate falhando ou pendente, mesmo que o GitHub
 ainda permita. A autorização para merge não é autorização para contornar CI.

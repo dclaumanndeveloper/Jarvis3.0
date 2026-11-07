@@ -1,5 +1,9 @@
 # Manutenção do índice de memória
 
+Atualização: [regressões dedicadas](REGRESSION_VALIDATION.md) cobrem rollback
+congelado e recuperação de erro sem alterar originais. A falta de testes descrita
+na entrega original abaixo foi suprida para esses contratos, não para toda a UI.
+
 Em **Memória → Manutenção do índice**, consulte contagem por fonte, exclusões,
 retenção e disponibilidade do snapshot anterior. O diagnóstico não envia dados
 à IA e não reconstrói o índice por si só.

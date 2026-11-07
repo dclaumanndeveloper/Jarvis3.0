@@ -23,27 +23,29 @@ explícita.
 | Agenda e lembretes | **Parcial** | Datas, alertas locais, recorrência persistente, recuperação de ocorrências perdidas, notificações Windows opt-in e caixa de entrada. Sem interpretação de comandos de agenda por voz. |
 | Calendários Google/Outlook | **Não migrada** | Qualquer leitura/escrita externa deverá ter capability separada, autorização e revisão antes de executar. |
 | IA local e cloud | **Parcial** | Ollama local é opt-in e aceito somente em loopback; não recebe ferramentas. GGUF/llama.cpp, cloud, NVIDIA NIM, perfis de provedores e diagnósticos do 2.0 não foram migrados. |
-| Memória | **Parcial; busca semântica nova sem testes** | Índice textual, contexto revisado de uso único, exclusões/retenção, reindexação/rollback com congelamento. [Embeddings locais opt-in](SEMANTIC_MEMORY.md), seleção e consulta confirmadas, digest e hashes; sem grafo ou inclusão automática. Sem validação real do modelo/Windows nesta entrega. |
+| Memória | **Parcial; regressões adicionadas** | Índice textual, contexto revisado de uso único, exclusões/retenção, reindexação/rollback com congelamento. [Embeddings locais opt-in](SEMANTIC_MEMORY.md), seleção e consulta confirmadas, digest e hashes; sem grafo ou inclusão automática. Regressões com modelo falso e API; modelo real e GUI permanecem pendentes. |
 | Transcrição e voz | **Parcial** | Push-to-talk via whisper.cpp e revisão de texto antes de enviar; Piper reproduz apenas texto escolhido. Wake word, Vosk/VAD, faster-whisper, Edge TTS e reconhecimento de locutor não foram migrados. |
 | Projetos | **Parcial** | Criar, selecionar e trocar projetos pela UI/API, workspaces isolados, caderno com objetivo/decisões/retomada e contexto revisado para IA. Sem modo Desenvolvedor completo. |
 | Perfis multiusuário | **Não migrada** | Não há perfis, cofre separado ou troca de identidade no 3.0. |
-| Backup e restauração | **Migrada para dados atuais** | ZIP com manifesto, prévia e cópia antes de restaurar. Runtime, memória, notas, tarefas, rotinas, caderno, reuniões e produtividade do projeto; não migra todos os formatos do 2.0. Inclusão de produtividade sem testes nesta entrega. |
+| Backup e restauração | **Migrada para dados atuais** | ZIP com manifesto, prévia e cópia antes de restaurar. Runtime, memória, notas, tarefas, rotinas, caderno, reuniões e produtividade do projeto; não migra todos os formatos do 2.0. Roundtrip de planos/produtividade/saúde/vetores e controles de backup cobertos por regressão. |
 | Interface desktop/HUD | **Parcial** | Tauri/React com Visão geral, Conversa, Notas, Tarefas, Memória, Reuniões, Produtividade e Sistema. Sem HUD Pulse/PyQt, janelas múltiplas ou painel de várias telas. |
-| MCP local | **Parcial; nova integração sem testes** | Configuração opt-in, descoberta, chamadas confirmadas, validação isolada/vínculos, cancelamento/recibos e planos revisados. IA local pode propor rascunhos a partir de seleção explícita de ferramentas. Sem execução autônoma ou verificação automática de efeitos externos. |
+| MCP local | **Parcial; regressões de schema e planos** | Configuração opt-in, descoberta, chamadas confirmadas, validação isolada/vínculos, cancelamento/recibos e planos revisados. IA local pode propor rascunhos a partir de seleção explícita de ferramentas. Sem execução autônoma ou verificação automática de efeitos externos. |
 | Plugins | **Não migrada** | Não há aprovação por hash, subprocesso, RPC ou fronteira de permissões. |
 | Navegador, pesquisa e monitoramento de páginas | **Não migrada** | Não há sessão de navegador, pesquisa com fontes, comparação ou vigilância de páginas. |
 | Modo Desenvolvedor | **Não migrada** | Não há worktrees, propostas de commit/PR, sessões retomáveis ou publicação revisada dentro do aplicativo. |
 | Reuniões e atas | **Parcial** | WAV longo em lotes, captura explícita pelo microfone com checkpoints, ata, sugestões estruturadas, publicação revisada e acompanhamento de tarefas vinculadas. Sem locutores ou áudio de outros aplicativos. |
 | Visão, câmera, gestos e identificação facial | **Não migrada** | A capability `vision` permanece desativada; não há worker nem interface de captura. |
-| Saúde, treinos e Apple Health | **Parcial; novas integrações sem testes** | JSON/CSV e Apple Saúde XML/ZIP portados do 2.0, prévia/confirmar/cancelar, transações, deduplicação, variantes conflitantes, histórico de registros/treinos/correlações/resumos e consultas por fonte incluindo sono. Sem monitor contínuo de treino ou validação de export real/Windows nesta integração. |
-| Foco, objetivos e digest diário | **Parcial; nova entrega sem testes** | Objetivos no caderno, foco persistente com pausa/retomada, caixa local com resolver/adiar/reabrir e briefing determinístico sob consulta com fala explícita. Sem fontes externas, Telegram ou agendamento matinal. |
+| Saúde, treinos e Apple Health | **Parcial; regressões sintéticas** | JSON/CSV e Apple Saúde XML/ZIP portados do 2.0, prévia/confirmar/cancelar, transações, deduplicação, variantes conflitantes, histórico de registros/treinos/correlações/resumos e consultas por fonte incluindo sono. Sem monitor contínuo de treino ou validação de export pessoal/GUI. |
+| Foco, objetivos e digest diário | **Parcial; regressões adicionadas** | Objetivos no caderno, foco persistente com pausa/retomada, caixa local com resolver/adiar/reabrir e briefing determinístico sob consulta com fala explícita. Sem fontes externas, Telegram ou agendamento matinal. |
 
 ## Invariantes que toda nova migração deve preservar
 
 A infraestrutura de desenvolvimento agora tem [contrato para agentes](../AGENTS.md),
 setup/versionamento reproduzível e [CI Linux/Windows](DEVELOPMENT.md). Isso não
 altera os estados de migração acima nem valida automaticamente hardware/modelos.
-Ativação obrigatória do gate no GitHub ainda exige acesso administrativo.
+O ruleset do gate foi confirmado Active via API; alterações administrativas
+continuam exigindo autorização. A [fase de regressão](REGRESSION_VALIDATION.md)
+acrescenta cobertura dos contratos recentes, sem declarar paridade integral.
 
 1. Recursos opcionais começam desativados ou degradados, sem impedir o core de
    iniciar.

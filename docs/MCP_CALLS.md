@@ -1,5 +1,9 @@
 # Chamadas MCP revisadas
 
+Atualização: [regressões dedicadas](REGRESSION_VALIDATION.md) cobrem validação
+isolada de argumentos e os serviços de planos. Transporte/ferramenta MCP reais
+continuam fora desta verificação; o relato inicial sem testes abaixo é histórico.
+
 Em **Sistema → MCP local**, salve/habilite um servidor e faça a descoberta
 confirmada de ferramentas. O catálogo não autoriza execução.
 
