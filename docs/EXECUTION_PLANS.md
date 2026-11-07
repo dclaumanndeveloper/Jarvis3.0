@@ -1,5 +1,8 @@
 # Planos de execução MCP revisáveis
 
+Atualização: [regressões dedicadas](REGRESSION_VALIDATION.md) agora cobrem revisão,
+reserva, recuperação incerta e cancelamento, sem ferramentas MCP reais.
+
 Em **Tarefas → Planos de execução MCP — revisar e acompanhar etapas**, expanda
 o painel. O componente só consulta planos enquanto estiver aberto.
 

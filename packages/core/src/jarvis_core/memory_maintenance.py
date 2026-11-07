@@ -59,6 +59,6 @@ class MemoryMaintenance:
                 self._copy(self.previous, self.memory.path)
                 self.memory.freeze_snapshot(True)
                 message = "Índice anterior restaurado e congelado. Reindexe para voltar a refletir os dados atuais. Originais preservados."
-        except (ValueError, sqlite3.Error) as exc:
+        except (ValueError, OSError, MemoryError, sqlite3.Error) as exc:
             return ExecutionReceipt(EffectState.FAILED, str(exc), {"execution_skipped": True})
         return ExecutionReceipt(EffectState.CONFIRMED, message, {"state_verified": True})
