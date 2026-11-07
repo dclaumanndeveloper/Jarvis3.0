@@ -142,3 +142,7 @@ Após setup, dentro de `apps/desktop`: `npm run tauri dev`. O Rust encontra a
 `.venv` da raiz e inicia o core automaticamente. Configurações de Ollama/voz são
 feitas pelo painel; não declare variáveis em cada sessão. Sidecar empacotado,
 assinatura e instaladores de distribuição continuam fora deste setup de checkout.
+
+O PNG exigido pelo Tauri no Linux está versionado junto ao ICO. Para regenerá-lo
+sem redesenhar ou reencodar a imagem, use `python scripts/extract_icon.py`: ele
+extrai o payload PNG já embutido no ICO e recusa sobrescrever um PNG diferente.
