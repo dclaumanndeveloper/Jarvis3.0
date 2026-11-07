@@ -109,6 +109,10 @@ Sem instalação/execução automática de serviços externos. Build backend Pyt
 fixado no pyproject; locks não fixam sistema operacional, SDK ou toolchain MSVC.
 Referência: [uv locked vs frozen](https://docs.astral.sh/uv/concepts/projects/sync/).
 
+O [fluxo de atualização e segurança](DEPENDENCY_SECURITY.md) configura Dependabot
+semanal para uv, npm, Cargo e GitHub Actions. PRs são revisados e precisam passar
+pelo gate, sem aprovação/merge automáticos. Consulte também [SECURITY.md](../SECURITY.md).
+
 ## CI e gates de merge
 
 `.github/workflows/ci.yml` executa core, frontend e Rust em **Ubuntu 24.04** e
@@ -126,11 +130,12 @@ ativar em Settings → Rules → Rulesets, para `main`:
 3. bloquear force push e exclusão de main;
 4. não conceder bypass automático aos agentes.
 
-Use o primeiro PR desta infraestrutura para observar o nome do check. Antes de
-ativar como obrigatório, confirme que a matriz funciona. A integração desta sessão
-retornou HTTP 403 ao consultar branch protection: **não é possível afirmar que
-essa proteção esteja ativa**. Não alteramos regras existentes sem conhecê-las.
-Se não houver acesso administrativo, entregue o PR e registre essa pendência.
+A matriz passou no PR #69. Na conferência de 7 de novembro de 2026, a API listou
+o ruleset `check` com as regras esperadas, mas **enforcement Disabled**; a consulta
+de regras efetivas da `main` retornou vazia. É necessário ativá-lo como Active.
+Consultas de secret scanning e alertas Dependabot retornaram HTTP 403; esses
+estados não foram confirmados. Veja [detalhes e checklist](DEPENDENCY_SECURITY.md).
+Não alteramos configurações administrativas desconhecidas nem ativamos licenças.
 
 O agente não deve fazer merge com gate falhando ou pendente, mesmo que o GitHub
 ainda permita. A autorização para merge não é autorização para contornar CI.
