@@ -54,6 +54,12 @@ são operações distintas da execução de serviços/modelos reais.
 - Consultas de alertas Dependabot e secret scanning retornaram **HTTP 403** à
   integração. Metadados `security_and_analysis` vieram ausentes/null. Isso não
   prova que as proteções estão desligadas, nem permite afirmar que estão ligadas.
+- Durante o push, o próprio GitHub informou **um alerta moderado** na branch
+  padrão: [Dependabot #1](https://github.com/dclaumanndeveloper/Jarvis3.0/security/dependabot/1).
+  A leitura desse alerta também retornou 403. O proprietário precisa conferir
+  pacote, versão e correção no painel; esta entrega não declara esse alerta
+  resolvido nem autoriza ignorá-lo. A evidência de alerta não comprova push
+  protection ou secret scanning nativos ativos.
 - Não foram alteradas configurações administrativas desconhecidas, permissões,
   visibilidade do repositório ou assinaturas pagas.
 
