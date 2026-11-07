@@ -1,0 +1,85 @@
+name: Development checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: ${{ matrix.scope }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+        scope: [core, frontend, rust]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      CARGO_TERM_COLOR: always
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: "0.12.19"
+          enable-cache: true
+      - name: Install pinned Python and dependencies
+        run: uv sync --locked --all-extras
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: matrix.scope == 'frontend'
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Install pinned npm
+        if: matrix.scope == 'frontend'
+        run: npm install --global npm@11.9.0 --ignore-scripts --no-audit --no-fund
+      - name: Install frontend from lockfile
+        if: matrix.scope == 'frontend'
+        run: uv run --locked --all-extras python scripts/dev.py setup --scope frontend
+      - name: Linux native Tauri prerequisites
+        if: matrix.scope == 'rust' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Prepare assets for tauri-build
+        if: matrix.scope == 'rust'
+        # cargo check does not run beforeBuildCommand. It needs frontendDist to exist.
+        run: uv run --locked --all-extras python -c "from pathlib import Path; Path('apps/desktop/dist').mkdir(exist_ok=True)"
+      - name: Install pinned Rust toolchain
+        if: matrix.scope == 'rust'
+        run: rustup show active-toolchain
+      - name: Verify selected scope (tests explicitly enabled in CI)
+        run: uv run --locked --all-extras python scripts/dev.py check --scope ${{ matrix.scope }} --tests
+      - name: Show verification report
+        if: always()
+        shell: bash
+        run: |
+          if [ -f ".artifacts/check-${{ matrix.scope }}.json" ]; then
+            cat ".artifacts/check-${{ matrix.scope }}.json" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Setup failed before verification; this job is not validated.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  agentic-gate:
+    name: Agentic gate
+    if: always()
+    needs: [verify]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Require every platform and scope to pass
+        env:
+          RESULT: ${{ needs.verify.result }}
+        run: test "$RESULT" = success

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.27,<2"]
+requires = ["hatchling==1.27.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -13,6 +13,12 @@ dependencies = []
 [project.optional-dependencies]
 health = ["defusedxml==0.7.1"]
 mcp = ["jsonschema==4.25.1"]
+
+[dependency-groups]
+dev = ["ruff==0.14.4"]
+
+[tool.uv]
+required-version = "==0.12.19"
 
 [tool.hatch.build.targets.wheel]
 packages = ["packages/core/src/jarvis_core"]

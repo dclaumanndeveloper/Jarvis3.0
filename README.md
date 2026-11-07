@@ -1,5 +1,21 @@
 # Jarvis 3.0
 
+## Desenvolvimento com agentes
+
+Comece por [AGENTS.md](AGENTS.md) e pelo
+[guia de desenvolvimento](docs/DEVELOPMENT.md): versões fixadas, setup,
+lockfiles Python/npm/Cargo, verificação única e CI Linux/Windows.
+
+```sh
+python scripts/dev.py setup
+python scripts/dev.py doctor
+python scripts/dev.py check
+```
+
+O check padrão não executa testes; `--tests` é opt-in. O workflow de CI os
+habilita explicitamente e publica **Agentic gate**. Proteção obrigatória de
+`main` requer configuração administrativa no GitHub; não é criada só pelo YAML.
+
 O painel **Produtividade** reúne foco persistente, caixa de entrada de pendências
 e resumo local do dia. Consulte [Produtividade](docs/PRODUCTIVITY.md) para limites.
 Em **Memória**, [manutenção do índice](docs/MEMORY_MAINTENANCE.md) permite
@@ -46,11 +62,11 @@ limites documentados. Veja o estado verificado em
   auditoria local de aprovações e recibos;
 - transcrição push-to-talk opcional via whisper.cpp e fala sob demanda via
   Piper;
-- base de workspaces por projeto: o projeto **Pessoal** é criado na primeira
-  execução e recebe uma cópia segura dos dados legados. O seletor e a criação
-  de projetos pela interface ainda não existem;
+- workspaces por projeto: **Pessoal** é criado na primeira execução e recebe
+  uma cópia segura dos dados legados; criação e seleção de projetos estão no
+  cabeçalho da interface;
 - interface desktop organizada em Visão geral, Conversa, Notas, Tarefas,
-  Memória e Sistema.
+  Memória, Reuniões, Produtividade, Saúde e Sistema.
 
 ## Limites importantes
 
@@ -70,16 +86,17 @@ rotinas atuais são funcionalidades locais menores que as equivalentes do 2.0.
 
 ## Desenvolvimento
 
-O runtime de produção usa Python 3.14. Os testes do core usam somente a
-biblioteca padrão:
+O runtime usa Python 3.14; o ambiente de desenvolvimento fixa versões no
+[guia de desenvolvimento](docs/DEVELOPMENT.md). Os testes do core usam unittest,
+com dependências opcionais instaladas pelo setup. Quando autorizado:
 
 ```bash
-python -m unittest discover -s packages/core/tests -v
+python scripts/dev.py check --tests
 ```
 
 O shell desktop está em [`apps/desktop`](apps/desktop/README.md). Ele usa
 Tauri + React/Vite; Node é necessário somente no fluxo de build. Consulte o
-README do shell para preparar as variáveis de desenvolvimento e iniciar:
+README do shell para conferir os pré-requisitos nativos e iniciar após o setup:
 
 ```powershell
 cd apps\desktop

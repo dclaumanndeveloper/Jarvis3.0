@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { wavChunks } from "./meetingAudio";
 import { MeetingMicrophone } from "./MeetingMicrophone";
 import { MeetingSuggestions, MeetingSuggestion } from "./MeetingSuggestions";
-import { MeetingFollowUp } from "./MeetingFollowUp";
+import { MeetingFollowUp } from "./MeetingFollowUpPanel";
 import type { MeetingRecord as Meeting } from "./meetingFollowUp";
 import { invoke } from "@tauri-apps/api/core";
 import { transcribeVoice, proposeTask, confirmNote, NoteProposal, listTasks, TaskItem } from "./core";
