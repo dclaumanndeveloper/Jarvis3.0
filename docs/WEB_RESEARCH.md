@@ -22,7 +22,8 @@ salvar preferências ou preparar prévia. Não depende de Ollama nem de um model
    autoriza uma requisição.
 5. A busca retorna até cinco fontes únicas, com URL copiável, título, trecho e
    horário de consulta. **Revisar leitura desta fonte** prepara outra aprovação;
-   não lê automaticamente as páginas retornadas.
+   clicar na URL também prepara essa revisão dentro do Jarvis, sem navegar ou
+   fazer envio imediato. Não lê automaticamente as páginas retornadas.
 6. A leitura mostra um extrato dos primeiros 1.200 caracteres e até 12.000
    caracteres de texto extraído, com indicação de corte. Isso é **extrato
    determinístico**, não uma síntese por IA nem verificação independente.
