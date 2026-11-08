@@ -33,7 +33,7 @@ class ResearchAPITests(OfflineCase):
         self.server.start()
         self.addCleanup(self.server.stop)
 
-    def request(self, path, payload=None, *, project=None, token=None):
+    def request(self, path, payload=None, *, project=None, token=None, headers_only=False):
         project = self.root.name if project is None else project
         if path == "/v1/research":
             path += "?project_id=" + project
@@ -41,6 +41,8 @@ class ResearchAPITests(OfflineCase):
             self.server.url + path,
             data=None
             if payload is None
+            else b""
+            if headers_only
             else json.dumps({**payload, "project_id": project}).encode(),
             headers={
                 "Authorization": "Bearer " + (self.server.token if token is None else token),
@@ -87,7 +89,9 @@ class ResearchAPITests(OfflineCase):
             ("/v1/research/proposals", {}),
             ("/v1/research/discard", {}),
         ):
-            self.assertEqual(self.request(path, payload, token="wrong")[0], 401)
+            # Authentication precedes body parsing. An unread POST body can
+            # cause a TCP reset on Windows after the server's early 401.
+            self.assertEqual(self.request(path, payload, token="wrong", headers_only=True)[0], 401)
             self.assertEqual(self.request(path, payload, project="other")[0], 409)
         self.assertEqual(self.fake.calls, [])
 
