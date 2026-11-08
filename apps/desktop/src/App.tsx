@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Schedules } from "./Schedules";
 import { Agenda } from "./Agenda";
 import { Vision } from "./Vision";
+import { Research } from "./Research";
 import { ConversationCommandReview } from "./ConversationCommandReview";
 import type { ConversationCommand, NoteReceipt } from "./core";
 import { TaskProgress } from "./TaskProgress";
@@ -26,7 +27,7 @@ const stateLabel: Record<Capability["state"], string> = {
   failed: "Falhou"
 };
 
-type View = "overview" | "conversation" | "notes" | "tasks" | "memory" | "system" | "meetings" | "productivity" | "health" | "vision";
+type View = "overview" | "conversation" | "notes" | "tasks" | "memory" | "system" | "meetings" | "productivity" | "health" | "vision" | "research";
 
 async function wavFromBlob(blob: Blob): Promise<number[]> {
   const context = new AudioContext(); const buffer = await context.decodeAudioData(await blob.arrayBuffer()); const samples = buffer.getChannelData(0); const output = new ArrayBuffer(44 + samples.length * 2); const view = new DataView(output);
@@ -341,6 +342,7 @@ export function App() {
     { id: "productivity", label: "Produtividade", hint: "Foco e caixa de entrada" },
     { id: "health", label: "Saúde", hint: "Treinos e Apple Saúde" },
     { id: "vision", label: "Visão", hint: "Imagem revisada, análise local" },
+    { id: "research", label: "Pesquisa", hint: "Web e fontes revisadas" },
     { id: "system", label: "Sistema", hint: "Backup e privacidade" }
   ];
 
@@ -356,6 +358,7 @@ export function App() {
         <p className="notice" role="status">{notice}</p>
       {activeView === "tasks" && <Schedules key={activeProjectId} />}
       {activeView === "vision" && activeProjectId && <Vision key={activeProjectId} projectId={activeProjectId} />}
+      {activeView === "research" && activeProjectId && <Research key={activeProjectId} projectId={activeProjectId} />}
       {activeView === "tasks" && <details open={agendaOpen} onToggle={event => setAgendaOpen(event.currentTarget.open)}><summary>Agenda — compromissos, horários e lembretes</summary>{agendaOpen && <Agenda key={activeProjectId} transcript={text} />}</details>}
       {activeView === "tasks" && <details open={plansOpen} onToggle={event => setPlansOpen(event.currentTarget.open)}><summary>Planos de execução MCP — revisar e acompanhar etapas</summary>{plansOpen && <ExecutionPlans key={activeProjectId} />}</details>}
       {activeView === "tasks" && <TaskProgress key={`progress-${activeProjectId}-${taskFocusId}`} tasks={tasks} onChanged={refresh} initialTaskId={taskFocusId} onOpenMeeting={id => { setMeetingFocusId(id); setActiveView("meetings"); }} />}

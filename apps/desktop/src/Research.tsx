@@ -1,0 +1,108 @@
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { confirmNote, type NoteProposal } from "./core";
+
+type Settings = { enabled: boolean; endpoint: string };
+type Preview = { request_id: string; payload_hash: string; kind: string; value: string; destination: string; expires_in: number };
+type Source = { url: string; title: string; excerpt: string; text: string; truncated: boolean; retrieved_at: string };
+type Status = { state: string; busy: boolean; message: string; settings: Settings | null; configuration_error: string | null; result: { kind: string; sources: Source[]; notice: string } | null };
+
+export function Research({ projectId }: { projectId: string }) {
+  const [status, setStatus] = useState<Status | null>(null);
+  const [settings, setSettings] = useState<Settings>({ enabled: false, endpoint: "" });
+  const [kind, setKind] = useState<"search" | "read">("search");
+  const [value, setValue] = useState("");
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [proposal, setProposal] = useState<NoteProposal | null>(null);
+  const [reviewedSettings, setReviewedSettings] = useState<Settings | null>(null);
+  const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false);
+  const [notice, setNotice] = useState(""), [deadline, setDeadline] = useState(0), [now, setNow] = useState(Date.now);
+  const active = useRef(false), working = useRef(false), reading = useRef(false), loaded = useRef(false);
+  const revision = useRef(0);
+  const api = <T,>(action: string, parameters: object = {}) => invoke<T>("web_research", { action, parameters: { ...parameters, project_id: projectId } });
+  async function refresh(sync = false) {
+    if (reading.current) return;
+    reading.current = true;
+    const version = revision.current;
+    try {
+      const next = await api<Status>("read");
+      if (!active.current || version !== revision.current) return;
+      setStatus(next);
+      if (next.settings && (!loaded.current || sync)) { setSettings(next.settings); loaded.current = true; }
+    } catch { if (active.current) setNotice("Não foi possível consultar a pesquisa. Verifique o core antes de repetir uma ação."); }
+    finally { reading.current = false; }
+  }
+  useEffect(() => {
+    active.current = true; void refresh();
+    const timer = setInterval(() => { setNow(Date.now()); void refresh(); }, 2000);
+    return () => { active.current = false; revision.current++; clearInterval(timer); void api("discard").catch(() => {}); };
+  }, [projectId]);
+  async function run(task: () => Promise<void>) {
+    if (working.current) return;
+    working.current = true; setBusy(true); setNotice("");
+    try { await task(); }
+    catch (error) { if (active.current) setNotice(String(error).slice(0, 400)); }
+    finally { working.current = false; if (active.current) setBusy(false); }
+  }
+  async function prepare(nextKind: "search" | "read" = kind, nextValue = value) {
+    await run(async () => {
+      const next = await api<Preview>("preview", { kind: nextKind, value: nextValue });
+      if (!active.current) return;
+      setPreview(next); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now());
+      setKind(nextKind); setValue(nextValue);
+    });
+  }
+  async function propose(action: "save" | "fetch") {
+    await run(async () => {
+      const next = await api<NoteProposal>("propose", action === "save" ? { action, settings } : { action, request_id: preview?.request_id, payload_hash: preview?.payload_hash });
+      if (!active.current) return;
+      setProposal(next); setUncertain(false); setReviewedSettings(action === "save" ? { ...settings } : null);
+    });
+  }
+  async function discard() {
+    await run(async () => {
+      revision.current++;
+      await api("discard");
+      if (!active.current) return;
+      setStatus(previous => previous ? { ...previous, result: null } : previous);
+      setPreview(null); setProposal(null); setReviewedSettings(null); setUncertain(false); await refresh();
+    });
+  }
+  const pending = !!preview || !!proposal;
+  const blocked = busy || pending || !!status?.busy;
+  const changed = JSON.stringify(settings) !== JSON.stringify(status?.settings);
+  const expired = !!preview && now >= deadline;
+  return <div className="research-layout">
+    <section><h2>Pesquisa com fontes</h2>
+      <p>Você escolhe a consulta ou uma URL pública. Cada envio exige revisão e confirmação. Não há login, formulários, downloads de arquivos, monitoramento ou execução de instruções de páginas.</p>
+      <p>O destino e seu provedor de rede podem registrar seu IP e a consulta/URL. Resultados ficam apenas em RAM; sair deste painel cancela o trabalho e descarta resultados e revisões. Auditoria registra domínio/estado, não o texto pesquisado.</p>
+      {status?.configuration_error && <p role="alert">{status.configuration_error}</p>}
+      <details open={!status?.settings?.enabled}><summary>Configurar acesso externo deste projeto</summary>
+        <fieldset disabled={blocked || !status || !!status.configuration_error}><legend>Sem acesso externo ao salvar</legend>
+          <label className="toggle"><input type="checkbox" checked={settings.enabled} onChange={e => setSettings({ ...settings, enabled: e.target.checked })} />Habilitar pesquisa e leitura externas</label>
+          <label>Endpoint SearXNG HTTPS (opcional para leitura de URL)<input value={settings.endpoint} maxLength={2048} placeholder="https://sua-instancia/search" onChange={e => setSettings({ ...settings, endpoint: e.target.value })} /></label>
+          <p>A instância deve permitir format=json; muitas instâncias públicas bloqueiam esse formato com HTTP 403. Sem credenciais, chaves de API ou endpoint local nesta etapa. O Jarvis não instala nem escolhe uma instância automaticamente.</p>
+          <button onClick={() => void propose("save")}>Revisar preferências de pesquisa</button>
+        </fieldset>
+      </details>
+      <fieldset disabled={blocked || !status?.settings?.enabled || changed}><legend>Uma consulta por confirmação</legend>
+        <label>Operação<select value={kind} onChange={e => { setKind(e.target.value as "search" | "read"); setValue(""); }}><option value="search">Buscar na web via SearXNG</option><option value="read">Ler uma URL HTTPS pública</option></select></label>
+        <label>{kind === "search" ? "Consulta de pesquisa" : "URL para leitura"}<textarea value={value} maxLength={kind === "search" ? 500 : 2048} onChange={e => setValue(e.target.value)} /></label>
+        <button disabled={!value.trim() || (kind === "search" && !settings.endpoint)} onClick={() => void prepare()}>Revisar envio externo</button>
+        {kind === "search" && !settings.endpoint && <p>Configure o endpoint ou selecione Ler uma URL. Não há buscador padrão.</p>}
+      </fieldset>
+      {preview && <aside className="proposal" aria-label="Prévia do envio externo"><h3>Dados exatos do envio</h3><p>Operação: {preview.kind === "search" ? "Busca SearXNG" : "Leitura de página"}</p><p className="research-url">Destino: {preview.destination}</p><pre className="note-content">{preview.value}</pre><p>Um GET HTTPS, até 20 segundos e 512 KiB. Sem seguir redirecionamentos, cookies, scripts ou recursos da página. DNS será validado somente após confirmar.</p><p>{expired ? "Prévia expirada: descarte e revise novamente." : `Validade: ${Math.max(0, Math.ceil((deadline - now) / 1000))} segundos.`}</p>{!proposal && <button disabled={busy || expired} onClick={() => void propose("fetch")}>Preparar aprovação deste envio</button>}</aside>}
+      {proposal && <aside className="proposal" aria-label="Aprovação de pesquisa"><h3>Confirmar uma única operação</h3><p>{proposal.summary}</p>{reviewedSettings && <pre className="note-content">{JSON.stringify(reviewedSettings, null, 2)}</pre>}<button disabled={busy || uncertain || expired} onClick={() => void run(async () => {
+        try {
+          const receipt = await confirmNote(proposal.approval_id);
+          if (!active.current) return;
+          setNotice(receipt.message); setProposal(null); setPreview(null); setReviewedSettings(null); await refresh(true);
+        } catch { if (active.current) { setUncertain(true); setNotice("Resultado da confirmação indisponível. O destino pode ter recebido o envio. Consulte o estado/auditoria antes de repetir; não haverá nova tentativa automática."); } }
+      })}>Confirmar operação de pesquisa</button></aside>}
+      <div className="row-actions">{(pending || status?.busy || status?.result || uncertain) && <button className="secondary" disabled={busy} onClick={() => void discard()}>{status?.busy ? "Cancelar consulta externa" : "Descartar revisões e resultados"}</button>}<button className="secondary" disabled={busy} onClick={() => void refresh()}>Atualizar estado da pesquisa</button></div>
+      <p role="status" aria-live="polite">{notice || status?.message || "Consultando estado local…"}</p>
+      <small>Pronta significa configurada, não conectividade comprovada. Sem síntese por IA: extratos e trechos têm limitações e podem conter alegações falsas.</small>
+    </section>
+    {status?.result && <section><h2>Fontes recebidas</h2><p>{status.result.notice}</p>{status.result.sources.length === 0 && <p>Nenhum resultado retornado; não significa ausência de informações na web.</p>}<ol className="research-sources">{status.result.sources.map((source, index) => <li key={source.url}><h3>[{index + 1}] {source.title}</h3><p className="research-url"><button type="button" role="link" className="source-link" disabled={blocked || changed} title="Revisar leitura no Jarvis; nenhum envio agora" onClick={() => void prepare("read", source.url)}>{source.url}</button></p><small>Recebido: {source.retrieved_at} · não é data de publicação.</small><p className="research-excerpt">{source.excerpt}</p>{source.text && <details><summary>Texto extraído {source.truncated ? "(limitado aos primeiros 12.000 caracteres)" : ""}</summary><pre className="note-content">{source.text}</pre></details>}{status.result?.kind === "search" && <button disabled={blocked || changed} onClick={() => void prepare("read", source.url)}>Revisar leitura desta fonte</button>}</li>)}</ol></section>}
+  </div>;
+}

@@ -21,6 +21,10 @@ e resumo local do dia. Consulte [Produtividade](docs/PRODUCTIVITY.md) para limit
 Em **Conversa**, [comandos locais](docs/CONVERSATION_COMMANDS.md) consultam notas,
 tarefas e agenda; escritas por texto ou voz já transcrita exigem um cartão de
 confirmação individual, sem depender de IA nem executar respostas de modelos.
+Em **Pesquisa**, [pesquisa web com fontes](docs/WEB_RESEARCH.md) é opt-in:
+SearXNG configurável e leitura de URLs HTTPS públicas, cada envio revisado e
+confirmado, resultados em RAM e cancelamento. Sem navegador autenticado ou IA
+executando instruções de páginas. Ler URL não exige configurar um buscador.
 Em **Tarefas → Agenda**, [compromissos e lembretes locais](docs/LOCAL_AGENDA.md)
 têm horário/fuso, repetição semanal e comandos de texto ou voz já transcrita,
 sempre com revisão e confirmação. Datas perdidas não são repetidas ao reiniciar.
