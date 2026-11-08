@@ -1,0 +1,478 @@
+"""Bounded native grammar: only direct user text becomes a sealed local review."""
+
+import hashlib
+import json
+import re
+import secrets
+import time
+from copy import deepcopy
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from .capabilities import CapabilityState
+from .receipts import EffectState, ExecutionReceipt
+from .turns import ActionProposal
+
+
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+class ConversationCommands:
+    _WRITES = re.compile(
+        r"^(?:(?:crie|criar|adicione|adicionar)\s+(?:uma?\s+)?(?:nota|tarefa|compromisso)\b|"
+        r"anote\b|anotar\b|lembre[- ]me\b|me lembre\b|"
+        r"(?:conclua|concluir|exclua|excluir|apague|apagar)\s+(?:a\s+)?(?:tarefa|nota)\b|"
+        r"(?:cancele|cancelar|adie|adiar|reagende|reagendar|retome|retomar)\s+(?:o\s+)?compromisso\b)",
+        re.I,
+    )
+    _READS = {
+        "minhas tarefas": "tasks",
+        "listar tarefas": "tasks",
+        "mostre minhas tarefas": "tasks",
+        "tarefas abertas": "open",
+        "tarefas concluídas": "completed",
+        "tarefas concluidas": "completed",
+        "minhas notas": "notes",
+        "listar notas": "notes",
+        "mostre minhas notas": "notes",
+        "minha agenda": "agenda",
+        "listar compromissos": "agenda",
+        "mostre meus compromissos": "agenda",
+    }
+    HELP = (
+        "Comandos locais: anote sua ideia; crie uma tarefa para estudar Rust amanhã; "
+        "lembre-me de beber água em 20 minutos; minhas tarefas; minhas notas; minha agenda; "
+        "buscar notas sobre assunto; buscar tarefas sobre assunto; abrir nota ID; "
+        "conclua tarefa nome exato ou ID; exclua tarefa nome exato ou ID; exclua nota ID. "
+        "Compromissos também aceitam criar/cancelar/adiar/reagendar/retomar compromisso. "
+        "Uma ação por mensagem, sempre revisar e confirmar. Datas relativas usam o fuso informado. "
+        "Use títulos entre aspas se palavras como 'amanhã' fizerem parte do título."
+    )
+
+    def __init__(self, workspace, capabilities, notes, tasks, agenda, *, clock=time.time):
+        self.project_id = workspace.name
+        self.capabilities, self.notes, self.tasks, self.agenda = capabilities, notes, tasks, agenda
+        self.clock, self._pending = clock, {}
+
+    @staticmethod
+    def normalize(text):
+        text = re.sub(r"^\s*jarvis[,\s]+", "", text, flags=re.I).strip()
+        return re.sub(r"^por favor[,\s]+", "", text, flags=re.I).strip()
+
+    def recognizes(self, text):
+        if not isinstance(text, str):
+            return False
+        text = self.normalize(text)
+        query = text.casefold().rstrip(".!? ")
+        text = re.sub(r"^(?:(?:não|nao)\s+)+", "", text, flags=re.I)
+        query = text.casefold().rstrip(".!? ")
+        return bool(
+            self._WRITES.match(text)
+            or query in self._READS
+            or query in {"ajuda comandos", "comandos locais", "sim", "confirmo", "pode executar"}
+            or re.match(
+                r"^(?:buscar|busque) (?:notas|tarefas)\b|^(?:abrir|abra) nota\b", text, re.I
+            )
+        )
+
+    def _require(self, capability):
+        service = {"notes": self.notes, "tasks": self.tasks, "agenda": self.agenda}[capability]
+        if (
+            service is None
+            or self.capabilities.status(capability).state is not CapabilityState.READY
+        ):
+            raise ValueError("Recurso local indisponível. Nenhuma ação foi executada.")
+        return service
+
+    def _today(self, zone):
+        if not isinstance(zone, str) or len(zone) > 100:
+            raise ValueError("Informe um fuso IANA para interpretar a data.")
+        try:
+            return datetime.fromtimestamp(self.clock(), ZoneInfo(zone)).date()
+        except (ValueError, KeyError) as exc:
+            raise ValueError("Fuso IANA inválido. Confira o fuso visível na conversa.") from exc
+
+    def _date(self, text, zone):
+        value = (
+            re.sub(r"^(?:para|até|ate)\s+", "", text.strip(), flags=re.I).casefold().rstrip(".!? ")
+        )
+        relative = {
+            "hoje": 0,
+            "amanhã": 1,
+            "amanha": 1,
+            "depois de amanhã": 2,
+            "depois de amanha": 2,
+        }
+        if value in relative:
+            return (self._today(zone) + timedelta(days=relative[value])).isoformat()
+        days = re.fullmatch(r"em (\d{1,3}) dias?", value)
+        if days:
+            if not 1 <= int(days[1]) <= 366:
+                raise ValueError("Prazo relativo entre 1 e 366 dias.")
+            return (self._today(zone) + timedelta(days=int(days[1]))).isoformat()
+        try:
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+                return datetime.strptime(value, "%Y-%m-%d").date().isoformat()
+            if re.fullmatch(r"\d{2}/\d{2}/\d{4}", value):
+                return datetime.strptime(value, "%d/%m/%Y").date().isoformat()
+        except ValueError as exc:
+            raise ValueError("Data inválida. Use AAAA-MM-DD ou DD/MM/AAAA.") from exc
+        raise ValueError(
+            "Prazo não reconhecido. Use amanhã, hoje, em N dias ou uma data explícita, sem horário."
+        )
+
+    def _task_fields(self, body, zone):
+        body = body.strip()
+        if "\n" in body or re.search(
+            r"(?:;|\be\b)\s*(?:crie|criar|anote|exclua|apague)\b", body, re.I
+        ):
+            raise ValueError("Uma tarefa por mensagem. Separe os pedidos antes de revisar.")
+        quoted = re.fullmatch(r'"([^"\n]+)"(?:\s+(.+))?', body, re.S)
+        if quoted:
+            title, due = quoted[1], self._date(quoted[2], zone) if quoted[2] else None
+        else:
+            match = re.search(
+                r"\s+((?:(?:para|até|ate)\s+)?(?:depois de amanh[ãa]|amanh[ãa]|hoje|"
+                r"\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4})[.!?]*|em \d{1,3} dias?[.!?]*)$",
+                body,
+                re.I,
+            )
+            title, due = (
+                (body[: match.start()].strip(), self._date(match[1], zone))
+                if match
+                else (body, None)
+            )
+            if not match and re.search(
+                r"\b(amanh[ãa]|hoje|ontem|às|as \d|para \d|em \d)\b", body, re.I
+            ):
+                raise ValueError(
+                    "Prazo incompleto/ambíguo. Informe data no fim ou título literal entre aspas."
+                )
+        if not title or len(title) > 500:
+            raise ValueError("Informe um título de tarefa de até 500 caracteres.")
+        return {"title": title, "due_date": due, "assignee": ""}
+
+    def _target(self, capability, query):
+        service = self._require(capability)
+        query = query.strip().strip('"')
+        items = service.list()
+        matches = [
+            item
+            for item in items
+            if (
+                len(query) >= 6
+                and re.fullmatch(r"[a-f0-9]+", query)
+                and item["id"].startswith(query)
+            )
+            or (capability == "tasks" and item["title"].casefold() == query.casefold())
+        ]
+        if len(matches) != 1:
+            raise ValueError(
+                "Alvo ausente/ambíguo. Liste e use ID único; não escolhi por aproximação."
+            )
+        return matches[0]
+
+    def _listing(self, capability, items):
+        total, items = len(items), items[:10]
+        if capability == "notes":
+            rows = [f"• {item['preview']} · ID {item['id']}" for item in items]
+        elif capability == "tasks":
+            rows = [
+                f"• {item['title']} · {item['status']}/{item['phase']} · "
+                f"prazo {item['due_date'] or 'sem prazo'} · ID {item['id']}"
+                for item in items
+            ]
+        else:
+            rows = [
+                f"• {item['spec']['message']} · {item['due_iso']} · "
+                f"{item['spec']['zone']} · {item['status']} · ID {item['id']}"
+                for item in items
+            ]
+        return (
+            "Consulta local, sem alterações:\n"
+            + ("\n".join(rows) if rows else "Nenhum registro encontrado.")
+            + (
+                f"\nMostrando 10 de {total}. Consulte o painel para os demais."
+                if total > 10
+                else ""
+            )
+        )
+
+    def prepare(self, text, zone=None):
+        try:
+            if not isinstance(text, str) or not text.strip() or len(text) > 10_000:
+                raise ValueError("Comando de 1 a 10.000 caracteres.")
+            result = self._prepare(self.normalize(text), zone)
+            if isinstance(result, str):
+                return {"routing": "query", "message": result}
+            return {
+                "routing": "proposal",
+                "message": "Preparei uma proposta para revisão. Nada foi executado. "
+                "Confirme no cartão da sessão atual; texto como 'sim' não confirma ações.",
+                "review": result,
+            }
+        except (ValueError, TypeError, OSError, KeyError, OverflowError) as exc:
+            return {
+                "routing": "clarification",
+                "message": str(exc)[:600] + " Nenhuma ação foi executada ou enviada à IA.",
+            }
+
+    def _prepare(self, text, zone):
+        query = text.casefold().rstrip(".!? ")
+        if re.match(r"^(não|nao)\s+", text, re.I):
+            return "Não executei nem preparei a ação negada."
+        if query in {"sim", "confirmo", "pode executar"}:
+            return "Texto não autoriza ações. Confirme a proposta exata pelo botão ou descarte-a."
+        if query in {"ajuda comandos", "comandos locais"}:
+            return self.HELP
+        if query in self._READS:
+            name = self._READS[query]
+            capability = "tasks" if name in {"open", "completed"} else name
+            service = self._require(capability)
+            items = list(service.snapshot()["items"] if capability == "agenda" else service.list())
+            if name in {"open", "completed"}:
+                items = [item for item in items if item["status"] == name]
+            return self._listing(capability, items)
+        search = re.fullmatch(
+            r"(?:buscar|busque) (notas|tarefas)(?: sobre)?\s+(.+)", text, re.I | re.S
+        )
+        if search:
+            capability = "notes" if search[1].casefold() == "notas" else "tasks"
+            if len(search[2]) > 200:
+                raise ValueError("Busca de até 200 caracteres.")
+            return self._listing(capability, list(self._require(capability).search(search[2])))
+        opened = re.fullmatch(r"(?:abrir|abra) nota\s+(.+)", text, re.I)
+        if opened:
+            item = self._target("notes", opened[1])
+            content = self.notes.read(item["id"])
+            if content is None:
+                raise ValueError("Nota não encontrada.")
+            if len(content) > 9500:
+                return (
+                    "Nota excede o limite da conversa. Abra-a no painel Notas. Nada foi truncado."
+                )
+            return f"Nota local {item['id']} (somente leitura):\n{content}"
+        self._expire()
+        if len(self._pending) >= 10:
+            raise ValueError(
+                "Limite de dez revisões; descarte as anteriores ou aguarde cinco minutos."
+            )
+        note = re.fullmatch(r"(?:anote|anotar)\b(?:\s+que\b)?\s*:?[\s]*(.*)", text, re.I | re.S)
+        if note is None:
+            note = re.fullmatch(
+                r"(?:crie|criar|adicione|adicionar)\s+(?:uma\s+)?nota(?:\s*:\s*|\s+)(.*)",
+                text,
+                re.I | re.S,
+            )
+        if note:
+            content = note[1].strip()
+            if not content:
+                raise ValueError("O que devo anotar? Informe o conteúdo completo.")
+            self._require("notes")
+            return self._seal("notes", "create", {"content": content}, {"content": content})
+        task = re.fullmatch(
+            r"(?:crie|criar|adicione|adicionar)\s+(?:uma\s+)?tarefa\s+(?:para\s+)?(.+)",
+            text,
+            re.I | re.S,
+        )
+        if task:
+            self._require("tasks")
+            fields = self._task_fields(task[1], zone)
+            return self._seal("tasks", "create", fields, {**fields, "time_zone": zone})
+        mutate = re.fullmatch(
+            r"(conclua|concluir|exclua|excluir|apague|apagar)\s+(?:a\s+)?(tarefa|nota)\s+(.+)",
+            text,
+            re.I | re.S,
+        )
+        if mutate:
+            action = "complete" if mutate[1].casefold() in {"conclua", "concluir"} else "delete"
+            capability = "tasks" if mutate[2].casefold() == "tarefa" else "notes"
+            if action == "complete" and capability != "tasks":
+                raise ValueError("Notas não têm estado de conclusão.")
+            target = self._target(capability, mutate[3])
+            if capability == "tasks":
+                if action == "complete" and (
+                    target["status"] != "open"
+                    or target["phase"] != "active"
+                    or any(not step["done"] for step in target["steps"])
+                ):
+                    raise ValueError(
+                        "Tarefa não pode ser concluída: confira estado e etapas no painel."
+                    )
+                parameters, binding, display = (
+                    {"task_id": target["id"]},
+                    fingerprint(target),
+                    target,
+                )
+            else:
+                content = self.notes.read(target["id"])
+                if content is None:
+                    raise ValueError("Nota não encontrada.")
+                parameters, binding, display = (
+                    {"note_id": target["id"]},
+                    fingerprint(content),
+                    {"id": target["id"], "content": content},
+                )
+            return self._seal(capability, action, parameters, display, binding=binding)
+        reminder = re.fullmatch(r"(?:lembre[- ]me|me lembre)(?: de)?\s+(.+)", text, re.I | re.S)
+        command = "criar compromisso " + reminder[1] if reminder else text
+        for original, canonical in {
+            "criar": "criar",
+            "cancelar": "cancelar",
+            "adiar": "adiar",
+            "reagendar": "reagendar",
+            "retomar": "retomar",
+            "crie": "criar",
+            "adicione": "criar",
+            "adicionar": "criar",
+            "cancele": "cancelar",
+            "adie": "adiar",
+            "reagende": "reagendar",
+            "retome": "retomar",
+        }.items():
+            command = re.sub(
+                rf"^{original}\s+(?:um\s+|o\s+)?compromisso\b",
+                canonical + " compromisso",
+                command,
+                flags=re.I,
+            )
+        if re.match(r"^(criar|cancelar|adiar|reagendar|retomar) compromisso\b", command, re.I):
+            agenda = self._require("agenda")
+            self._today(zone)
+            relative = re.search(
+                r"\s+(?:para\s+)?(depois de amanh[ãa]|amanh[ãa]|hoje) [àa]s (\d{2}:\d{2})[.!?]*$",
+                command,
+                re.I,
+            )
+            if relative:
+                command = (
+                    command[: relative.start()]
+                    + " para "
+                    + self._date(relative[1], zone)
+                    + " às "
+                    + relative[2]
+                )
+            command = command.rstrip(".!? ")
+            review = agenda.parse(command, zone)
+            parameters = {"draft_id": review["draft_id"], "draft_hash": review["draft_hash"]}
+            return self._seal(
+                "agenda",
+                "apply",
+                parameters,
+                {
+                    "operation": review["action"],
+                    "item": review["item"],
+                    "due_iso": review["due_iso"],
+                    "time_zone": zone,
+                },
+            )
+        raise ValueError(
+            "Comando incompleto/não suportado. Digite 'ajuda comandos' para os formatos aceitos."
+        )
+
+    def _seal(self, capability, action, parameters, display, binding=None):
+        value = {
+            "capability": capability,
+            "action": action,
+            "parameters": parameters,
+            "display": display,
+            "binding": binding,
+        }
+        identifier, signature = secrets.token_hex(16), fingerprint(value)
+        self._pending[identifier] = {
+            "value": deepcopy(value),
+            "hash": signature,
+            "expires": time.monotonic() + 300,
+        }
+        return {
+            "request_id": identifier,
+            "payload_hash": signature,
+            "capability": capability,
+            "action": action,
+            "data": deepcopy(display),
+            "expires_in": 300,
+        }
+
+    def summary(self, parameters):
+        value = self._draft(parameters)
+        return (
+            f"Comando local revisado: {value['capability']} / {value['action']}. "
+            "Executar somente os dados vinculados à prévia; sem outras ações."
+        )
+
+    def _draft(self, parameters):
+        self._expire()
+        item = self._pending.get(parameters.get("request_id"))
+        if (
+            not item
+            or item["hash"] != parameters.get("payload_hash")
+            or item["hash"] != fingerprint(item["value"])
+        ):
+            raise ValueError("Revisão expirada, descartada ou alterada.")
+        return item["value"]
+
+    def _release(self, item):
+        if item["value"]["capability"] == "agenda" and self.agenda:
+            self.agenda.discard_review(item["value"]["parameters"])
+
+    def _expire(self):
+        for key, item in list(self._pending.items()):
+            if item["expires"] <= time.monotonic():
+                self._release(self._pending.pop(key))
+
+    def discard(self, parameters):
+        item = self._pending.pop(parameters.get("request_id"), None)
+        if item:
+            self._release(item)
+
+    def discard_all(self):
+        for item in list(self._pending.values()):
+            self._release(item)
+        self._pending.clear()
+
+    def __call__(self, proposal):
+        if proposal.capability != "commands" or proposal.action != "apply":
+            return ExecutionReceipt(
+                EffectState.FAILED, "Comando local inválido.", {"execution_skipped": True}
+            )
+        item = None
+        try:
+            value = self._draft(proposal.parameters)
+            item = self._pending.pop(proposal.parameters["request_id"])
+            executor = self._require(value["capability"])
+            if value["binding"]:
+                if value["capability"] == "tasks":
+                    current = next(
+                        (
+                            task
+                            for task in self.tasks.list()
+                            if task["id"] == value["parameters"]["task_id"]
+                        ),
+                        None,
+                    )
+                else:
+                    current = self.notes.read(value["parameters"]["note_id"])
+                if current is None or fingerprint(current) != value["binding"]:
+                    raise ValueError(
+                        "Alvo mudou desde a revisão. Atualize e prepare nova proposta."
+                    )
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            if item:
+                self._release(item)
+            return ExecutionReceipt(EffectState.FAILED, str(exc)[:600], {"execution_skipped": True})
+        try:
+            # Delegate exceptions reach CoreRuntime and remain UNCERTAIN: an
+            # executor may have changed data before failing.
+            return executor(
+                ActionProposal(
+                    value["capability"],
+                    value["action"],
+                    value["parameters"],
+                    "Ação local explicitamente revisada na conversa.",
+                    id=proposal.id,
+                )
+            )
+        finally:
+            if item:
+                self._release(item)

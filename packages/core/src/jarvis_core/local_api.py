@@ -32,6 +32,7 @@ from .memory_maintenance import MemoryMaintenance
 from .workouts import Workouts
 import csv
 import sqlite3
+import time
 
 
 class LocalApiError(ValueError):
@@ -70,7 +71,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -95,6 +96,8 @@ class LocalApiServer:
         self._semantic = semantic
         self._agenda = agenda
         self._vision = vision
+        self._commands = commands
+        self._command_requests = {}
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -122,6 +125,7 @@ class LocalApiServer:
             raise LocalApiError("API local já está iniciada.")
         server = _LocalHTTPServer((self._host, self._port), self._handler())
         def tick():
+            self._expire_commands()
             if self._vision is not None:
                 self._vision.publish()
                 self._vision.drain_audit(self._runtime.record_scheduled_effect)
@@ -175,6 +179,21 @@ class LocalApiServer:
         if self._vision is not None:
             self._vision.close()
             self._vision.drain_audit(self._runtime.record_scheduled_effect)
+        if self._commands is not None:
+            self._commands.discard_all()
+
+    def _expire_commands(self):
+        if self._commands is None: return
+        self._commands._expire()
+        for identifier, item in list(self._command_requests.items()):
+            if item["expires"] <= time.monotonic():
+                self._command_requests.pop(identifier, None)
+                self._note_requests.pop(identifier, None)
+                self._commands.discard(item["request"].proposal.parameters)
+                try:
+                    receipt = self._runtime.cancel_request(item["request"], expired=True)
+                    self._runtime.command_feedback(item["turn_id"], receipt)
+                except (ValueError, OSError, sqlite3.Error): pass
 
     def _handler(self):
         outer = self
@@ -714,6 +733,8 @@ class LocalApiServer:
                     return self._create_update_proposal()
                 if route.path == "/v1/task-deletions":
                     return self._create_delete_task_proposal()
+                if route.path.startswith("/v1/conversation-commands/") and route.path.endswith(("/confirm", "/discard")):
+                    return self._conversation_command(route.path)
                 if route.path.startswith("/v1/note-proposals/") and route.path.endswith("/confirm"):
                     return self._confirm_note(route.path)
                 if route.path.startswith("/v1/note-deletions/") and route.path.endswith("/confirm"):
@@ -739,6 +760,14 @@ class LocalApiServer:
                 context_id = payload.get("context_id") if isinstance(payload, dict) else None
                 if context_id is not None and not isinstance(context_id, str):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
+                if outer._commands is not None and payload.get("project_id") is not None and payload["project_id"] != outer._commands.project_id:
+                    return self._json(HTTPStatus.CONFLICT, {"error": "command_project_changed"})
+                if outer._commands is not None and outer._commands.recognizes(text):
+                    if payload.get("project_id") != outer._commands.project_id:
+                        return self._json(HTTPStatus.CONFLICT, {"error": "command_project_changed"})
+                    if context_id is not None and context_id not in outer._confirmed_contexts:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
+                    return self._native_turn(text, payload.get("time_zone"))
                 context = "" if context_id is None else outer._confirmed_contexts.pop(context_id, None)
                 if context is None:
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
@@ -746,10 +775,63 @@ class LocalApiServer:
                     result = outer._runtime.process_turn(text, context=context)
                 except (TypeError, ValueError):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_turn"})
-                self._json(HTTPStatus.CREATED, {"id": result.turn.id, "status": result.turn.status, "response": {
+                self._json(HTTPStatus.CREATED, {"id": result.turn.id, "status": result.turn.status, "context_consumed": context_id is not None, "response": {
                     "id": result.response.id, "turn_id": result.response.turn_id, "role": result.response.role,
                     "content": result.response.content, "kind": result.response.kind,
                 }})
+
+            def _native_turn(self, text, zone):
+                if not isinstance(text, str) or not text.strip() or len(text) > 10_000:
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_turn"})
+                outer._expire_commands()
+                outcome = outer._commands.prepare(text, zone)
+                request, review = None, outcome.get("review")
+                try:
+                    if review:
+                        parameters = {"request_id": review["request_id"], "payload_hash": review["payload_hash"]}
+                        turn = outer._runtime.receive("Ação local revisada na conversa")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("commands", "apply", parameters, outer._commands.summary(parameters)))
+                    result = outer._runtime.process_local_reply(text, outcome["message"])
+                except (ValueError, OSError, sqlite3.Error):
+                    if review: outer._commands.discard({"request_id": review["request_id"]})
+                    if request:
+                        try: outer._runtime.cancel_request(request)
+                        except (ValueError, OSError, sqlite3.Error): pass
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "native_command_unavailable"})
+                command = None
+                if request:
+                    outer._note_requests[request.approval_id] = request
+                    outer._command_requests[request.approval_id] = {"request": request, "turn_id": result.turn.id, "expires": time.monotonic() + 300}
+                    command = {"approval": self._approval_payload(request), "preview": {key: review[key] for key in ("capability", "action", "data")}, "project_id": outer._commands.project_id, "expires_in": 300}
+                return self._json(HTTPStatus.CREATED, {"id": result.turn.id, "status": result.turn.status, "routing": outcome["routing"], "context_consumed": False, "command": command, "response": {"id": result.response.id, "turn_id": result.turn.id, "role": result.response.role, "content": result.response.content, "kind": result.response.kind}})
+
+            def _conversation_command(self, path):
+                payload = self._body()
+                if payload is None: return
+                if outer._commands is None or payload.get("project_id") != outer._commands.project_id:
+                    return self._json(HTTPStatus.CONFLICT, {"error": "command_project_changed"})
+                outer._expire_commands()
+                identifier = path.rsplit("/", 1)[0].rsplit("/", 1)[-1]
+                item = outer._command_requests.get(identifier)
+                token = payload.get("token")
+                if not item or not isinstance(token, str) or not compare_digest(token, item["request"].token):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
+                # Retire the public route before dispatch: retry cannot repeat an effect.
+                outer._command_requests.pop(identifier, None)
+                outer._note_requests.pop(identifier, None)
+                try:
+                    if path.endswith("/discard"):
+                        outer._commands.discard(item["request"].proposal.parameters)
+                        receipt = outer._runtime.cancel_request(item["request"])
+                    else: receipt = outer._runtime.confirm_and_execute(item["request"])
+                except (ValueError, OSError, sqlite3.Error):
+                    return self._json(HTTPStatus.CONFLICT, {"error": "command_result_unavailable", "message": "Resultado indisponível; confira os dados e auditoria antes de repetir."})
+                finally:
+                    outer._commands.discard(item["request"].proposal.parameters)
+                recorded = True
+                try: outer._runtime.command_feedback(item["turn_id"], receipt)
+                except (ValueError, OSError, sqlite3.Error): recorded = False
+                return self._json(HTTPStatus.OK, {"id": receipt.id, "state": receipt.state, "message": receipt.message, "history_recorded": recorded})
 
             def _create_context_proposal(self) -> None:
                 payload = self._body()
@@ -865,7 +947,10 @@ class LocalApiServer:
                 if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
-                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings"}}
+                if outer._commands:
+                    outer._commands.discard_all()
+                    outer._command_requests.clear()
+                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings", "commands"}}
                 if outer._vision: outer._vision.publish()
                 if outer._agenda:
                     for summary, receipt in outer._agenda.recover():
@@ -895,6 +980,8 @@ class LocalApiServer:
                 payload = self._body()
                 token = payload.get("token") if isinstance(payload, dict) else None
                 request = outer._note_requests.get(approval_id)
+                if request and request.proposal.capability == "commands":
+                    return self._json(HTTPStatus.CONFLICT, {"error": "use_conversation_confirmation"})
                 if request is None or not isinstance(token, str) or not compare_digest(token, request.token):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
                 try:

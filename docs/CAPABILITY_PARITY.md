@@ -15,7 +15,7 @@ explícita.
 
 | Capacidade do Jarvis 2.0 | Estado no Jarvis 3.0 | Limite ou regra de migração |
 | --- | --- | --- |
-| Conversa, histórico e turnos | **Parcial** | Há histórico SQLite, respostas determinísticas, cálculos restritos e Ollama opcional. Não há o roteamento completo, aprendizado ou a composição de provedores do 2.0. |
+| Conversa, histórico e turnos | **Parcial** | Há histórico SQLite, respostas determinísticas, cálculos restritos e Ollama opcional. [Comandos nativos](CONVERSATION_COMMANDS.md) de notas/tarefas/agenda usam texto ou voz já transcrita, consultas locais e confirmação individual para escrita, sem ferramentas escolhidas por modelos. Não há roteamento geral, aprendizado ou composição de provedores do 2.0. |
 | Aprovação, recibos e auditoria | **Migrada para ações locais** | Proposta → aprovação de uso único → executor → recibo/auditoria. Uma capability indisponível não executa. Isto ainda não cobre os adaptadores externos do 2.0. |
 | Notas locais | **Migrada** | Criar, listar, abrir, buscar e excluir exigem fluxo local e confirmação para escrita/exclusão. |
 | Tarefas locais | **Parcial** | CRUD, prazo/filtros/agenda, responsável, etapas, pausa/cancelamento/retomada, tarefas de reuniões e planos MCP lineares com confirmação/revisão por etapa. IA local pode sugerir rascunho somente com objetivo/catálogo selecionados. Sem verificação automática de efeitos ou execução autônoma. |

@@ -1,0 +1,75 @@
+# Comandos locais na conversa
+
+Em **Conversa**, texto digitado ou revisado após transcrição pode consultar
+notas, tarefas e agenda sem Ollama. Uma gramática determinística reconhece
+pedidos diretos; não executa ferramentas a partir de respostas de modelos,
+memória, documentos ou mensagens antigas. Conversa livre continua no responder
+existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
+
+## Exemplos e revisão
+
+| Pedido | Resultado |
+| --- | --- |
+| `minhas tarefas`, `tarefas abertas`, `tarefas concluídas` | Consulta local |
+| `minhas notas`, `minha agenda` | Consulta local |
+| `buscar notas sobre reunião`, `buscar tarefas sobre relatório` | Busca textual |
+| `abrir nota ID` | Conteúdo da nota selecionada |
+| `anote minha ideia` | Proposta para criar uma nota |
+| `crie uma tarefa para estudar Rust amanhã` | Proposta com título e prazo |
+| `conclua tarefa ID`, `exclua tarefa ID`, `exclua nota ID` | Proposta sobre um alvo específico |
+| `lembre-me de beber água em 20 minutos` | Proposta de lembrete local |
+| `ajuda comandos` | Formatos disponíveis |
+
+Tarefas aceitam nome exato único ou ID/prefixo único de pelo menos seis
+caracteres; nomes ambíguos pedem esclarecimento. Abrir/excluir notas exige ID.
+Listas mostram até dez itens e informam quando existem mais. Comandos de agenda
+reutilizam os formatos de [agenda local](LOCAL_AGENDA.md), incluindo criar,
+cancelar, adiar, reagendar e retomar compromisso.
+
+Escritas não acontecem ao enviar a mensagem. Um cartão mostra a operação e os
+dados completos; **Confirmar somente este comando** autoriza uma única ação.
+**Descartar comando** invalida a aprovação. `sim` e `confirmo` nunca autorizam
+ações. Para alterar o pedido, descarte e envie uma nova mensagem. Consultas e
+prévias permanecem no histórico mesmo após descarte; isso não equivale a criar
+uma nota ou tarefa. Consulte a política de histórico/backup antes de enviar
+conteúdo sensível.
+
+## Datas e limites
+
+O fuso IANA fica visível/editável na conversa. Datas relativas de tarefas usam
+esse fuso, não o relógio civil do servidor: hoje, amanhã, depois de amanhã ou
+em 1–366 dias. Datas explícitas aceitam `AAAA-MM-DD` ou `DD/MM/AAAA`, sem horário.
+Use aspas no título quando palavras como `amanhã` forem literais. Agenda mantém
+seu contrato de horários/fusos e a prévia exibe o item e a data resolvida.
+Pedidos incompletos, datas inválidas e múltiplas tarefas não são adivinhados.
+Notas guardam o restante do texto literalmente, nunca como subcomandos.
+
+A entrada é limitada a 10.000 caracteres. Há no máximo dez revisões nativas
+pendentes por projeto, com validade de cinco minutos. O contexto de memória
+confirmado não é usado nem consumido por comandos nativos; continua disponível
+para a próxima conversa comum. Não há escuta contínua, envio automático da voz,
+shell, ferramentas externas ou composição de várias ações nesta entrega.
+
+## Fronteiras e persistência
+
+O core sela os parâmetros em RAM e registra a proposta no runtime. O proxy Rust
+retém o token de aprovação; JavaScript recebe somente dados de apresentação e
+IDs. A confirmação exige projeto, token e revisão válidos; o executor revalida
+capacidade e alvo. Alterar uma tarefa/nota após preparar sua ação invalida o alvo.
+O executor existente produz recibo e auditoria. Falha após possível efeito pode
+ser `uncertain`; não há repetição automática nem nova confirmação pela UI.
+
+Troca de projeto, restauração e reinício invalidam revisões; carregar o histórico
+não as recria. A expiração/descarte revoga a aprovação e registra o cancelamento.
+Uma falha ao atualizar histórico não altera um recibo já confirmado.
+Não há dependência, tabela ou formato de backup novo: histórico, propostas e
+recibos usam o armazenamento atual; nonces/tokens não são restaurados do ZIP.
+
+## Evidências
+
+Testes sintéticos de domínio/API cobrem reconhecimento, consultas, datas/fusos,
+ambiguidades, integridade de alvos, uso único, descarte/expiração, isolamento,
+restauração, contexto, falhas e recibos incertos. A interface foi exercitada em
+Chromium com IPC falso, inclusive clique duplo, resposta atrasada após troca de
+projeto e tela estreita. Isso não valida GUI nativa, microfone, Whisper ou Ollama
+reais. Compilação Rust depende da matriz Linux/Windows da CI.
