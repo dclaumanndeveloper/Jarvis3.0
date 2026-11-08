@@ -2,6 +2,8 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Schedules } from "./Schedules";
 import { Agenda } from "./Agenda";
 import { Vision } from "./Vision";
+import { ConversationCommandReview } from "./ConversationCommandReview";
+import type { ConversationCommand, NoteReceipt } from "./core";
 import { TaskProgress } from "./TaskProgress";
 import { ProjectNotebook } from "./ProjectNotebook";
 import { LocalAISettings } from "./LocalAISettings";
@@ -35,6 +37,10 @@ async function wavFromBlob(blob: Blob): Promise<number[]> {
 
 export function App() {
   const [activeView, setActiveView] = useState<View>("overview");
+  const [command, setCommand] = useState<(ConversationCommand & { origin_epoch: number; expires_at: number }) | null>(null);
+  const [commandZone, setCommandZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  const conversationEpoch = useRef(0);
+  const submitting = useRef(false);
   const [taskFocusId, setTaskFocusId] = useState("");
   const [meetingFocusId, setMeetingFocusId] = useState("");
   const [plansOpen, setPlansOpen] = useState(false);
@@ -136,6 +142,7 @@ export function App() {
       return;
     }
     if (projectId === activeProjectId) return;
+    conversationEpoch.current++;
     setSwitchingProject(true);
     try {
       const project = await activateProject(projectId);
@@ -145,6 +152,8 @@ export function App() {
       setMemoryEntries(null);
       setManagedMemory([]);
       setActiveProjectId(project.id);
+      setCommand(null);
+      setText("");
       setTaskFocusId(""); setMeetingFocusId("");
       setPlansOpen(false);
       setAgendaOpen(false);
@@ -169,7 +178,7 @@ export function App() {
   async function onRoutineTask(id:string){try{setRoutineProposal(await proposeRoutineTask(id));setRoutineMode("task");setNotice("Confirme para criar a tarefa da rotina.");}catch{setNotice("Não foi possível preparar a tarefa.");}}
   async function onConfirmRoutine(){if(!routineProposal||!routineMode)return;try{const r=routineMode==="create"?await confirmRoutineCreation(routineProposal.approval_id):await confirmRoutineTask(routineProposal.approval_id);setNotice(r.message);setRoutineProposal(null);setRoutineMode(null);setRoutineTitle("");setRoutines(await listRoutines());await refreshTasks();}catch{setNotice("A aprovação da rotina falhou ou expirou.");}}
   async function onPreviewBackup() { if (!backupPath.trim()) return; try { setBackupPreview(await previewBackup(backupPath.trim())); setNotice("Prévia validada. Confirme para restaurar."); } catch { setBackupPreview(null); setNotice("Backup inválido ou inacessível."); } }
-  async function onRestoreBackup() { if (!backupPreview) return; try { const value=await restoreBackup(backupPath.trim()); setBackupPreview(null); setNotice(`Restauração concluída. Backup de segurança: ${value.safety_backup}`); await refresh(); } catch { setNotice("A restauração falhou; seus dados atuais não foram confirmados como alterados."); } }
+  async function onRestoreBackup() { if (!backupPreview) return; try { const value=await restoreBackup(backupPath.trim()); setBackupPreview(null); conversationEpoch.current++; setCommand(null); setConfirmedContextId(null); setNotice(`Restauração concluída. Backup de segurança: ${value.safety_backup}`); await refresh(); } catch { setNotice("A restauração falhou; seus dados atuais não foram confirmados como alterados."); } }
 
   async function onProposeTask(event: FormEvent) {
     event.preventDefault(); if (!taskTitle.trim() || busy) return;
@@ -289,21 +298,37 @@ export function App() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     const request = text.trim();
-    if (!request || busy) return;
+    if (!request || !activeProjectId || busy || switchingProject || command || submitting.current) return;
+    const epoch = conversationEpoch.current;
+    submitting.current = true;
     setBusy(true);
     try {
-      const turn = await submitTurn(request, confirmedContextId ?? undefined);
+      const turn = await submitTurn(request, confirmedContextId ?? undefined, activeProjectId, commandZone);
+      if (epoch !== conversationEpoch.current) return;
       setMessages((current) => [...current, {
         id: `${turn.id}-user`, turn_id: turn.id, role: "user", content: request, kind: "deterministic"
       }, turn.response]);
       setText("");
-      setConfirmedContextId(null);
-      setNotice(`Turno ${turn.id.slice(0, 8)} respondido localmente; nenhuma ação foi executada.`);
+      if (turn.context_consumed !== false) setConfirmedContextId(null);
+      setCommand(turn.command ? { ...turn.command, origin_epoch: epoch, expires_at: Date.now() + turn.command.expires_in * 1000 } : null);
+      setNotice(turn.command ? "Comando local preparado; revise o cartão. Nenhuma ação executada." : turn.routing ? "Consulta/esclarecimento local; nenhuma alteração executada. Contexto selecionado não foi usado." : `Turno ${turn.id.slice(0, 8)} respondido; sem ações automáticas.`);
     } catch {
-      setNotice("Não foi possível enviar o turno ao core local.");
+      if (epoch === conversationEpoch.current) setNotice("Não foi possível enviar o turno ao core local. Confira o histórico antes de repetir.");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
+  }
+
+  async function onCommandFinished(receipt: NoteReceipt | null, epoch: number) {
+    if (epoch !== conversationEpoch.current) return;
+    setCommand(null);
+    setNotice(receipt ? receipt.message + (receipt.history_recorded === false ? " O histórico não pôde ser atualizado; confira dados e auditoria." : "") : "Revisão fechada; confira os dados/auditoria antes de repetir se a confirmação foi interrompida.");
+    try {
+      const [history, nextNotes, nextTasks, activity] = await Promise.all([getConversationHistory(), listNotes(), listTasks(), getAuditLog()]);
+      if (epoch !== conversationEpoch.current) return;
+      setMessages(history); setNotes(nextNotes); setTasks(nextTasks); setAuditEntries(activity);
+    } catch { if (epoch === conversationEpoch.current) setNotice("Resultado recebido ou revisão fechada, mas a atualização dos painéis falhou. Confira o estado antes de repetir."); }
   }
 
   const navigation: { id: View; label: string; hint: string }[] = [
@@ -352,7 +377,7 @@ export function App() {
           <section className="wide"><h2>Busca rápida</h2><form className="inline-form" onSubmit={onSearch}><input value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Buscar notas e tarefas" maxLength={200} /><button type="submit">Buscar</button></form>{searchResult && <div className="search-results"><p><strong>Notas</strong> {searchResult.notes.map((item) => item.preview).join(" · ") || "nenhuma"}</p><p><strong>Tarefas</strong> {searchResult.tasks.map((item) => item.title).join(" · ") || "nenhuma"}</p></div>}</section>
         </div>}
 
-{activeView === "conversation" && <div className="conversation-layout"><section className="conversation-panel"><div className="section-heading"><div><h2>Conversa</h2><p>Revise antes de enviar. Nenhuma ação externa é automática.</p></div><span className="live-chip"><i /> LOCAL</span></div><div className="conversation" aria-live="polite">{messages.length === 0 ? <p>Nenhuma conversa anterior nesta sessão.</p> : messages.map((message) => <article key={message.id} className={`message message-${message.role}`}><strong>{message.role === "user" ? "Você" : "Jarvis"}</strong>{message.role === "assistant" && <small>{message.kind === "local_ai_context" ? "IA local · contexto confirmado utilizado" : message.kind === "local_ai" ? "IA local · Ollama" : "Resposta local"}</small>}<p>{message.content}</p>{message.role === "assistant" && <button type="button" className="secondary small" onClick={() => void onSpeak(message.content)} disabled={speaking}>{speaking ? "Reproduzindo…" : "Ouvir"}</button>}</article>)}</div><form className="composer" onSubmit={onSubmit}><textarea aria-label="Mensagem para Jarvis" value={text} onChange={(event) => setText(event.target.value)} placeholder="O que você deseja fazer?" maxLength={10_000} /><div><button type="submit" disabled={busy || !text.trim()}>{busy ? "Enviando…" : "Enviar mensagem"}</button></div></form></section>
+{activeView === "conversation" && <div className="conversation-layout"><section className="conversation-panel"><div className="section-heading"><div><h2>Conversa</h2><p>Revise antes de enviar. Nenhuma ação externa é automática.</p></div><span className="live-chip"><i /> LOCAL</span></div><div className="conversation" aria-live="polite">{messages.length === 0 ? <p>Nenhuma conversa anterior nesta sessão.</p> : messages.map((message) => <article key={message.id} className={`message message-${message.role}`}><strong>{message.role === "user" ? "Você" : "Jarvis"}</strong>{message.role === "assistant" && <small>{message.kind === "local_ai_context" ? "IA local · contexto confirmado utilizado" : message.kind === "local_ai" ? "IA local · Ollama" : "Resposta local"}</small>}<p>{message.content}</p>{message.role === "assistant" && <button type="button" className="secondary small" onClick={() => void onSpeak(message.content)} disabled={speaking}>{speaking ? "Reproduzindo…" : "Ouvir"}</button>}</article>)}</div>{command && <ConversationCommandReview key={command.approval.approval_id} command={command} disabled={busy || switchingProject} expiresAt={command.expires_at} onFinished={receipt => onCommandFinished(receipt, command.origin_epoch)} />}<details><summary>Comandos locais por texto ou voz transcrita</summary><p>Ex.: “crie uma tarefa para estudar Rust amanhã”, “anote minha ideia”, “minha agenda”, “lembre-me de beber água em 20 minutos”. Consultas não alteram dados; escritas exigem o cartão de confirmação. Digite “ajuda comandos” para outros formatos. Contexto de memória não é usado por comandos locais.</p></details><form className="composer" onSubmit={onSubmit}><label className="command-zone">Fuso IANA para datas e horários dos comandos<input value={commandZone} maxLength={100} disabled={busy || !!command || switchingProject} onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} onChange={event => setCommandZone(event.target.value)} /></label><textarea disabled={busy || !!command || switchingProject} aria-label="Mensagem para Jarvis" value={text} onChange={(event) => setText(event.target.value)} placeholder="O que você deseja fazer?" maxLength={10_000} /><div><button type="submit" disabled={busy || !!command || switchingProject || !activeProjectId || !text.trim()}>{busy ? "Enviando…" : "Enviar mensagem"}</button></div></form></section>
           <aside className="context-dock"><h2>Voz e contexto</h2><p>{voiceDetail}</p><label className="toggle"><input type="checkbox" checked={voiceEnabled} onChange={(event) => void onVoiceEnabled(event.target.checked)} /> Microfone local</label><button type="button" disabled={!voiceEnabled} onPointerDown={() => void startRecording()} onPointerUp={stopRecording} onPointerLeave={stopRecording}>{recording ? "Gravando… solte" : "Segure para falar"}</button><hr /><p>{speechDetail}</p><small>Use “Ouvir” em uma resposta. Nada é reproduzido automaticamente.</small>{confirmedContextId && <div className="proposal"><strong>Contexto pronto</strong><p>Será usado somente na próxima mensagem.</p><button type="button" className="secondary small" onClick={() => void onDiscardContext()}>Remover</button></div>}</aside></div>}
 
         {activeView === "notes" && <div className="split-view"><section><h2>Nova nota</h2><form onSubmit={onProposeNote}><textarea id="note" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Registre algo para consultar depois…" maxLength={10_000} /><button type="submit" disabled={busy || !note.trim() || proposal !== null}>Preparar nota</button></form>{proposal && <div className="proposal"><p>{proposal.summary}</p><button type="button" onClick={() => void onConfirmNote()} disabled={busy}>Confirmar e salvar</button></div>}</section><section><h2>Notas salvas</h2><ul className="saved-notes">{notes.length === 0 ? <li>Nenhuma nota salva.</li> : notes.map((saved) => <li key={saved.id}><button type="button" onClick={() => void onOpenNote(saved.id)}>{saved.preview || "Nota sem texto"}</button><button type="button" className="danger small" onClick={() => void onProposeDeletion(saved.id)} disabled={busy || deleteProposal !== null}>Excluir</button></li>)}</ul>{openedNote && <pre className="note-content">{openedNote}</pre>}{deleteProposal && <div className="proposal"><p>{deleteProposal.summary}</p><button type="button" className="danger" onClick={() => void onConfirmDeletion()} disabled={busy}>Confirmar exclusão</button></div>}</section></div>}

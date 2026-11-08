@@ -20,6 +20,8 @@ class StorageError(RuntimeError):
 
 
 class RuntimeStore(Protocol):
+    def append_message(self, message: ConversationMessage) -> None: ...
+    def invalidate_approval(self, approval_id: str) -> None: ...
     def save_turn(self, turn: Turn) -> None: ...
 
     def get_turn(self, turn_id: str) -> Turn | None: ...
@@ -62,6 +64,12 @@ class InMemoryRuntimeStore:
     def complete_conversation(self, turn: Turn, messages: tuple[ConversationMessage, ...]) -> None:
         self.turns[turn.id] = turn
         self.messages.extend(messages)
+
+    def append_message(self, message: ConversationMessage) -> None:
+        self.messages.append(message)
+
+    def invalidate_approval(self, approval_id: str) -> None:
+        if self.approvals.get(approval_id) == "issued": self.approvals[approval_id] = "invalidated"
 
     def recent_messages(self, limit: int = 100) -> tuple[ConversationMessage, ...]:
         if not 1 <= limit <= 100:
@@ -285,6 +293,14 @@ class SQLiteRuntimeStore:
     def invalidate_pending_approvals(self) -> None:
         with self._connection() as connection, connection:
             connection.execute("UPDATE approval_audit SET state='invalidated', updated_at=? WHERE state='issued'", (self._now(),))
+
+    def invalidate_approval(self, approval_id: str) -> None:
+        with self._connection() as connection, connection:
+            connection.execute("UPDATE approval_audit SET state='invalidated', updated_at=? WHERE id=? AND state='issued'", (self._now(), approval_id))
+
+    def append_message(self, message: ConversationMessage) -> None:
+        with self._connection() as connection, connection:
+            connection.execute("INSERT INTO messages(id, turn_id, role, content, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)", (message.id, message.turn_id, message.role, message.content, message.kind, self._now()))
 
     def receipts_for_turn(self, turn_id: str) -> tuple[ExecutionReceipt, ...]:
         with self._connection() as connection:

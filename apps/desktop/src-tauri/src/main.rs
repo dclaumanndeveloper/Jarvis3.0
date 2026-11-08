@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::State;
 mod voice_settings;
 
@@ -52,6 +52,7 @@ struct AppState {
     startup_error: String,
     core: Mutex<Option<CoreClient>>,
     note_approvals: Mutex<HashMap<String, NoteApproval>>,
+    command_approvals: Mutex<HashMap<String, CommandApproval>>,
     context_approvals: Mutex<HashMap<String, ContextApproval>>,
     memory_approvals: Mutex<HashMap<String, ContextApproval>>,
     process: Mutex<Option<CoreProcess>>,
@@ -70,12 +71,30 @@ struct CoreHealth {
     capabilities: Vec<Capability>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize)]
 struct TurnCreated {
     id: String,
     status: String,
     response: ConversationMessage,
+    command: Option<ConversationCommand>,
+    routing: Option<String>,
+    context_consumed: bool,
 }
+
+#[derive(Deserialize)]
+struct TurnCreatedWire {
+    id: String,
+    status: String,
+    response: ConversationMessage,
+    command: Option<ConversationCommandWire>,
+    routing: Option<String>,
+    context_consumed: Option<bool>,
+}
+#[derive(Deserialize)]
+struct ConversationCommandWire { approval: NoteApprovalWire, preview: serde_json::Value, project_id: String, expires_in: u64 }
+#[derive(Serialize)]
+struct ConversationCommand { approval: NoteProposal, preview: serde_json::Value, project_id: String, expires_in: u64 }
+struct CommandApproval { token: String, project_id: String, expires: Instant }
 
 #[derive(Serialize, Deserialize)]
 struct ConversationMessage {
@@ -96,6 +115,10 @@ struct TurnRequest<'a> {
     text: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     context_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_zone: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -386,6 +409,7 @@ async fn activate_project(state: State<'_, AppState>, project_id: String) -> Res
     let old_process = process.replace(next_process);
     *state.core.lock().map_err(|_| "Estado do core indisponível.")? = Some(next_client);
     state.note_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.clear();
+    state.command_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.clear();
     state.context_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.clear();
     state.memory_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.clear();
     drop(old_process);
@@ -393,22 +417,52 @@ async fn activate_project(state: State<'_, AppState>, project_id: String) -> Res
 }
 
 #[tauri::command]
-async fn submit_turn(state: State<'_, AppState>, text: String, context_id: Option<String>) -> Result<TurnCreated, String> {
+async fn submit_turn(state: State<'_, AppState>, text: String, context_id: Option<String>, project_id: Option<String>, time_zone: Option<String>) -> Result<TurnCreated, String> {
     if text.trim().is_empty() || text.len() > 10_000 || context_id.as_ref().is_some_and(|value| value.len() > 100) {
         return Err("Turno inválido.".into());
     }
+    if project_id.as_ref().is_some_and(|value| value.len() > 100) || time_zone.as_ref().is_some_and(|value| value.len() > 100) { return Err("Projeto ou fuso inválido.".into()); }
     let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
     let response = client
         .client
         .post(endpoint(&client, "/v1/turns")?)
         .bearer_auth(&client.token)
-        .json(&TurnRequest { text: &text, context_id: context_id.as_deref() })
+        .json(&TurnRequest { text: &text, context_id: context_id.as_deref(), project_id: project_id.as_deref(), time_zone: time_zone.as_deref() })
         .send()
         .await
         .map_err(|_| "Core local indisponível.")?
         .error_for_status()
         .map_err(|_| "Core local recusou a solicitação.")?;
-    response.json().await.map_err(|_| "Resposta inválida do core local.".into())
+    let wire: TurnCreatedWire = response.json().await.map_err(|_| "Resposta inválida do core local.")?;
+    let command = if let Some(command) = wire.command {
+        if project_id.as_deref() != Some(command.project_id.as_str()) || !(1..=300).contains(&command.expires_in) { return Err("Revisão de outro projeto ou expirada.".into()); }
+        let mut approvals = state.command_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?;
+        approvals.retain(|_, item| item.expires > Instant::now());
+        approvals.insert(command.approval.approval_id.clone(), CommandApproval { token: command.approval.token, project_id: command.project_id.clone(), expires: Instant::now() + Duration::from_secs(command.expires_in) });
+        Some(ConversationCommand { approval: NoteProposal { approval_id: command.approval.approval_id, proposal_id: command.approval.proposal.id, summary: command.approval.proposal.summary }, preview: command.preview, project_id: command.project_id, expires_in: command.expires_in })
+    } else { None };
+    Ok(TurnCreated { id: wire.id, status: wire.status, response: wire.response, command, routing: wire.routing, context_consumed: wire.context_consumed.unwrap_or(true) })
+}
+
+#[tauri::command]
+async fn conversation_commands(state: State<'_, AppState>, action: String, approval_id: String, project_id: String) -> Result<serde_json::Value, String> {
+    if !matches!(action.as_str(), "confirm" | "discard") || approval_id.is_empty() || approval_id.len() > 100 || !approval_id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-') { return Err("Ação de conversa inválida.".into()); }
+    let token = {
+        let mut approvals = state.command_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?;
+        approvals.retain(|_, item| item.expires > Instant::now());
+        let item = approvals.get(&approval_id).filter(|item| item.project_id == project_id).ok_or("Proposta expirada ou de outro projeto. Revise novamente.")?;
+        let token = item.token.clone();
+        if action == "confirm" { approvals.remove(&approval_id); }
+        token
+    };
+    let client = state.core.lock().map_err(|_| "Core indisponível.")?.clone().ok_or("Core ausente.")?;
+    let path = format!("/v1/conversation-commands/{approval_id}/{action}");
+    let response = client.client.post(endpoint(&client, &path)?).bearer_auth(&client.token).json(&serde_json::json!({"token": token, "project_id": project_id})).send().await.map_err(|_| "Resultado indisponível; confira os dados/auditoria antes de repetir.")?;
+    let success = response.status().is_success();
+    let value: serde_json::Value = response.json().await.map_err(|_| "Resposta inválida; confira os dados antes de repetir.")?;
+    if !success { return Err("Proposta indisponível ou resultado incerto. Confira os dados e auditoria; não repita automaticamente.".into()); }
+    state.command_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.remove(&approval_id);
+    Ok(value)
 }
 
 #[tauri::command]
@@ -961,8 +1015,8 @@ fn main() {
     let (core, process) = launched.map_or((None, None), |(client, process)| (Some(client), process));
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
-        .manage(AppState { startup_error, core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
-.invoke_handler(tauri::generate_handler![local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+        .manage(AppState { startup_error, core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), command_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
+.invoke_handler(tauri::generate_handler![conversation_commands, local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }

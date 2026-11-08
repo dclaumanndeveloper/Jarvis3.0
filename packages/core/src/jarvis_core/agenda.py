@@ -272,6 +272,14 @@ class LocalAgenda:
         with self._lock:
             self._drafts.clear()
 
+    def discard_review(self, parameters):
+        """Revoke only the review owned by a caller, not another panel's drafts."""
+        with self._lock:
+            identifier = parameters.get("draft_id")
+            item = self._drafts.get(identifier)
+            if item and item["hash"] == parameters.get("draft_hash"):
+                self._drafts.pop(identifier)
+
     def __call__(self, proposal):
         if proposal.capability != "agenda" or proposal.action != "apply":
             return ExecutionReceipt(
