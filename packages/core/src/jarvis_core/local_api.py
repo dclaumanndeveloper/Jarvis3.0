@@ -71,7 +71,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -96,6 +96,7 @@ class LocalApiServer:
         self._semantic = semantic
         self._agenda = agenda
         self._vision = vision
+        self._research = research
         self._commands = commands
         self._command_requests = {}
         self._host = host
@@ -126,6 +127,10 @@ class LocalApiServer:
         server = _LocalHTTPServer((self._host, self._port), self._handler())
         def tick():
             self._expire_commands()
+            if self._research is not None:
+                self._research.publish()
+                try: self._research.drain_audit(self._runtime.record_scheduled_effect)
+                except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
             if self._vision is not None:
                 self._vision.publish()
                 self._vision.drain_audit(self._runtime.record_scheduled_effect)
@@ -181,6 +186,9 @@ class LocalApiServer:
             self._vision.drain_audit(self._runtime.record_scheduled_effect)
         if self._commands is not None:
             self._commands.discard_all()
+        if self._research is not None:
+            self._research.close()
+            self._research.drain_audit(self._runtime.record_scheduled_effect)
 
     def _expire_commands(self):
         if self._commands is None: return
@@ -317,6 +325,10 @@ class LocalApiServer:
                     if outer._vision is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "vision_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._vision.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "vision_project_changed"})
                     return self._json(HTTPStatus.OK, outer._vision.status())
+                if route.path == "/v1/research":
+                    if outer._research is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "research_unavailable"})
+                    if parse_qs(route.query).get("project_id") != [outer._research.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "research_project_changed"})
+                    return self._json(HTTPStatus.OK, outer._research.status())
                 if route.path == "/v1/agenda":
                     if outer._agenda is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "agenda_unavailable"})
                     try: value = outer._agenda.snapshot()
@@ -480,6 +492,34 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/research/preview", "/v1/research/proposals", "/v1/research/discard"}:
+                    payload = self._body()
+                    if payload is None: return
+                    if outer._research is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "research_unavailable"})
+                    if payload.get("project_id") != outer._research.project_id: return self._json(HTTPStatus.CONFLICT, {"error": "research_project_changed"})
+                    try:
+                        if route.path.endswith("/discard"):
+                            outer._research.discard()
+                            for identifier, request in list(outer._note_requests.items()):
+                                if request.proposal.capability in {"research", "research_settings"}:
+                                    outer._note_requests.pop(identifier)
+                                    outer._runtime.cancel_request(request)
+                            return self._json(HTTPStatus.OK, {"message": "Pesquisa cancelada/descartada. Envio já realizado não pode ser desfeito."})
+                        if route.path.endswith("/preview"):
+                            return self._json(HTTPStatus.OK, outer._research.preview(payload.get("kind"), payload.get("value")))
+                        from .web_research import digest
+                        action = payload.get("action")
+                        if action == "save": parameters = {"settings": outer._research.validate_settings(payload.get("settings")), "settings_hash": digest(outer._research.settings())}
+                        elif action == "fetch": parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
+                        else: raise ValueError("Ação de pesquisa inválida.")
+                        if sum(request.proposal.capability in {"research", "research_settings"} for request in outer._note_requests.values()) >= 10: raise ValueError("Descarte aprovações anteriores.")
+                        summary = outer._research.summary(action, parameters)
+                        turn = outer._runtime.receive("Pesquisa externa revisada")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("research_settings" if action == "save" else "research", action, parameters, summary))
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, RecursionError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_research_action", "message": "Revisão de pesquisa inválida/indisponível. Confira HTTPS público, configuração salva, endpoint SearXNG e validade de cinco minutos."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/vision/preview", "/v1/vision/proposals", "/v1/vision/models", "/v1/vision/discard"}:
@@ -930,6 +970,8 @@ class LocalApiServer:
             def _backup_restore(self) -> None:
                 if outer._vision and outer._vision.status()["busy"]:
                     return self._json(HTTPStatus.CONFLICT, {"error": "vision_job_in_progress"})
+                if outer._research and outer._research.status()["busy"]:
+                    return self._json(HTTPStatus.CONFLICT, {"error": "research_job_in_progress"})
                 if outer._vision: outer._vision.discard()
                 if outer._semantic and outer._semantic.busy:
                     return self._json(HTTPStatus.CONFLICT, {"error": "semantic_job_in_progress"})
@@ -947,10 +989,12 @@ class LocalApiServer:
                 if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
+                if outer._research: outer._research.discard()
                 if outer._commands:
                     outer._commands.discard_all()
                     outer._command_requests.clear()
-                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings", "commands"}}
+                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings", "commands", "research", "research_settings"}}
+                if outer._research: outer._research.publish()
                 if outer._vision: outer._vision.publish()
                 if outer._agenda:
                     for summary, receipt in outer._agenda.recover():

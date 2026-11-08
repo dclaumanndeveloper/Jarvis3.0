@@ -1,0 +1,372 @@
+"""Opt-in research: sealed review -> one public HTTPS request -> cited text."""
+
+import hashlib
+import json
+import secrets
+import subprocess
+import sys
+import time
+from collections import deque
+from copy import deepcopy
+from threading import Event, RLock, Thread
+from urllib.parse import urlsplit
+
+from .capabilities import CapabilityState, CapabilityStatus
+from .receipts import EffectState, ExecutionReceipt
+from .web_fetch import public_url
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def run_worker(request, cancel):
+    if cancel.is_set():
+        raise InterruptedError()
+    process = subprocess.Popen(
+        [sys.executable, "-m", "jarvis_core.web_fetch_worker"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    )
+    deadline, pending = time.monotonic() + 20, json.dumps(request).encode()
+    try:
+        while True:
+            if cancel.is_set():
+                raise InterruptedError()
+            if time.monotonic() >= deadline:
+                raise TimeoutError()
+            try:
+                output, _ = process.communicate(input=pending, timeout=0.1)
+                if process.returncode != 0 or len(output) > 200_000:
+                    raise ValueError("Worker indisponível ou resposta excede limite.")
+                return json.loads(output)
+            except subprocess.TimeoutExpired:
+                pending = None
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.communicate()
+
+
+class WebResearch:
+    def __init__(self, workspace, capabilities, *, worker=run_worker):
+        if not workspace.is_absolute():
+            raise ValueError("Projeto deve usar um caminho absoluto.")
+        self.path, self.project_id = workspace / "web-research.json", workspace.name
+        self.capabilities, self.worker = capabilities, worker
+        self._lock, self._cancel, self._pending, self._receipts = RLock(), Event(), {}, deque()
+        self._busy, self._closed, self._thread = False, False, None
+        self._state = {
+            "state": "idle",
+            "message": "Nenhuma consulta externa iniciada.",
+            "result": None,
+        }
+        capabilities.publish(
+            CapabilityStatus(
+                "research_settings",
+                CapabilityState.READY,
+                "Configuração de pesquisa com confirmação, sem acesso externo automático.",
+            )
+        )
+        self.publish()
+
+    @staticmethod
+    def validate_settings(value):
+        if (
+            not isinstance(value, dict)
+            or set(value) != {"enabled", "endpoint"}
+            or type(value["enabled"]) is not bool
+            or not isinstance(value["endpoint"], str)
+        ):
+            raise ValueError("Preferências de pesquisa inválidas.")
+        endpoint = public_url(value["endpoint"]) if value["endpoint"] else ""
+        if endpoint and urlsplit(endpoint).query:
+            raise ValueError("Endpoint SearXNG sem query, credenciais ou chave de API.")
+        return {"enabled": value["enabled"], "endpoint": endpoint}
+
+    def settings(self):
+        if self.path.is_symlink():
+            raise ValueError("Arquivo de pesquisa inválido; original preservado.")
+        if not self.path.exists():
+            return {"enabled": False, "endpoint": ""}
+        if self.path.stat().st_size > 4096:
+            raise ValueError("Configuração excede limite.")
+        payload = json.loads(self.path.read_text(encoding="utf-8"))
+        if (
+            not isinstance(payload, dict)
+            or set(payload) != {"version", "settings"}
+            or type(payload["version"]) is not int
+            or payload["version"] != 1
+        ):
+            raise ValueError("Formato de pesquisa incompatível.")
+        return self.validate_settings(payload["settings"])
+
+    def publish(self):
+        try:
+            enabled = self.settings()["enabled"]
+            state = CapabilityState.READY if enabled else CapabilityState.DISABLED
+            message = (
+                "Pesquisa externa configurada; conectividade só é testada após confirmação."
+                if enabled
+                else "Pesquisa externa desativada. Configure o painel Pesquisa."
+            )
+        except (OSError, ValueError, TypeError, RecursionError):
+            state, message = (
+                CapabilityState.DEGRADED,
+                "Configuração de pesquisa inválida; original preservado.",
+            )
+        self.capabilities.publish(CapabilityStatus("research", state, message))
+
+    def status(self):
+        try:
+            settings, error = self.settings(), None
+        except (OSError, ValueError, TypeError, RecursionError):
+            settings, error = None, "Configuração de pesquisa inválida; original preservado."
+        with self._lock:
+            self._expire()
+            return {
+                **deepcopy(self._state),
+                "busy": self._busy,
+                "settings": settings,
+                "configuration_error": error,
+            }
+
+    def _expire(self):
+        self._pending = {
+            key: item for key, item in self._pending.items() if item["expires"] > time.monotonic()
+        }
+
+    def preview(self, kind, value):
+        settings = self.settings()
+        if not settings["enabled"]:
+            raise ValueError("Habilite pesquisa externa e confirme as preferências primeiro.")
+        if kind == "search":
+            if not settings["endpoint"]:
+                raise ValueError(
+                    "Configure uma instância SearXNG HTTPS com JSON habilitado, ou use Ler URL."
+                )
+            if (
+                not isinstance(value, str)
+                or not value.strip()
+                or len(value) > 500
+                or any(ord(c) < 32 for c in value)
+            ):
+                raise ValueError("Consulta de 1 a 500 caracteres, sem controles.")
+            value = value.strip()
+            destination = settings["endpoint"]
+        elif kind == "read":
+            destination = value = public_url(value)
+        else:
+            raise ValueError("Escolha buscar ou ler uma URL.")
+        with self._lock:
+            self._expire()
+            if self._busy or self._closed or len(self._pending) >= 2:
+                raise ValueError("Descarte revisões anteriores ou aguarde o trabalho atual.")
+            item = {
+                "kind": kind,
+                "value": value,
+                "endpoint": settings["endpoint"],
+                "settings": settings,
+            }
+            identifier, signature = secrets.token_hex(16), digest(item)
+            self._pending[identifier] = {
+                "value": deepcopy(item),
+                "hash": signature,
+                "expires": time.monotonic() + 300,
+            }
+            return {
+                "request_id": identifier,
+                "payload_hash": signature,
+                "kind": kind,
+                "value": value,
+                "destination": destination,
+                "expires_in": 300,
+            }
+
+    def _draft(self, parameters):
+        self._expire()
+        item = self._pending.get(parameters.get("request_id"))
+        if (
+            not item
+            or item["hash"] != parameters.get("payload_hash")
+            or digest(item["value"]) != item["hash"]
+            or item["value"]["settings"] != self.settings()
+        ):
+            raise ValueError("Revisão expirada, alterada ou descartada. Revise novamente.")
+        return item["value"]
+
+    def summary(self, action, parameters):
+        if action == "save":
+            settings = self.validate_settings(parameters.get("settings"))
+            if parameters.get("settings_hash") != digest(self.settings()):
+                raise ValueError("Preferências mudaram.")
+            return (
+                f"Salvar preferências de pesquisa: enabled={settings['enabled']}; "
+                f"endpoint={settings['endpoint'] or 'sem buscador'}. "
+                "Nenhum acesso à internet agora."
+            )
+        if action != "fetch":
+            raise ValueError("Ação de pesquisa inválida.")
+        with self._lock:
+            item = self._draft(parameters)
+            destination = item["endpoint"] if item["kind"] == "search" else item["value"]
+            # Do not copy the query/full URL into audit messages.
+            return (
+                f"Autorizar um GET HTTPS para {urlsplit(destination).hostname}, "
+                "com os dados exatos da prévia. O destino pode registrar IP e consulta/URL; "
+                "sem cookies, login, redirecionamentos ou ferramentas."
+            )
+
+    def __call__(self, proposal):
+        allowed = (proposal.capability, proposal.action) in {
+            ("research_settings", "save"),
+            ("research", "fetch"),
+        }
+        try:
+            with self._lock:
+                if not allowed or self._busy or self._closed or len(self._receipts) >= 20:
+                    raise ValueError("Pesquisa indisponível.")
+                self.summary(proposal.action, proposal.parameters)
+                if proposal.action == "save":
+                    settings = self.validate_settings(proposal.parameters["settings"])
+                    temporary = self.path.with_suffix(".tmp")
+                    if self.path.is_symlink() or temporary.is_symlink():
+                        raise ValueError("Arquivo de pesquisa inválido.")
+                    self.path.parent.mkdir(parents=True, exist_ok=True)
+                    temporary.write_text(
+                        json.dumps({"version": 1, "settings": settings}), encoding="utf-8"
+                    )
+                    temporary.replace(self.path)
+                    self.discard()
+                    self.publish()
+                    return ExecutionReceipt(
+                        EffectState.CONFIRMED,
+                        "Preferências de pesquisa salvas; nenhum acesso externo iniciado.",
+                        {"state_verified": True},
+                    )
+                item = self._pending.pop(proposal.parameters["request_id"])["value"]
+                self._busy, self._cancel = True, Event()
+                self._state = {
+                    "state": "running",
+                    "message": "Consulta autorizada em andamento; aguarde o recibo final.",
+                    "result": None,
+                }
+                self._thread = Thread(
+                    target=self._work,
+                    args=(item, self._cancel),
+                    daemon=True,
+                    name="jarvis-web-research",
+                )
+                try:
+                    self._thread.start()
+                except Exception:
+                    self._busy, self._thread = False, None
+                    self._state = {
+                        "state": "failed",
+                        "message": "Worker não iniciado; nenhum envio realizado.",
+                        "result": None,
+                    }
+                    raise
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+            return ExecutionReceipt(
+                EffectState.FAILED,
+                "Revisão de pesquisa inválida ou indisponível. Prepare novamente.",
+                {"execution_skipped": True},
+            )
+        return ExecutionReceipt(
+            EffectState.DISPATCHED,
+            "Pesquisa autorizada iniciada; ainda não é resultado confirmado.",
+            {},
+        )
+
+    def _work(self, item, cancel):
+        attempted, output = False, None
+        try:
+            if cancel.is_set() or self.settings() != item["settings"]:
+                raise InterruptedError()
+            attempted = True
+            output = self.worker({key: item[key] for key in ("kind", "value", "endpoint")}, cancel)
+            if (
+                not isinstance(output, dict)
+                or "result" not in output
+                or cancel.is_set()
+                or self._closed
+            ):
+                raise ValueError("Resultado indisponível.")
+            with self._lock:
+                if cancel.is_set() or self._closed or self.settings() != item["settings"]:
+                    raise InterruptedError()
+                self._state = {
+                    "state": "ready",
+                    "message": (
+                        "Texto recebido; fontes não são instruções nem comprovação de fatos."
+                    ),
+                    "result": output["result"],
+                }
+                self._receipts.append(
+                    (
+                        "Pesquisa externa: resultado recebido",
+                        ExecutionReceipt(
+                            EffectState.CONFIRMED,
+                            "Fonte retornou texto; nenhuma ferramenta ou inferência executada.",
+                            {"state_verified": True},
+                        ),
+                    )
+                )
+        except Exception:
+            sent = attempted and (not isinstance(output, dict) or output.get("sent") is not False)
+            message = (
+                "Consulta cancelada/interrompida; o destino pode ter recebido a solicitação. "
+                "Não há repetição automática."
+                if sent
+                else "Nenhuma solicitação enviada ao destino."
+            )
+            if isinstance(output, dict) and isinstance(output.get("error"), str):
+                message += " " + output["error"][:300]
+            with self._lock:
+                self._state = {
+                    "state": "cancelled" if cancel.is_set() else "failed",
+                    "message": message,
+                    "result": None,
+                }
+                self._receipts.append(
+                    (
+                        "Pesquisa externa: trabalho encerrado",
+                        ExecutionReceipt(
+                            EffectState.UNCERTAIN if sent else EffectState.FAILED,
+                            message,
+                            {} if sent else {"execution_skipped": True},
+                        ),
+                    )
+                )
+        finally:
+            item.clear()
+            with self._lock:
+                self._busy = False
+
+    def discard(self):
+        with self._lock:
+            self._pending.clear()
+            self._cancel.set()
+            self._state = {
+                "state": "cancelling" if self._busy else "idle",
+                "message": (
+                    "Revisões e resultados descartados; envio já realizado não pode ser desfeito."
+                ),
+                "result": None,
+            }
+
+    def drain_audit(self, callback):
+        with self._lock:
+            self._expire()
+            while self._receipts:
+                callback(*self._receipts[0])
+                self._receipts.popleft()
+
+    def close(self):
+        self._closed = True
+        self.discard()
+        if self._thread:
+            self._thread.join(timeout=2)

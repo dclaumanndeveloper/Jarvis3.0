@@ -36,6 +36,7 @@ from .plan_assistant import PlanAssistant
 from .semantic_memory import SemanticMemory
 from .agenda import LocalAgenda
 from .vision import LocalVision
+from .web_research import WebResearch
 from .conversation_commands import ConversationCommands
 
 
@@ -119,6 +120,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     semantic = SemanticMemory(workspace, memory)
     runtime.register_executor("semantic", semantic)
     vision = LocalVision(workspace, capabilities)
+    research = WebResearch(workspace, capabilities)
+    runtime.register_executor("research", research)
+    runtime.register_executor("research_settings", research)
     runtime.register_executor("vision", vision)
     runtime.register_executor("vision_settings", vision)
     commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda)
@@ -141,6 +145,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         semantic=semantic,
         agenda=agenda,
         vision=vision,
+        research=research,
         commands=commands,
     )
     server.start()
