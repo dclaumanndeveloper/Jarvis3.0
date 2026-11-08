@@ -35,6 +35,7 @@ from .execution_plans import ExecutionPlans
 from .plan_assistant import PlanAssistant
 from .semantic_memory import SemanticMemory
 from .agenda import LocalAgenda
+from .vision import LocalVision
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -116,6 +117,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime.register_executor("memory", MemoryMaintenance(memory, notes, tasks, runtime, workspace))
     semantic = SemanticMemory(workspace, memory)
     runtime.register_executor("semantic", semantic)
+    vision = LocalVision(workspace, capabilities)
+    runtime.register_executor("vision", vision)
+    runtime.register_executor("vision_settings", vision)
     server = LocalApiServer(
         runtime,
         capabilities,
@@ -132,6 +136,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         planner=planner,
         semantic=semantic,
         agenda=agenda,
+        vision=vision,
     )
     server.start()
     try:

@@ -70,7 +70,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -94,6 +94,7 @@ class LocalApiServer:
         self._planner = planner
         self._semantic = semantic
         self._agenda = agenda
+        self._vision = vision
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -121,6 +122,9 @@ class LocalApiServer:
             raise LocalApiError("API local já está iniciada.")
         server = _LocalHTTPServer((self._host, self._port), self._handler())
         def tick():
+            if self._vision is not None:
+                self._vision.publish()
+                self._vision.drain_audit(self._runtime.record_scheduled_effect)
             if self._agenda is not None:
                 for summary, receipt in self._agenda.tick():
                     self._runtime.record_scheduled_effect(summary, receipt)
@@ -168,6 +172,9 @@ class LocalApiServer:
         if self._semantic is not None:
             self._semantic.close()
             self._semantic.drain_audit(self._runtime.record_scheduled_effect)
+        if self._vision is not None:
+            self._vision.close()
+            self._vision.drain_audit(self._runtime.record_scheduled_effect)
 
     def _handler(self):
         outer = self
@@ -287,6 +294,10 @@ class LocalApiServer:
                     if outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "tasks_unavailable"})
                     return self._json(HTTPStatus.OK, {"tasks": list(outer._tasks.list())})
+                if route.path == "/v1/vision":
+                    if outer._vision is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "vision_unavailable"})
+                    if parse_qs(route.query).get("project_id") != [outer._vision.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "vision_project_changed"})
+                    return self._json(HTTPStatus.OK, outer._vision.status())
                 if route.path == "/v1/agenda":
                     if outer._agenda is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "agenda_unavailable"})
                     try: value = outer._agenda.snapshot()
@@ -450,6 +461,33 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/vision/preview", "/v1/vision/proposals", "/v1/vision/models", "/v1/vision/discard"}:
+                    payload = self._body()
+                    if payload is None: return
+                    if outer._vision is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "vision_unavailable"})
+                    if payload.get("project_id") != outer._vision.project_id: return self._json(HTTPStatus.CONFLICT, {"error": "vision_project_changed"})
+                    try:
+                        if route.path.endswith("/discard"):
+                            outer._vision.discard()
+                            outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"vision", "vision_settings"}}
+                            return self._json(HTTPStatus.OK, {"message": "Revisões visuais descartadas; solicitação já enviada pode continuar no Ollama."})
+                        if route.path.endswith("/models"):
+                            return self._json(HTTPStatus.OK, {"models": outer._vision.models()})
+                        if route.path.endswith("/preview"):
+                            return self._json(HTTPStatus.OK, outer._vision.preview(payload.get("png"), payload.get("prompt"), payload.get("source")))
+                        from .vision import digest
+                        action = payload.get("action")
+                        if action == "save": parameters = {"settings": outer._vision.validate_settings(payload.get("settings")), "settings_hash": digest(outer._vision.settings())}
+                        elif action == "pull": parameters = {"settings_hash": digest(outer._vision.settings())}
+                        elif action == "analyze": parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
+                        else: raise ValueError("Ação visual inválida.")
+                        summary = outer._vision.summary(action, parameters)
+                        turn = outer._runtime.receive("Visão local revisada")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("vision" if action == "analyze" else "vision_settings", action, parameters, summary))
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_vision_action", "message": "Visão indisponível ou revisão inválida. Confira preferências, modelo visual instalado e PNG até 768 × 768 / 512 KiB."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/agenda/preview", "/v1/agenda/parse", "/v1/agenda/proposals", "/v1/agenda/discard"}:
@@ -808,6 +846,9 @@ class LocalApiServer:
                 return self._json(HTTPStatus.OK, value)
 
             def _backup_restore(self) -> None:
+                if outer._vision and outer._vision.status()["busy"]:
+                    return self._json(HTTPStatus.CONFLICT, {"error": "vision_job_in_progress"})
+                if outer._vision: outer._vision.discard()
                 if outer._semantic and outer._semantic.busy:
                     return self._json(HTTPStatus.CONFLICT, {"error": "semantic_job_in_progress"})
                 if outer._semantic: outer._semantic.discard()
@@ -824,7 +865,8 @@ class LocalApiServer:
                 if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
-                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda"}}
+                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings"}}
+                if outer._vision: outer._vision.publish()
                 if outer._agenda:
                     for summary, receipt in outer._agenda.recover():
                         outer._runtime.record_scheduled_effect(summary, receipt)
@@ -968,13 +1010,13 @@ class LocalApiServer:
                 except ValueError:
                     self._json(HTTPStatus.BAD_REQUEST, {"error": "invalid_content_length"})
                     return None
-                limit = 1024 * 1024 if urlparse(self.path).path == "/v1/meeting-proposals" else outer._MAX_BODY_BYTES
+                limit = 1024 * 1024 if urlparse(self.path).path in {"/v1/meeting-proposals", "/v1/vision/preview"} else outer._MAX_BODY_BYTES
                 if not 0 <= length <= limit:
                     self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "body_too_large"})
                     return None
                 try:
                     value = json.loads(self.rfile.read(length))
-                except (UnicodeDecodeError, json.JSONDecodeError):
+                except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
                     self._json(HTTPStatus.BAD_REQUEST, {"error": "invalid_json"})
                     return None
                 if not isinstance(value, dict):
