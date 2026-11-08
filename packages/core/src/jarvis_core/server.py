@@ -36,6 +36,7 @@ from .plan_assistant import PlanAssistant
 from .semantic_memory import SemanticMemory
 from .agenda import LocalAgenda
 from .vision import LocalVision
+from .conversation_commands import ConversationCommands
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -120,6 +121,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     vision = LocalVision(workspace, capabilities)
     runtime.register_executor("vision", vision)
     runtime.register_executor("vision_settings", vision)
+    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda)
+    capabilities.publish(CapabilityStatus("commands", CapabilityState.READY, "Comandos locais na conversa: revisão e confirmação, sem seleção de ações por IA."))
+    runtime.register_executor("commands", commands)
     server = LocalApiServer(
         runtime,
         capabilities,
@@ -137,6 +141,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         semantic=semantic,
         agenda=agenda,
         vision=vision,
+        commands=commands,
     )
     server.start()
     try:

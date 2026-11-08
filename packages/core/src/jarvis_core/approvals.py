@@ -66,6 +66,9 @@ class ApprovalStore:
         )
         return approval_id, token
 
+    def revoke(self, approval_id: str) -> None:
+        self._pending.pop(approval_id, None)
+
     def confirm(self, proposal: ActionProposal, approval_id: str, token: str) -> AuthorizedAction:
         pending = self._pending.get(approval_id)
         if pending is None or pending.consumed or self._clock() > pending.expires_at:

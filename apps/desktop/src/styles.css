@@ -1,5 +1,14 @@
 :root { color: #e8efff; background: #090d18; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
 * { box-sizing: border-box; }
+.conversation-command { min-width: 0; }
+.conversation-command small { display: block; overflow-wrap: anywhere; }
+.command-zone { display: grid; color: #becae1; font-size: .82rem; gap: 6px; margin-bottom: 12px; }
+.conversation-layout > *, .conversation-panel > *, .command-zone input { min-width: 0; }
+@media (max-width: 560px) {
+  .workspace .topbar { flex-direction: column; }
+  .topbar-actions { flex-wrap: wrap; max-width: 100%; }
+  .topbar-actions select { min-width: 0; max-width: 100%; }
+}
 .vision-layout { display: grid; gap: 16px; }
 .vision-layout fieldset { border: 1px solid #314166; border-radius: 10px; display: grid; gap: 14px; margin: 16px 0; min-width: 0; padding: 16px; }
 .vision-layout label:not(.toggle) { display: grid; gap: 8px; }

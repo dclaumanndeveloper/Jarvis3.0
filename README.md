@@ -18,6 +18,9 @@ habilita explicitamente e publica **Agentic gate**. Proteção obrigatória de
 
 O painel **Produtividade** reúne foco persistente, caixa de entrada de pendências
 e resumo local do dia. Consulte [Produtividade](docs/PRODUCTIVITY.md) para limites.
+Em **Conversa**, [comandos locais](docs/CONVERSATION_COMMANDS.md) consultam notas,
+tarefas e agenda; escritas por texto ou voz já transcrita exigem um cartão de
+confirmação individual, sem depender de IA nem executar respostas de modelos.
 Em **Tarefas → Agenda**, [compromissos e lembretes locais](docs/LOCAL_AGENDA.md)
 têm horário/fuso, repetição semanal e comandos de texto ou voz já transcrita,
 sempre com revisão e confirmação. Datas perdidas não são repetidas ao reiniciar.

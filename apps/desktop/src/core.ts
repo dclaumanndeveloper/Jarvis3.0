@@ -15,7 +15,13 @@ export type TurnCreated = {
   id: string;
   status: "responded";
   response: ConversationMessage;
+  command?: ConversationCommand | null;
+  routing?: "query" | "proposal" | "clarification" | null;
+  context_consumed?: boolean;
 };
+
+export type ConversationCommand = { approval: NoteProposal; preview: { capability: string; action: string; data: Record<string, unknown> }; project_id: string; expires_in: number };
+export const finishConversationCommand = (action: "confirm" | "discard", approvalId: string, projectId: string) => invoke<NoteReceipt & { history_recorded?: boolean }>("conversation_commands", { action, approvalId, projectId });
 
 export type ConversationMessage = {
   id: string;
@@ -31,11 +37,11 @@ export type Project = { id: string; name: string };
 export const listProjects = () => invoke<{ active_id: string; projects: Project[] }>("list_projects");
 export const createProject = (name: string) => invoke<Project>("create_project", { name });
 export const activateProject = (projectId: string) => invoke<Project>("activate_project", { projectId });
-export const submitTurn = (text: string, contextId?: string) => invoke<TurnCreated>("submit_turn", { text, contextId });
+export const submitTurn = (text: string, contextId?: string, projectId?: string, timeZone?: string) => invoke<TurnCreated>("submit_turn", { text, contextId, projectId, timeZone });
 export const getConversationHistory = () => invoke<ConversationMessage[]>("conversation_history");
 
 export type NoteProposal = { approval_id: string; proposal_id: string; summary: string };
-export type NoteReceipt = { state: "dispatched" | "confirmed" | "failed" | "uncertain"; message: string };
+export type NoteReceipt = { state: "dispatched" | "confirmed" | "failed" | "uncertain"; message: string; history_recorded?: boolean };
 export const proposeNote = (content: string) => invoke<NoteProposal>("propose_note", { content });
 export const confirmNote = (approvalId: string) => invoke<NoteReceipt>("confirm_note", { approvalId });
 export type NoteListItem = { id: string; preview: string };

@@ -86,6 +86,30 @@ class CoreRuntime:
     def recent_messages(self, limit: int = 100) -> tuple[ConversationMessage, ...]:
         return self._store.recent_messages(limit)
 
+    def process_local_reply(self, text: str, content: str) -> ConversationResult:
+        """Record a native router reply without invoking any model."""
+        turn = self.receive(text)
+        response = ConversationMessage(turn.id, ConversationRole.ASSISTANT, content)
+        responded = Turn(turn.text, TurnStatus.RESPONDED, turn.id)
+        self._store.complete_conversation(responded, (ConversationMessage(turn.id, ConversationRole.USER, turn.text), response))
+        self._turns[turn.id] = responded
+        return ConversationResult(responded, response)
+
+    def command_feedback(self, turn_id: str, receipt: ExecutionReceipt) -> None:
+        self._turn(turn_id, TurnStatus.RESPONDED)
+        labels = {EffectState.CONFIRMED: "confirmado", EffectState.DISPATCHED: "iniciado, ainda não confirmado", EffectState.FAILED: "não concluído", EffectState.UNCERTAIN: "incerto — confira os dados antes de repetir"}
+        self._store.append_message(ConversationMessage(turn_id, ConversationRole.ASSISTANT, f"Resultado do comando local — {labels[receipt.state]}: {receipt.message}"))
+
+    def cancel_request(self, request: ApprovalRequest, *, expired: bool = False) -> ExecutionReceipt:
+        turn = self._turn(request.turn_id, TurnStatus.AWAITING_APPROVAL)
+        self._approvals.revoke(request.approval_id)
+        self._store.invalidate_approval(request.approval_id)
+        cancelled = Turn(turn.text, TurnStatus.CANCELLED, turn.id)
+        self._turns[turn.id] = cancelled
+        receipt = ExecutionReceipt(EffectState.FAILED, "Proposta expirada; nenhuma ação executada." if expired else "Proposta descartada; nenhuma ação executada.", {"execution_skipped": True})
+        self._store.complete_turn(cancelled, receipt)
+        return receipt
+
     def recent_activity(self, limit: int = 100) -> tuple[AuditEntry, ...]:
         return self._store.recent_activity(limit)
 
