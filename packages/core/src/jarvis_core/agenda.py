@@ -102,7 +102,10 @@ class LocalAgenda:
             return {"version": 1, "items": {}}
         if self.path.stat().st_size > 2 * 1024 * 1024:
             raise ValueError("Agenda excede 2 MiB.")
-        data = json.loads(self.path.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except RecursionError as exc:
+            raise ValueError("Agenda contém estrutura excessivamente aninhada.") from exc
         if (
             not isinstance(data, dict)
             or type(data.get("version")) is not int

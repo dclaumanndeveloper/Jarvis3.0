@@ -232,6 +232,13 @@ class AgendaTests(OfflineCase):
         self.assertTrue(self.agenda.paused)
         self.assertEqual(self.agenda.path.read_bytes(), original)
 
+        # Malformed local data must not escape tick and terminate the API loop.
+        self.agenda.path.write_text("[" * 5000 + "]" * 5000, encoding="utf-8")
+        original = self.agenda.path.read_bytes()
+        self.assertEqual(self.agenda.recover()[0][1].state, EffectState.UNCERTAIN)
+        self.assertTrue(self.agenda.paused)
+        self.assertEqual(self.agenda.path.read_bytes(), original)
+
     def test_limits_and_malformed_commands_never_execute(self):
         for text in (
             "criar compromisso água em 0 segundos",
