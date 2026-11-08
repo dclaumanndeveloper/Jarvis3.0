@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Schedules } from "./Schedules";
+import { Agenda } from "./Agenda";
 import { TaskProgress } from "./TaskProgress";
 import { ProjectNotebook } from "./ProjectNotebook";
 import { LocalAISettings } from "./LocalAISettings";
@@ -36,6 +37,7 @@ export function App() {
   const [taskFocusId, setTaskFocusId] = useState("");
   const [meetingFocusId, setMeetingFocusId] = useState("");
   const [plansOpen, setPlansOpen] = useState(false);
+  const [agendaOpen, setAgendaOpen] = useState(false);
   const [semanticOpen, setSemanticOpen] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState("");
@@ -144,6 +146,7 @@ export function App() {
       setActiveProjectId(project.id);
       setTaskFocusId(""); setMeetingFocusId("");
       setPlansOpen(false);
+      setAgendaOpen(false);
       setSemanticOpen(false);
       setNotice(`Projeto “${project.name}” selecionado. Carregando dados isolados…`);
       await refresh();
@@ -325,6 +328,7 @@ export function App() {
         <header className="topbar"><div><p className="eyebrow">PROJETO ATUAL · {projects.find((project) => project.id === activeProjectId)?.name ?? "CARREGANDO"}</p><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div><div className="topbar-actions"><select aria-label="Projeto ativo" value={activeProjectId} onChange={(event) => void onActivateProject(event.target.value)} disabled={switchingProject || projects.length === 0}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}<option value="__create">+ Criar projeto…</option></select><button type="button" className="quiet-button" onClick={() => void refresh()}>↻ Atualizar</button></div></header>
         <p className="notice" role="status">{notice}</p>
       {activeView === "tasks" && <Schedules key={activeProjectId} />}
+      {activeView === "tasks" && <details open={agendaOpen} onToggle={event => setAgendaOpen(event.currentTarget.open)}><summary>Agenda — compromissos, horários e lembretes</summary>{agendaOpen && <Agenda key={activeProjectId} transcript={text} />}</details>}
       {activeView === "tasks" && <details open={plansOpen} onToggle={event => setPlansOpen(event.currentTarget.open)}><summary>Planos de execução MCP — revisar e acompanhar etapas</summary>{plansOpen && <ExecutionPlans key={activeProjectId} />}</details>}
       {activeView === "tasks" && <TaskProgress key={`progress-${activeProjectId}-${taskFocusId}`} tasks={tasks} onChanged={refresh} initialTaskId={taskFocusId} onOpenMeeting={id => { setMeetingFocusId(id); setActiveView("meetings"); }} />}
       {activeView === "overview" && activeProjectId && <ProjectNotebook key={activeProjectId} tasks={tasks} />}

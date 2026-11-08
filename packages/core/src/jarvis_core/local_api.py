@@ -70,7 +70,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -93,6 +93,7 @@ class LocalApiServer:
         self._plans = plans
         self._planner = planner
         self._semantic = semantic
+        self._agenda = agenda
         self._host = host
         self._port = port
         self._token = token_urlsafe(32)
@@ -120,6 +121,10 @@ class LocalApiServer:
             raise LocalApiError("API local já está iniciada.")
         server = _LocalHTTPServer((self._host, self._port), self._handler())
         def tick():
+            if self._agenda is not None:
+                for summary, receipt in self._agenda.tick():
+                    self._runtime.record_scheduled_effect(summary, receipt)
+                self._capabilities.publish(CapabilityStatus("agenda", CapabilityState.DEGRADED if self._agenda.paused else CapabilityState.READY, "Lembretes na caixa local enquanto este projeto estiver aberto; revisão obrigatória."))
             if self._routines is not None and self._tasks is not None:
                 try:
                     self._routines.tick(self._tasks, audit=self._runtime.record_scheduled_effect)
@@ -282,6 +287,11 @@ class LocalApiServer:
                     if outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "tasks_unavailable"})
                     return self._json(HTTPStatus.OK, {"tasks": list(outer._tasks.list())})
+                if route.path == "/v1/agenda":
+                    if outer._agenda is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "agenda_unavailable"})
+                    try: value = outer._agenda.snapshot()
+                    except (OSError, ValueError, TypeError, KeyError): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_agenda", "message": "Agenda indisponível; arquivo original preservado."})
+                    return self._json(HTTPStatus.OK, value)
                 if route.path == "/v1/semantic":
                     if outer._semantic is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "semantic_unavailable"})
                     try: value = outer._semantic.status()
@@ -440,6 +450,27 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/agenda/preview", "/v1/agenda/parse", "/v1/agenda/proposals", "/v1/agenda/discard"}:
+                    payload = self._body()
+                    if not isinstance(payload, dict) or outer._agenda is None:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "agenda_unavailable"})
+                    try:
+                        if route.path.endswith("/discard"):
+                            outer._agenda.discard()
+                            outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability != "agenda"}
+                            return self._json(HTTPStatus.OK, {"message": "Revisões de agenda descartadas."})
+                        if route.path.endswith("/preview"):
+                            return self._json(HTTPStatus.OK, outer._agenda.prepare(payload.get("action"), payload.get("parameters")))
+                        if route.path.endswith("/parse"):
+                            return self._json(HTTPStatus.OK, outer._agenda.parse(payload.get("text"), payload.get("zone")))
+                        parameters = {"draft_id": payload.get("draft_id"), "draft_hash": payload.get("draft_hash")}
+                        summary = outer._agenda.summary(parameters)
+                        turn = outer._runtime.receive("Agenda local revisada")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("agenda", "apply", parameters, summary))
+                    except (OSError, ValueError, TypeError, KeyError, OverflowError, RuntimeError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_agenda_action", "message": str(exc)[:400]})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/semantic/preview", "/v1/semantic/proposals", "/v1/semantic/discard", "/v1/semantic/models"}:
@@ -780,6 +811,7 @@ class LocalApiServer:
                 if outer._semantic and outer._semantic.busy:
                     return self._json(HTTPStatus.CONFLICT, {"error": "semantic_job_in_progress"})
                 if outer._semantic: outer._semantic.discard()
+                if outer._agenda: outer._agenda.discard()
                 if outer._mcp and outer._mcp.busy:
                     return self._json(HTTPStatus.CONFLICT, {"error": "mcp_job_in_progress"})
                 if outer._mcp: outer._mcp.invalidate_calls()
@@ -792,7 +824,10 @@ class LocalApiServer:
                 if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
-                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic"}}
+                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda"}}
+                if outer._agenda:
+                    for summary, receipt in outer._agenda.recover():
+                        outer._runtime.record_scheduled_effect(summary, receipt)
                 if outer._plans:
                     try: outer._plans.recover()
                     except (OSError, ValueError, TypeError, KeyError):

@@ -1,5 +1,14 @@
 :root { color: #e8efff; background: #090d18; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
 * { box-sizing: border-box; }
+.local-agenda fieldset { border: 1px solid #314166; border-radius: 10px; padding: 16px; margin: 16px 0; min-width: 0; }
+.local-agenda legend { color: #becae1; padding: 0 6px; }
+.local-agenda .agenda-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.local-agenda .agenda-form > label { display: grid; gap: 8px; align-content: start; }
+.local-agenda .agenda-weekdays, .local-agenda .agenda-form > .row-actions { grid-column: 1 / -1; }
+.local-agenda .agenda-weekdays { display: flex; flex-wrap: wrap; gap: 12px; }
+.local-agenda .agenda-weekdays label { margin: 0; }
+.local-agenda dd, .local-agenda small { overflow-wrap: anywhere; }
+@media (max-width: 700px) { .local-agenda .agenda-form { grid-template-columns: 1fr; } }
 body { margin: 0; min-width: 320px; }
 button, input, select, textarea { font: inherit; }
 button { background: #6f92ff; border: 1px solid transparent; border-radius: 9px; color: #071026; cursor: pointer; font-weight: 750; padding: 10px 14px; transition: background .18s ease, border-color .18s ease, transform .18s ease; }
