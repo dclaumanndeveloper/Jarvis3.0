@@ -1,5 +1,12 @@
 :root { color: #e8efff; background: #090d18; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
 * { box-sizing: border-box; }
+.vision-layout { display: grid; gap: 16px; }
+.vision-layout fieldset { border: 1px solid #314166; border-radius: 10px; display: grid; gap: 14px; margin: 16px 0; min-width: 0; padding: 16px; }
+.vision-layout label:not(.toggle) { display: grid; gap: 8px; }
+.vision-layout figure { margin: 16px 0; }
+.vision-preview { background: #fff; border: 1px solid #314166; border-radius: 10px; display: block; max-height: 420px; max-width: 100%; object-fit: contain; }
+.vision-layout figcaption { color: #becae1; line-height: 1.5; margin-top: 8px; }
+.vision-hash { display: block; overflow-wrap: anywhere; }
 .local-agenda fieldset { border: 1px solid #314166; border-radius: 10px; padding: 16px; margin: 16px 0; min-width: 0; }
 .local-agenda legend { color: #becae1; padding: 0 6px; }
 .local-agenda .agenda-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }

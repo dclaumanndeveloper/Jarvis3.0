@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Schedules } from "./Schedules";
 import { Agenda } from "./Agenda";
+import { Vision } from "./Vision";
 import { TaskProgress } from "./TaskProgress";
 import { ProjectNotebook } from "./ProjectNotebook";
 import { LocalAISettings } from "./LocalAISettings";
@@ -23,7 +24,7 @@ const stateLabel: Record<Capability["state"], string> = {
   failed: "Falhou"
 };
 
-type View = "overview" | "conversation" | "notes" | "tasks" | "memory" | "system" | "meetings" | "productivity" | "health";
+type View = "overview" | "conversation" | "notes" | "tasks" | "memory" | "system" | "meetings" | "productivity" | "health" | "vision";
 
 async function wavFromBlob(blob: Blob): Promise<number[]> {
   const context = new AudioContext(); const buffer = await context.decodeAudioData(await blob.arrayBuffer()); const samples = buffer.getChannelData(0); const output = new ArrayBuffer(44 + samples.length * 2); const view = new DataView(output);
@@ -314,6 +315,7 @@ export function App() {
     { id: "meetings", label: "Reuniões", hint: "Transcrições e atas" },
     { id: "productivity", label: "Produtividade", hint: "Foco e caixa de entrada" },
     { id: "health", label: "Saúde", hint: "Treinos e Apple Saúde" },
+    { id: "vision", label: "Visão", hint: "Imagem revisada, análise local" },
     { id: "system", label: "Sistema", hint: "Backup e privacidade" }
   ];
 
@@ -328,6 +330,7 @@ export function App() {
         <header className="topbar"><div><p className="eyebrow">PROJETO ATUAL · {projects.find((project) => project.id === activeProjectId)?.name ?? "CARREGANDO"}</p><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div><div className="topbar-actions"><select aria-label="Projeto ativo" value={activeProjectId} onChange={(event) => void onActivateProject(event.target.value)} disabled={switchingProject || projects.length === 0}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}<option value="__create">+ Criar projeto…</option></select><button type="button" className="quiet-button" onClick={() => void refresh()}>↻ Atualizar</button></div></header>
         <p className="notice" role="status">{notice}</p>
       {activeView === "tasks" && <Schedules key={activeProjectId} />}
+      {activeView === "vision" && activeProjectId && <Vision key={activeProjectId} projectId={activeProjectId} />}
       {activeView === "tasks" && <details open={agendaOpen} onToggle={event => setAgendaOpen(event.currentTarget.open)}><summary>Agenda — compromissos, horários e lembretes</summary>{agendaOpen && <Agenda key={activeProjectId} transcript={text} />}</details>}
       {activeView === "tasks" && <details open={plansOpen} onToggle={event => setPlansOpen(event.currentTarget.open)}><summary>Planos de execução MCP — revisar e acompanhar etapas</summary>{plansOpen && <ExecutionPlans key={activeProjectId} />}</details>}
       {activeView === "tasks" && <TaskProgress key={`progress-${activeProjectId}-${taskFocusId}`} tasks={tasks} onChanged={refresh} initialTaskId={taskFocusId} onOpenMeeting={id => { setMeetingFocusId(id); setActiveView("meetings"); }} />}

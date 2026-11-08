@@ -12,7 +12,7 @@
   "app": {
     "windows": [{ "title": "Jarvis 3", "width": 980, "height": 720, "minWidth": 640, "minHeight": 520 }],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": { "active": true, "targets": "all", "icon": ["icons/icon.png", "icons/icon.ico"] }

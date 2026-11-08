@@ -21,6 +21,9 @@ e resumo local do dia. Consulte [Produtividade](docs/PRODUCTIVITY.md) para limit
 Em **Tarefas → Agenda**, [compromissos e lembretes locais](docs/LOCAL_AGENDA.md)
 têm horário/fuso, repetição semanal e comandos de texto ou voz já transcrita,
 sempre com revisão e confirmação. Datas perdidas não são repetidas ao reiniciar.
+O painel [Visão local](docs/LOCAL_VISION.md) analisa uma imagem ou um quadro
+explicitamente capturado, com prévia/confirmar e modelo visual Ollama separado.
+Começa desativado; sem reconhecimento facial, monitoramento ou ações automáticas.
 Em **Memória**, [manutenção do índice](docs/MEMORY_MAINTENANCE.md) permite
 reindexação e rollback confirmados, sem modificar os arquivos originais.
 Em **Saúde**, [treinos JSON/CSV](docs/WORKOUTS.md) podem ser revisados e importados
