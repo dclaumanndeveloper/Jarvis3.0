@@ -58,7 +58,9 @@ Usamos GET com `q`, `format=json`, `categories=general`, `language=pt-BR` e
   autenticado. Decodificação UTF-8 pode substituir caracteres de páginas antigas.
 - Processo filho dedicado, sem shell, termina após prazo de 20 segundos ou
   cancelamento. Timeout de socket de cinco segundos e deadline externo também
-  cobrem resolução DNS lenta e corpos lentos. Sem repetição automática.
+  cobrem resolução DNS lenta e corpos lentos. Um watchdog de 20 segundos no
+  próprio filho limita trabalho residual se o core for morto durante uma troca
+  de projeto; o destino ainda pode ter recebido o envio. Sem repetição automática.
 - Um trabalho por projeto, até duas prévias de cinco minutos e até dez propostas
   de pesquisa pendentes. Alterações de preferências invalidam prévias; parâmetros
   ficam selados em RAM e não são reconstruídos de dados de apresentação da UI.

@@ -1,3 +1,4 @@
+import io
 import json
 import subprocess
 from copy import deepcopy
@@ -9,6 +10,7 @@ from jarvis_core.backups import LocalBackupService
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityState
 from jarvis_core.receipts import EffectState
 from jarvis_core.web_fetch import MAX_BYTES, fetch, html_text, public_address, public_url, retrieve
+from jarvis_core.web_fetch_worker import main as worker_main
 from jarvis_core.web_research import WebResearch, digest, run_worker
 from regression_helpers import OfflineCase, proposal
 
@@ -375,6 +377,23 @@ class FetchTests(OfflineCase):
         result = run_worker({"kind": "read", "value": "https://127.0.0.1/"}, Event())
         self.assertFalse(result["sent"])
         self.assertIn("error", result)
+
+    def test_child_has_independent_deadline_if_parent_is_killed(self):
+        reader = Mock(buffer=io.BytesIO(b'{"kind":"read","value":"https://127.0.0.1/"}'))
+        output = io.StringIO()
+        with (
+            patch("jarvis_core.web_fetch_worker.Timer") as timer,
+            patch("jarvis_core.web_fetch_worker.os._exit") as terminate,
+            patch("sys.stdin", reader),
+            patch("sys.stdout", output),
+        ):
+            worker_main()
+            self.assertEqual(timer.call_args.args[0], 20)
+            timer.return_value.start.assert_called_once()
+            timer.return_value.cancel.assert_called_once()
+            timer.call_args.args[1]()
+            terminate.assert_called_once_with(124)
+        self.assertFalse(json.loads(output.getvalue())["sent"])
 
     def test_cancel_during_subprocess_wait_kills_and_joins_child(self):
         cancel, process = Event(), Mock()
