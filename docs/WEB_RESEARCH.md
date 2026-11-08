@@ -24,6 +24,7 @@ salvar preferências ou preparar prévia. Não depende de Ollama nem de um model
    horário de consulta. **Revisar leitura desta fonte** prepara outra aprovação;
    clicar na URL também prepara essa revisão dentro do Jarvis, sem navegar ou
    fazer envio imediato. Não lê automaticamente as páginas retornadas.
+   O controle de link é local, sem `href` remoto para prefetch/DNS do WebView.
 6. A leitura mostra um extrato dos primeiros 1.200 caracteres e até 12.000
    caracteres de texto extraído, com indicação de corte. Isso é **extrato
    determinístico**, não uma síntese por IA nem verificação independente.

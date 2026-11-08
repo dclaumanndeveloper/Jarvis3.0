@@ -9,8 +9,7 @@
 .research-layout label:not(.toggle) { display: grid; gap: 8px; }
 .research-url, .research-excerpt, .research-sources h3 { overflow-wrap: anywhere; white-space: pre-wrap; }
 .research-url { color: #82e1ed; }
-.research-url a { color: inherit; }
-.research-url a[aria-disabled="true"] { cursor: not-allowed; opacity: .65; }
+.research-url .source-link { background: transparent; color: inherit; font-weight: 500; max-width: 100%; overflow-wrap: anywhere; padding: 0; text-align: left; text-decoration: underline; user-select: text; }
 .research-sources { display: grid; gap: 20px; list-style: none; padding: 0; }
 .research-sources li { min-width: 0; }
 .research-layout fieldset > button { justify-self: start; }
