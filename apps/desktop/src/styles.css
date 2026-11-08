@@ -3,6 +3,16 @@
 .conversation-command { min-width: 0; }
 .conversation-command small { display: block; overflow-wrap: anywhere; }
 .command-zone { display: grid; color: #becae1; font-size: .82rem; gap: 6px; margin-bottom: 12px; }
+.research-layout { display: grid; gap: 16px; min-width: 0; }
+.research-layout section, .research-layout fieldset { min-width: 0; }
+.research-layout fieldset { border: 1px solid #314166; border-radius: 10px; display: grid; gap: 14px; margin: 16px 0; padding: 16px; }
+.research-layout label:not(.toggle) { display: grid; gap: 8px; }
+.research-url, .research-excerpt, .research-sources h3 { overflow-wrap: anywhere; white-space: pre-wrap; }
+.research-url { color: #82e1ed; }
+.research-url .source-link { background: transparent; color: inherit; font-weight: 500; max-width: 100%; overflow-wrap: anywhere; padding: 0; text-align: left; text-decoration: underline; user-select: text; }
+.research-sources { display: grid; gap: 20px; list-style: none; padding: 0; }
+.research-sources li { min-width: 0; }
+.research-layout fieldset > button { justify-self: start; }
 .conversation-layout > *, .conversation-panel > *, .command-zone input { min-width: 0; }
 @media (max-width: 560px) {
   .workspace .topbar { flex-direction: column; }
