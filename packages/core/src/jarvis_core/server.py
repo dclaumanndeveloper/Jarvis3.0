@@ -34,6 +34,7 @@ from .mcp import LocalMCP
 from .execution_plans import ExecutionPlans
 from .plan_assistant import PlanAssistant
 from .semantic_memory import SemanticMemory
+from .agenda import LocalAgenda
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -86,7 +87,13 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime.register_executor("meetings", Meetings(workspace / "meetings", local_ai))
     notes = LocalNoteExecutor(workspace / "notes")
     tasks = LocalTaskExecutor(workspace / "tasks")
-    runtime.register_executor("productivity", ProductivityHub(workspace, tasks))
+    productivity = ProductivityHub(workspace, tasks)
+    runtime.register_executor("productivity", productivity)
+    agenda = LocalAgenda(workspace, productivity)
+    runtime.register_executor("agenda", agenda)
+    for summary, receipt in agenda.recover():
+        runtime.record_scheduled_effect(summary, receipt)
+    capabilities.publish(CapabilityStatus("agenda", CapabilityState.DEGRADED if agenda.paused else CapabilityState.READY, "Agenda local com revisão, fuso IANA e lembretes na caixa local; sem calendário externo."))
     runtime.register_executor("notes", notes)
     runtime.register_executor("tasks", tasks)
     routines = LocalRoutineExecutor(workspace / "routines")
@@ -124,6 +131,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         plans=plans,
         planner=planner,
         semantic=semantic,
+        agenda=agenda,
     )
     server.start()
     try:
