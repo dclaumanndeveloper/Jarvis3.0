@@ -18,6 +18,9 @@ habilita explicitamente e publica **Agentic gate**. Proteção obrigatória de
 
 O painel **Produtividade** reúne foco persistente, caixa de entrada de pendências
 e resumo local do dia. Consulte [Produtividade](docs/PRODUCTIVITY.md) para limites.
+Em **Tarefas → Agenda**, [compromissos e lembretes locais](docs/LOCAL_AGENDA.md)
+têm horário/fuso, repetição semanal e comandos de texto ou voz já transcrita,
+sempre com revisão e confirmação. Datas perdidas não são repetidas ao reiniciar.
 Em **Memória**, [manutenção do índice](docs/MEMORY_MAINTENANCE.md) permite
 reindexação e rollback confirmados, sem modificar os arquivos originais.
 Em **Saúde**, [treinos JSON/CSV](docs/WORKOUTS.md) podem ser revisados e importados
