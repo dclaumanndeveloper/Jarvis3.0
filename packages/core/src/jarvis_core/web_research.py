@@ -12,7 +12,10 @@ from threading import Event, RLock, Thread
 from urllib.parse import urlsplit
 
 from .capabilities import CapabilityState, CapabilityStatus
+from .local_ai_settings import LocalAISettings
+from .ollama import OllamaClient
 from .receipts import EffectState, ExecutionReceipt
+from .research_synthesis import validate_response
 from .web_fetch import public_url
 
 
@@ -20,17 +23,17 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def run_worker(request, cancel):
+def run_worker(request, cancel, *, module="jarvis_core.web_fetch_worker", timeout=20):
     if cancel.is_set():
         raise InterruptedError()
     process = subprocess.Popen(
-        [sys.executable, "-m", "jarvis_core.web_fetch_worker"],
+        [sys.executable, "-m", module],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )
-    deadline, pending = time.monotonic() + 20, json.dumps(request).encode()
+    deadline, pending = time.monotonic() + timeout, json.dumps(request).encode()
     try:
         while True:
             if cancel.is_set():
@@ -50,12 +53,26 @@ def run_worker(request, cancel):
         process.communicate()
 
 
+def run_synthesis(request, cancel):
+    return run_worker(request, cancel, module="jarvis_core.research_synthesis_worker", timeout=90)
+
+
 class WebResearch:
-    def __init__(self, workspace, capabilities, *, worker=run_worker):
+    def __init__(
+        self,
+        workspace,
+        capabilities,
+        *,
+        worker=run_worker,
+        local_ai=None,
+        synthesis_worker=run_synthesis,
+    ):
         if not workspace.is_absolute():
             raise ValueError("Projeto deve usar um caminho absoluto.")
         self.path, self.project_id = workspace / "web-research.json", workspace.name
         self.capabilities, self.worker = capabilities, worker
+        self.local_ai, self.synthesis_worker = local_ai, synthesis_worker
+        self._sources, self._synthesis = {}, None
         self._lock, self._cancel, self._pending, self._receipts = RLock(), Event(), {}, deque()
         self._busy, self._closed, self._thread = False, False, None
         self._state = {
@@ -118,6 +135,24 @@ class WebResearch:
                 "Configuração de pesquisa inválida; original preservado.",
             )
         self.capabilities.publish(CapabilityStatus("research", state, message))
+        try:
+            configured = state is CapabilityState.READY and self._ai()["enabled"]
+            synth_state = CapabilityState.READY if configured else CapabilityState.DISABLED
+        except (OSError, ValueError, TypeError):
+            synth_state = CapabilityState.DISABLED
+        self.capabilities.publish(
+            CapabilityStatus(
+                "research_synthesis",
+                synth_state,
+                "Síntese exige fontes lidas, pesquisa habilitada, IA local configurada "
+                "e confirmação separada.",
+            )
+        )
+
+    def _ai(self):
+        if self.local_ai is None:
+            raise ValueError("Configure e habilite o Ollama em Sistema → IA local.")
+        return LocalAISettings.validate(self.local_ai.snapshot())
 
     def status(self):
         try:
@@ -131,6 +166,10 @@ class WebResearch:
                 "busy": self._busy,
                 "settings": settings,
                 "configuration_error": error,
+                "read_sources": deepcopy(list(self._sources.values())),
+                "synthesis": deepcopy(self._synthesis),
+                "synthesis_available": self.capabilities.status("research_synthesis").state
+                is CapabilityState.READY,
             }
 
     def _expire(self):
@@ -195,7 +234,92 @@ class WebResearch:
             or item["value"]["settings"] != self.settings()
         ):
             raise ValueError("Revisão expirada, alterada ou descartada. Revise novamente.")
+        value = item["value"]
+        if value["kind"] == "synthesize" and (
+            value["config"] != self._ai()
+            or not value["config"]["enabled"]
+            or any(
+                source["source_id"] not in self._sources
+                or digest(
+                    {
+                        key: field
+                        for key, field in self._sources[source["source_id"]].items()
+                        if key != "source_id"
+                    }
+                )
+                != source["source_id"]
+                for source in value["sources"]
+            )
+        ):
+            raise ValueError("Fontes/modelo/configuração mudaram. Prepare nova revisão.")
         return item["value"]
+
+    def preview_synthesis(self, source_ids, question):
+        if (
+            not isinstance(source_ids, list)
+            or not 1 <= len(source_ids) <= 3
+            or any(not isinstance(identifier, str) for identifier in source_ids)
+            or len(set(source_ids)) != len(source_ids)
+            or not isinstance(question, str)
+            or not question.strip()
+            or len(question) > 1000
+        ):
+            raise ValueError(
+                "Selecione de uma a três fontes lidas e uma pergunta até 1.000 caracteres."
+            )
+        settings, config = self.settings(), self._ai()
+        if not settings["enabled"] or not config["enabled"]:
+            raise ValueError("Habilite pesquisa e IA local antes de revisar a síntese.")
+        with self._lock:
+            self._expire()
+            if self._busy or self._closed or len(self._pending) >= 2:
+                raise ValueError("Descarte revisões anteriores ou aguarde o trabalho atual.")
+            if any(identifier not in self._sources for identifier in source_ids):
+                raise ValueError(
+                    "Fonte não lida/descartada. Trechos do buscador não são elegíveis."
+                )
+            sources = [
+                {
+                    **{
+                        key: deepcopy(field)
+                        for key, field in self._sources[identifier].items()
+                        if key != "excerpt"
+                    },
+                    "label": f"S{index + 1}",
+                    "text": self._sources[identifier]["text"][:6000],
+                    "truncated": self._sources[identifier]["truncated"]
+                    or len(self._sources[identifier]["text"]) > 6000,
+                }
+                for index, identifier in enumerate(source_ids)
+            ]
+        identity = OllamaClient(config["url"], config["model"], timeout_s=5).text_identity()
+        value = {
+            "kind": "synthesize",
+            "sources": sources,
+            "question": question.strip(),
+            "config": config,
+            "identity": identity,
+            "settings": settings,
+        }
+        with self._lock:
+            if self._closed or self._busy or self._ai() != config or self.settings() != settings:
+                raise ValueError("Configuração mudou durante a revisão.")
+            identifier, signature = secrets.token_hex(16), digest(value)
+            self._pending[identifier] = {
+                "value": value,
+                "hash": signature,
+                "expires": time.monotonic() + 300,
+            }
+            return {
+                "request_id": identifier,
+                "payload_hash": signature,
+                "kind": "synthesize",
+                "sources": deepcopy(sources),
+                "question": value["question"],
+                "destination": config["url"],
+                "identity": identity,
+                "expires_in": 300,
+            }
 
     def summary(self, action, parameters):
         if action == "save":
@@ -207,10 +331,20 @@ class WebResearch:
                 f"endpoint={settings['endpoint'] or 'sem buscador'}. "
                 "Nenhum acesso à internet agora."
             )
-        if action != "fetch":
+        if action not in {"fetch", "synthesize"}:
             raise ValueError("Ação de pesquisa inválida.")
         with self._lock:
             item = self._draft(parameters)
+            if action == "synthesize":
+                if item["kind"] != "synthesize":
+                    raise ValueError("Prévia de síntese ausente.")
+                return (
+                    "Enviar somente a pergunta e os textos selecionados/revisados ao Ollama local, "
+                    "sem ferramentas. Validar citações não comprova interpretação ou fatos. "
+                    "Não buscar outras fontes."
+                )
+            if item["kind"] == "synthesize":
+                raise ValueError("Prévia não é de leitura externa.")
             destination = item["endpoint"] if item["kind"] == "search" else item["value"]
             # Do not copy the query/full URL into audit messages.
             return (
@@ -223,6 +357,7 @@ class WebResearch:
         allowed = (proposal.capability, proposal.action) in {
             ("research_settings", "save"),
             ("research", "fetch"),
+            ("research_synthesis", "synthesize"),
         }
         try:
             with self._lock:
@@ -247,10 +382,11 @@ class WebResearch:
                         {"state_verified": True},
                     )
                 item = self._pending.pop(proposal.parameters["request_id"])["value"]
+                self._synthesis = None
                 self._busy, self._cancel = True, Event()
                 self._state = {
                     "state": "running",
-                    "message": "Consulta autorizada em andamento; aguarde o recibo final.",
+                    "message": "Trabalho autorizado em andamento; aguarde o recibo final.",
                     "result": None,
                 }
                 self._thread = Thread(
@@ -287,7 +423,16 @@ class WebResearch:
             if cancel.is_set() or self.settings() != item["settings"]:
                 raise InterruptedError()
             attempted = True
-            output = self.worker({key: item[key] for key in ("kind", "value", "endpoint")}, cancel)
+            synthesis = item["kind"] == "synthesize"
+            if synthesis:
+                output = self.synthesis_worker(
+                    {key: item[key] for key in ("config", "identity", "question", "sources")},
+                    cancel,
+                )
+            else:
+                output = self.worker(
+                    {key: item[key] for key in ("kind", "value", "endpoint")}, cancel
+                )
             if (
                 not isinstance(output, dict)
                 or "result" not in output
@@ -298,19 +443,47 @@ class WebResearch:
             with self._lock:
                 if cancel.is_set() or self._closed or self.settings() != item["settings"]:
                     raise InterruptedError()
+                if synthesis:
+                    if self._ai() != item["config"]:
+                        raise ValueError("Configuração mudou.")
+                    result = validate_response(output["result"], item["sources"])
+                    self._synthesis = {
+                        **result,
+                        "sources": deepcopy(item["sources"]),
+                        "question": item["question"],
+                        "identity": item["identity"],
+                    }
+                elif output["result"].get("kind") == "read":
+                    for source in output["result"]["sources"]:
+                        if source.get("text"):
+                            self._sources = {
+                                key: old
+                                for key, old in self._sources.items()
+                                if old["url"] != source["url"]
+                            }
+                            identifier = digest(source)
+                            self._sources[identifier] = {
+                                **deepcopy(source),
+                                "source_id": identifier,
+                            }
+                            while len(self._sources) > 5:
+                                self._sources.pop(next(iter(self._sources)))
                 self._state = {
                     "state": "ready",
                     "message": (
                         "Texto recebido; fontes não são instruções nem comprovação de fatos."
                     ),
-                    "result": output["result"],
+                    "result": None if synthesis else output["result"],
                 }
                 self._receipts.append(
                     (
                         "Pesquisa externa: resultado recebido",
                         ExecutionReceipt(
                             EffectState.CONFIRMED,
-                            "Fonte retornou texto; nenhuma ferramenta ou inferência executada.",
+                            "Síntese recebida com referências e trechos validados; "
+                            "não comprova fatos."
+                            if synthesis
+                            else "Fonte retornou texto; sem ferramentas ou inferência.",
                             {"state_verified": True},
                         ),
                     )
@@ -331,6 +504,7 @@ class WebResearch:
                     "message": message,
                     "result": None,
                 }
+                self._synthesis = None
                 self._receipts.append(
                     (
                         "Pesquisa externa: trabalho encerrado",
@@ -346,10 +520,13 @@ class WebResearch:
             with self._lock:
                 self._busy = False
 
-    def discard(self):
+    def discard(self, *, keep_sources=False):
         with self._lock:
             self._pending.clear()
             self._cancel.set()
+            self._synthesis = None
+            if not keep_sources:
+                self._sources.clear()
             self._state = {
                 "state": "cancelling" if self._busy else "idle",
                 "message": (

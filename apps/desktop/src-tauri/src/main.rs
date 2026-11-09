@@ -986,6 +986,7 @@ async fn web_research(state: State<'_, AppState>, action: String, parameters: Op
     let request = match action.as_str() {
         "read" => client.client.get(endpoint(&client, "/v1/research")?).query(&[("project_id", project_id)]),
         "preview" => client.client.post(endpoint(&client, "/v1/research/preview")?).json(&parameters),
+        "synthesis_preview" => client.client.post(endpoint(&client, "/v1/research/synthesis-preview")?).json(&parameters),
         "discard" => client.client.post(endpoint(&client, "/v1/research/discard")?).json(&parameters),
         _ => return Err("Ação de pesquisa inválida.".into()),
     };

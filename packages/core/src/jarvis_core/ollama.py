@@ -87,6 +87,33 @@ class OllamaClient:
             raise OllamaError("Resposta visual inválida; nenhuma ação será executada.")
         return content.strip()
 
+    def text_identity(self) -> dict[str, str]:
+        import re
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)?(?::[A-Za-z0-9][A-Za-z0-9_.-]*)?", self._model) or "cloud" in self._model.casefold():
+            raise OllamaError("Selecione um modelo de texto local, sem cloud.")
+        identity = self.model_identity()
+        data = self._request("/api/show", {"model": self._model})
+        if not isinstance(data, dict) or not isinstance(data.get("capabilities"), list) or "completion" not in data["capabilities"] or data.get("remote_host") or data.get("remote_model"):
+            raise OllamaError("Modelo remoto ou sem suporte a geração de texto local.")
+        return identity
+
+    def synthesize_research(self, question: str, sources: list[dict]) -> dict:
+        from .research_synthesis import SCHEMA, SYSTEM, validate_response
+        if not isinstance(question, str) or not question.strip() or len(question) > 1000 or not isinstance(sources, list) or not 1 <= len(sources) <= 3:
+            raise OllamaError("Selecione até três fontes e uma pergunta de até 1.000 caracteres.")
+        if any(not isinstance(source.get("text"), str) or not 1 <= len(source["text"]) <= 6000 for source in sources):
+            raise OllamaError("Cada texto enviado deve ter até 6.000 caracteres.")
+        data = self._request("/api/chat", {
+            "model": self._model, "stream": False, "keep_alive": 0, "format": SCHEMA,
+            "messages": [{"role": "system", "content": SYSTEM + "\nEsquema JSON:\n" + json.dumps(SCHEMA)}, {"role": "user", "content": json.dumps({"question": question, "sources": sources}, ensure_ascii=False)}],
+            "options": {"temperature": 0, "num_predict": 2048, "num_ctx": 8192},
+        })
+        message = data.get("message") if isinstance(data, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(data, dict) or data.get("done") is not True or not isinstance(content, str) or not content.strip() or len(content) > 16000 or message.get("tool_calls"):
+            raise OllamaError("Síntese incompleta, com ferramentas ou acima do limite.")
+        return validate_response(json.loads(content), sources)
+
     def generate(self, text: str, *, context: str = "", json_mode: bool = False) -> str:
         if not text.strip() or len(text) > 4_000:
             raise OllamaError("Entrada local inválida.")

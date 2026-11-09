@@ -2,7 +2,8 @@
 
 Em **Pesquisa**, o usuário escolhe uma consulta ou URL. O recurso começa
 desativado por projeto e não acessa a rede ao iniciar o core, consultar estado,
-salvar preferências ou preparar prévia. Não depende de Ollama nem de um modelo.
+salvar preferências ou preparar prévia de busca/leitura. Busca e leitura não
+dependem de Ollama. A síntese opcional abaixo exige modelo local e outra aprovação.
 
 ## Usar o painel
 
@@ -68,7 +69,8 @@ Usamos GET com `q`, `format=json`, `categories=general`, `language=pt-BR` e
 HTML é convertido para texto; scripts, formulários e vários blocos não textuais
 são descartados. A extração não interpreta CSS completo e pode incluir menus,
 avisos ou omitir conteúdo dinâmico. Resultados são dados não confiáveis, nunca
-autorização: não entram no roteador de comandos, memória, conversa ou Ollama.
+autorização: não entram no roteador de comandos, memória ou conversa. Somente os
+textos selecionados/revisados podem ir ao Ollama pela aprovação de síntese abaixo.
 Não há navegação recursiva, comparação/vigilância de páginas, formulários ou
 ações escolhidas por modelos. Esta entrega **não representa navegador completo
 nem paridade integral com o Jarvis 2.0**.
@@ -108,3 +110,67 @@ acionados por testes. Chromium com IPC falso cobre prévia sem envio, clique
 duplo, aprovação separada de leitura, conteúdo remoto como texto, falha sem retry
 e tela estreita. Isso não valida conectividade de uma instância SearXNG real,
 política de cada site, TLS real na máquina do usuário ou GUI nativa Tauri.
+
+## Síntese opcional com citações — segunda etapa
+
+Após confirmar leituras, o painel mantém **até cinco páginas em RAM**, com URL,
+título, horário e hash de conteúdo/metadados. Nova leitura da mesma URL substitui
+a anterior; a sexta página remove a mais antiga. Trechos de resultados SearXNG
+não são considerados páginas lidas e nunca entram diretamente na síntese.
+
+Em **Síntese com IA local e citações**:
+
+1. Configure/habilite um modelo de texto em **Sistema → IA local**. A síntese usa
+   essa preferência já existente; não baixa modelos nem habilita IA por conta própria.
+2. Selecione manualmente de uma a três páginas e escreva uma pergunta de até
+   1.000 caracteres. A revisão faz somente consultas de metadados locais ao
+   Ollama (`tags`/`show`), sem gerar texto ou acessar outras páginas.
+3. Confira destino loopback, modelo/digest e os **textos exatos**. Cada fonte é
+   limitada aos primeiros **6.000 caracteres**, no máximo 18.000 no total; os
+   cortes ficam indicados. Pergunta, títulos, URLs, data de consulta, hashes e
+   textos revisados compõem os dados enviados, junto às instruções fixas/esquema.
+4. **Preparar aprovação da síntese** ainda não gera texto. Somente **Confirmar
+   operação de pesquisa** consome a aprovação e inicia uma inferência local.
+5. O resultado separa achados atribuídos, divergências sugeridas e lacunas do
+   modelo. Cada achado/divergência deve trazer uma referência permitida e trecho
+   literal de 20–400 caracteres que exista no texto enviado. Divergências exigem
+   trechos de ao menos duas fontes distintas. Os rótulos são criados pelo core;
+   a bibliografia vem dos dados revisados, não de URLs inventadas pelo modelo.
+
+Referências ausentes, IDs desconhecidos, trechos inventados, URLs/citações livres,
+campos extras, chamadas de ferramenta ou resposta incompleta invalidam **toda**
+a síntese: nenhum texto parcial é exibido nem corrigido/repetido automaticamente.
+Os links de citação saltam somente à bibliografia local; ler novamente uma URL
+requer outra revisão externa. Conteúdo do modelo é exibido como texto, não HTML.
+
+**Essa validação não comprova fatos, interpretação, qualidade ou divergência
+semântica.** Uma frase pode citar um trecho real e ainda tirar uma conclusão
+errada. Lacunas são sugestões sem evidência, não afirmações verificadas. O modelo
+também pode omitir informações. É sempre um rascunho a conferir nas fontes.
+
+O adaptador usa `/api/chat` com JSON schema, temperatura 0, até 2.048 tokens de
+saída e contexto solicitado de 8.192 tokens. Limites/tokenização do modelo podem
+reduzir o que ele efetivamente considera, sobretudo com textos não latinos;
+revisar o corpo enviado não atesta que o modelo processou cada caractere. Não há
+ferramentas, inclusão de memória, criação de notas/tarefas ou nova busca pela IA.
+Referência: [structured outputs do Ollama](https://docs.ollama.com/capabilities/structured-outputs).
+
+O nome/digest e suporte a geração local são vinculados à revisão e rechecados
+antes/depois da inferência; modelos cloud/remotos reportados são recusados.
+Mudanças de configuração/fontes ou expiração invalidam o pedido. Isso depende da
+honestidade do processo Ollama local e não é atestado criptográfico da execução.
+O Ollama é outro processo: considere sua política de logs/cache.
+
+Há um único trabalho de pesquisa **ou** síntese por vez. O subprocesso de síntese
+tem deadline/watchdog independente de 90 segundos e é encerrado ao cancelar.
+O Ollama pode continuar uma geração já recebida após a conexão ser encerrada:
+nesse caso o estado é `uncertain`, nunca repetição automática. **Descartar
+revisão/cancelar e manter fontes** revoga aprovações e preserva as leituras para
+uma nova revisão manual. O descarte completo, saída do painel, reinício e
+restauração limpam páginas/sínteses; não há retomada de consentimento pelo histórico.
+
+Pergunta, textos e resultado ficam só em RAM, sem novo arquivo/schema/backup.
+Auditoria registra estado e resumo genérico da operação, não o conteúdo enviado.
+Testes com modelo/IPC falsos cobrem seleção, cortes, citações/trechos inválidos,
+capacidade indisponível, cancelamento, uso único, projeto e restauração; não
+certificam qualidade de um modelo real nem a GUI nativa na máquina do usuário.
