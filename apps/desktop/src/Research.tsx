@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal } from "./core";
+import { ResearchSynthesis, type ReadSource, type Synthesis, type SynthesisPreview } from "./ResearchSynthesis";
 
 type Settings = { enabled: boolean; endpoint: string };
-type Preview = { request_id: string; payload_hash: string; kind: string; value: string; destination: string; expires_in: number };
+type FetchPreview = { request_id: string; payload_hash: string; kind: "search" | "read"; value: string; destination: string; expires_in: number };
+type Preview = FetchPreview | SynthesisPreview;
 type Source = { url: string; title: string; excerpt: string; text: string; truncated: boolean; retrieved_at: string };
-type Status = { state: string; busy: boolean; message: string; settings: Settings | null; configuration_error: string | null; result: { kind: string; sources: Source[]; notice: string } | null };
+type Status = { state: string; busy: boolean; message: string; settings: Settings | null; configuration_error: string | null; result: { kind: string; sources: Source[]; notice: string } | null; read_sources?: ReadSource[]; synthesis_available?: boolean; synthesis?: Synthesis | null };
 
 export function Research({ projectId }: { projectId: string }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [settings, setSettings] = useState<Settings>({ enabled: false, endpoint: "" });
   const [kind, setKind] = useState<"search" | "read">("search");
   const [value, setValue] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [question, setQuestion] = useState("Sintetize os principais achados, divergências e lacunas destas fontes.");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [proposal, setProposal] = useState<NoteProposal | null>(null);
   const [reviewedSettings, setReviewedSettings] = useState<Settings | null>(null);
@@ -46,25 +50,34 @@ export function Research({ projectId }: { projectId: string }) {
   }
   async function prepare(nextKind: "search" | "read" = kind, nextValue = value) {
     await run(async () => {
-      const next = await api<Preview>("preview", { kind: nextKind, value: nextValue });
+      const next = await api<FetchPreview>("preview", { kind: nextKind, value: nextValue });
       if (!active.current) return;
       setPreview(next); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now());
       setKind(nextKind); setValue(nextValue);
     });
   }
-  async function propose(action: "save" | "fetch") {
+  async function prepareSynthesis() {
+    await run(async () => {
+      const sourceIds = (status?.read_sources ?? []).filter(source => selected.has(source.source_id)).map(source => source.source_id);
+      const next = await api<SynthesisPreview>("synthesis_preview", { source_ids: sourceIds, question });
+      if (!active.current) return;
+      setPreview(next); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now());
+    });
+  }
+  async function propose(action: "save" | "fetch" | "synthesize") {
     await run(async () => {
       const next = await api<NoteProposal>("propose", action === "save" ? { action, settings } : { action, request_id: preview?.request_id, payload_hash: preview?.payload_hash });
       if (!active.current) return;
       setProposal(next); setUncertain(false); setReviewedSettings(action === "save" ? { ...settings } : null);
     });
   }
-  async function discard() {
+  async function discard(keepSources = false) {
     await run(async () => {
       revision.current++;
-      await api("discard");
+      await api("discard", { keep_sources: keepSources });
       if (!active.current) return;
-      setStatus(previous => previous ? { ...previous, result: null } : previous);
+      setStatus(previous => previous ? { ...previous, result: null, synthesis: null, read_sources: keepSources ? previous.read_sources : [] } : previous);
+      if (!keepSources) setSelected(new Set());
       setPreview(null); setProposal(null); setReviewedSettings(null); setUncertain(false); await refresh();
     });
   }
@@ -91,7 +104,14 @@ export function Research({ projectId }: { projectId: string }) {
         <button disabled={!value.trim() || (kind === "search" && !settings.endpoint)} onClick={() => void prepare()}>Revisar envio externo</button>
         {kind === "search" && !settings.endpoint && <p>Configure o endpoint ou selecione Ler uma URL. Não há buscador padrão.</p>}
       </fieldset>
-      {preview && <aside className="proposal" aria-label="Prévia do envio externo"><h3>Dados exatos do envio</h3><p>Operação: {preview.kind === "search" ? "Busca SearXNG" : "Leitura de página"}</p><p className="research-url">Destino: {preview.destination}</p><pre className="note-content">{preview.value}</pre><p>Um GET HTTPS, até 20 segundos e 512 KiB. Sem seguir redirecionamentos, cookies, scripts ou recursos da página. DNS será validado somente após confirmar.</p><p>{expired ? "Prévia expirada: descarte e revise novamente." : `Validade: ${Math.max(0, Math.ceil((deadline - now) / 1000))} segundos.`}</p>{!proposal && <button disabled={busy || expired} onClick={() => void propose("fetch")}>Preparar aprovação deste envio</button>}</aside>}
+      {preview && preview.kind !== "synthesize" && <aside className="proposal" aria-label="Prévia do envio externo"><h3>Dados exatos do envio</h3><p>Operação: {preview.kind === "search" ? "Busca SearXNG" : "Leitura de página"}</p><p className="research-url">Destino: {preview.destination}</p><pre className="note-content">{preview.value}</pre><p>Um GET HTTPS, até 20 segundos e 512 KiB. Sem seguir redirecionamentos, cookies, scripts ou recursos da página. DNS será validado somente após confirmar.</p><p>{expired ? "Prévia expirada: descarte e revise novamente." : `Validade: ${Math.max(0, Math.ceil((deadline - now) / 1000))} segundos.`}</p>{!proposal && <button disabled={busy || expired} onClick={() => void propose("fetch")}>Preparar aprovação deste envio</button>}</aside>}
+      <div className="row-actions">{(pending || status?.busy || status?.result || status?.synthesis || (status?.read_sources?.length ?? 0) > 0 || uncertain) && <button className="secondary" disabled={busy} onClick={() => void discard()}>{status?.busy ? "Cancelar trabalho e limpar fontes" : "Descartar revisões e resultados"}</button>}{(pending || status?.busy) && <button className="secondary" disabled={busy} onClick={() => void discard(true)}>Descartar revisão/cancelar e manter fontes</button>}<button className="secondary" disabled={busy} onClick={() => void refresh()}>Atualizar estado da pesquisa</button></div>
+      <p role="status" aria-live="polite">{notice || status?.message || "Consultando estado local…"}</p>
+      <small>Pronta significa configurada, não conectividade comprovada. Extratos e trechos não são sínteses. A síntese por IA abaixo exige fontes lidas e outra confirmação; pode conter erros.</small>
+    </section>
+    {status?.result && <section><h2>Fontes recebidas</h2><p>{status.result.notice}</p>{status.result.sources.length === 0 && <p>Nenhum resultado retornado; não significa ausência de informações na web.</p>}<ol className="research-sources">{status.result.sources.map((source, index) => <li key={source.url}><h3>[{index + 1}] {source.title}</h3><p className="research-url"><button type="button" role="link" className="source-link" disabled={blocked || changed} title="Revisar leitura no Jarvis; nenhum envio agora" onClick={() => void prepare("read", source.url)}>{source.url}</button></p><small>Recebido: {source.retrieved_at} · não é data de publicação.</small><p className="research-excerpt">{source.excerpt}</p>{source.text && <details><summary>Texto extraído {source.truncated ? "(limitado aos primeiros 12.000 caracteres)" : ""}</summary><pre className="note-content">{source.text}</pre></details>}{status.result?.kind === "search" && <button disabled={blocked || changed} onClick={() => void prepare("read", source.url)}>Revisar leitura desta fonte</button>}</li>)}</ol></section>}
+    <ResearchSynthesis sources={status?.read_sources ?? []} selected={selected} question={question} available={!!status?.synthesis_available} blocked={blocked || changed} preview={preview?.kind === "synthesize" ? preview : null} result={status?.synthesis ?? null} onSelect={identifier => setSelected(previous => { const next = new Set(previous); if (next.has(identifier)) next.delete(identifier); else next.add(identifier); return next; })} onQuestion={setQuestion} onPrepare={() => void prepareSynthesis()} onRead={url => void prepare("read", url)} />
+    {preview?.kind === "synthesize" && !proposal && <aside className="proposal"><p>{expired ? "Prévia expirada; descarte e revise novamente." : "Revise os textos acima. O próximo passo ainda não envia conteúdo ao modelo."}</p><button disabled={busy || expired} onClick={() => void propose("synthesize")}>Preparar aprovação da síntese</button></aside>}
       {proposal && <aside className="proposal" aria-label="Aprovação de pesquisa"><h3>Confirmar uma única operação</h3><p>{proposal.summary}</p>{reviewedSettings && <pre className="note-content">{JSON.stringify(reviewedSettings, null, 2)}</pre>}<button disabled={busy || uncertain || expired} onClick={() => void run(async () => {
         try {
           const receipt = await confirmNote(proposal.approval_id);
@@ -99,10 +119,5 @@ export function Research({ projectId }: { projectId: string }) {
           setNotice(receipt.message); setProposal(null); setPreview(null); setReviewedSettings(null); await refresh(true);
         } catch { if (active.current) { setUncertain(true); setNotice("Resultado da confirmação indisponível. O destino pode ter recebido o envio. Consulte o estado/auditoria antes de repetir; não haverá nova tentativa automática."); } }
       })}>Confirmar operação de pesquisa</button></aside>}
-      <div className="row-actions">{(pending || status?.busy || status?.result || uncertain) && <button className="secondary" disabled={busy} onClick={() => void discard()}>{status?.busy ? "Cancelar consulta externa" : "Descartar revisões e resultados"}</button>}<button className="secondary" disabled={busy} onClick={() => void refresh()}>Atualizar estado da pesquisa</button></div>
-      <p role="status" aria-live="polite">{notice || status?.message || "Consultando estado local…"}</p>
-      <small>Pronta significa configurada, não conectividade comprovada. Sem síntese por IA: extratos e trechos têm limitações e podem conter alegações falsas.</small>
-    </section>
-    {status?.result && <section><h2>Fontes recebidas</h2><p>{status.result.notice}</p>{status.result.sources.length === 0 && <p>Nenhum resultado retornado; não significa ausência de informações na web.</p>}<ol className="research-sources">{status.result.sources.map((source, index) => <li key={source.url}><h3>[{index + 1}] {source.title}</h3><p className="research-url"><button type="button" role="link" className="source-link" disabled={blocked || changed} title="Revisar leitura no Jarvis; nenhum envio agora" onClick={() => void prepare("read", source.url)}>{source.url}</button></p><small>Recebido: {source.retrieved_at} · não é data de publicação.</small><p className="research-excerpt">{source.excerpt}</p>{source.text && <details><summary>Texto extraído {source.truncated ? "(limitado aos primeiros 12.000 caracteres)" : ""}</summary><pre className="note-content">{source.text}</pre></details>}{status.result?.kind === "search" && <button disabled={blocked || changed} onClick={() => void prepare("read", source.url)}>Revisar leitura desta fonte</button>}</li>)}</ol></section>}
   </div>;
 }

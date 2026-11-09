@@ -13,6 +13,13 @@
 .research-sources { display: grid; gap: 20px; list-style: none; padding: 0; }
 .research-sources li { min-width: 0; }
 .research-layout fieldset > button { justify-self: start; }
+.research-synthesis .memory-entry { align-items: start; }
+.research-synthesis .memory-entry input { width: 16px; height: 16px; }
+.research-synthesis .memory-entry > span { min-width: 0; }
+.research-synthesis small, .research-synthesis blockquote { overflow-wrap: anywhere; }
+.research-synthesis blockquote { border-left: 2px solid #82e1ed; margin: 12px 0; padding-left: 12px; }
+.research-synthesis a { color: #82e1ed; }
+.research-synthesis .synthesis-text { max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
 .conversation-layout > *, .conversation-panel > *, .command-zone input { min-width: 0; }
 @media (max-width: 560px) {
   .workspace .topbar { flex-direction: column; }
