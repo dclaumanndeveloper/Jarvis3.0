@@ -494,32 +494,34 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/research/preview", "/v1/research/proposals", "/v1/research/discard"}:
+                if route.path in {"/v1/research/preview", "/v1/research/synthesis-preview", "/v1/research/proposals", "/v1/research/discard"}:
                     payload = self._body()
                     if payload is None: return
                     if outer._research is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "research_unavailable"})
                     if payload.get("project_id") != outer._research.project_id: return self._json(HTTPStatus.CONFLICT, {"error": "research_project_changed"})
                     try:
                         if route.path.endswith("/discard"):
-                            outer._research.discard()
+                            outer._research.discard(keep_sources=payload.get("keep_sources") is True)
                             for identifier, request in list(outer._note_requests.items()):
-                                if request.proposal.capability in {"research", "research_settings"}:
+                                if request.proposal.capability in {"research", "research_settings", "research_synthesis"}:
                                     outer._note_requests.pop(identifier)
                                     outer._runtime.cancel_request(request)
                             return self._json(HTTPStatus.OK, {"message": "Pesquisa cancelada/descartada. Envio já realizado não pode ser desfeito."})
+                        if route.path.endswith("/synthesis-preview"):
+                            return self._json(HTTPStatus.OK, outer._research.preview_synthesis(payload.get("source_ids"), payload.get("question")))
                         if route.path.endswith("/preview"):
                             return self._json(HTTPStatus.OK, outer._research.preview(payload.get("kind"), payload.get("value")))
                         from .web_research import digest
                         action = payload.get("action")
                         if action == "save": parameters = {"settings": outer._research.validate_settings(payload.get("settings")), "settings_hash": digest(outer._research.settings())}
-                        elif action == "fetch": parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
+                        elif action in {"fetch", "synthesize"}: parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
                         else: raise ValueError("Ação de pesquisa inválida.")
-                        if sum(request.proposal.capability in {"research", "research_settings"} for request in outer._note_requests.values()) >= 10: raise ValueError("Descarte aprovações anteriores.")
+                        if sum(request.proposal.capability in {"research", "research_settings", "research_synthesis"} for request in outer._note_requests.values()) >= 10: raise ValueError("Descarte aprovações anteriores.")
                         summary = outer._research.summary(action, parameters)
                         turn = outer._runtime.receive("Pesquisa externa revisada")
-                        request = outer._runtime.request_approval(turn.id, ActionProposal("research_settings" if action == "save" else "research", action, parameters, summary))
-                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, RecursionError):
-                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_research_action", "message": "Revisão de pesquisa inválida/indisponível. Confira HTTPS público, configuração salva, endpoint SearXNG e validade de cinco minutos."})
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("research_settings" if action == "save" else "research_synthesis" if action == "synthesize" else "research", action, parameters, summary))
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, RecursionError, OllamaError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_research_action", "message": "Revisão inválida/indisponível. Confira fontes lidas (não trechos de busca), seleção até três, pergunta, IA local/modelo instalado, HTTPS público e validade de cinco minutos."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/vision/preview", "/v1/vision/proposals", "/v1/vision/models", "/v1/vision/discard"}:
@@ -993,7 +995,7 @@ class LocalApiServer:
                 if outer._commands:
                     outer._commands.discard_all()
                     outer._command_requests.clear()
-                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings", "commands", "research", "research_settings"}}
+                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings", "commands", "research", "research_settings", "research_synthesis"}}
                 if outer._research: outer._research.publish()
                 if outer._vision: outer._vision.publish()
                 if outer._agenda:
