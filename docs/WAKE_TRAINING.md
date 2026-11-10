@@ -24,7 +24,9 @@ jurídica sobre algoritmos, bibliotecas ou dados de terceiros.
   de 250 ms com cooldown2s é apenas uma análise offline, não escuta contínua.
   Tempo reportado é o início da janela, não alinhamento exato da palavra.
 - Painel: **Sistema → Voz → Jarvis Wake v1 · motor próprio experimental**.
-  Informe caminho absoluto de `model.json`, hash do `report.json` e um WAV
+  No checkout, clique **Usar modelo incluído no projeto** para preencher caminho
+  e hash de `models/jarvis-wake-v1/model.json`, sem inferência. Alternativamente,
+  informe caminho absoluto de `model.json`, hash do `report.json` e um WAV
   até5min/25MB. Clique **Analisar WAV com modelo experimental**. Resultados são
   janelas candidatas, sem confirmar que a frase foi dita. Cancelável por jobID;
   subprocesso até30s, saída até64KiB, uma análise/transcrição de voz por vez.
@@ -70,8 +72,12 @@ do diretório somente após pesos/ONNX/relatório completos, usando staging.
 
 ## Dados e primeiro treinamento
 
-Dados e pesos personalizados ficam **fora do Git e do PR**, em armazenamento
-local da tarefa. Não distribuímos a voz do usuário em repositório público.
+Os pesos JSON/ONNX e relatório do primeiro run foram incluídos posteriormente
+em **`models/jarvis-wake-v1`**, por solicitação do proprietário e após confirmar
+que o repositório estava privado. **Áudios e dataset continuam fora do Git**.
+Isso não autoriza publicar a voz ou redistribuir seus derivados; revisar antes
+de tornar o repositório público ou publicar instaladores. A inclusão não aprova
+implantação nem reabre o treinamento. Consulte o README da pasta dos modelos.
 O primeiro run autorizado usou:
 
 - 10 positivos candidatos recortados da mesma gravação fornecida pelo usuário;
@@ -106,5 +112,5 @@ acurácia, robustez, taxa de falso disparo ou reconhecimento em outros falantes.
    para revisão. Detectar som nunca deve executar ações ou enviar turnos sozinho.
 
 Nenhuma etapa desta entrega concede paridade de wake word ao vivo com Jarvis2.0.
-Reversão: remover o código/UI extra; arquivos personalizados continuam separados.
+Reversão: remover código/UI e pasta de pesos incluídos; os áudios continuam separados.
 Não há migração de banco, alteração de preferências ou exclusão automática de dados.

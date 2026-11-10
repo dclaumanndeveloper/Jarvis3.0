@@ -1,0 +1,26 @@
+{
+  "experimental": true,
+  "phrase": "Ol\u00e1, Jarvis",
+  "pretrained_weights": false,
+  "epochs": 150,
+  "seed": 42,
+  "training_input_files": 310,
+  "positive_originals": 10,
+  "positive_groups": 1,
+  "training_vectors": 420,
+  "all_labels_reviewed": false,
+  "independent_evaluation": null,
+  "false_activations_per_hour": null,
+  "deployment_approved": false,
+  "data_licenses": [
+    "CC-BY-4.0",
+    "user-authorized-training-only"
+  ],
+  "manifest_sha256": "18fd3e829d66764328bd81e87cb7c10bff2586d93769506d503efa18116bddc7",
+  "training_only_threshold": 0.8,
+  "training_only_positive_hits": 80,
+  "training_only_negative_hits": 0,
+  "warning": "Training fit only; no independent accuracy or speaker generalization.",
+  "model_json_sha256": "85fcb28666841c973bb56404c0be183211720778883b73823a9be95ac94884ca",
+  "model_onnx_sha256": "baf68805fcfba6f08cea518fa92bef70a8deae94d284de8e5918a79618095a83"
+}
