@@ -7,9 +7,11 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 import zipfile
 
+from .vad_model import MODEL_SHA256, MODEL_SIZE, MODEL_URL
+
 HF = "https://huggingface.co"
 CATALOG = {
-    "whisper": [("https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip", "49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a", "whisper.zip")],
+    "vad_model": [(MODEL_URL, MODEL_SHA256, "silero_vad.onnx")],
     "piper": [("https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip", "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea", "piper.zip")],
     "whisper_model": [(HF + "/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin", "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe", "ggml-base.bin")],
     "piper_model": [
@@ -18,6 +20,7 @@ CATALOG = {
     ],
 }
 EXPECTED = {"whisper": ("whisper_cli", "whisper-cli.exe"), "piper": ("piper_cli", "piper.exe"), "whisper_model": ("whisper_model", "ggml-base.bin"), "piper_model": ("piper_model", "pt_BR-faber-medium.onnx")}
+EXPECTED["vad_model"] = ("vad_model", "silero_vad.onnx")
 
 
 def download(url, destination, expected_hash):
@@ -46,6 +49,8 @@ def extract(archive, destination):
 
 
 def install(asset, root):
+    if asset == "whisper":
+        raise ValueError("Download Whisper 1.9.2 retirado por segurança. Compile 1.9.5 ou superior e configure o executável manualmente.")
     if asset not in CATALOG or not root.is_absolute():
         raise ValueError("Asset ou diretório inválido.")
     root.mkdir(parents=True, exist_ok=True)
@@ -72,6 +77,11 @@ def install(asset, root):
         raise ValueError("Instalação incompleta; revise os arquivos locais.")
     if asset == "piper_model" and not candidates[0].with_suffix(".onnx.json").is_file():
         raise ValueError("Configuração auxiliar da voz Piper ausente.")
+    if asset == "vad_model":
+        with candidates[0].open("rb") as source:
+            data = source.read(MODEL_SIZE + 1)
+        if len(data) != MODEL_SIZE or hashlib.sha256(data).hexdigest() != MODEL_SHA256:
+            raise ValueError("Modelo VAD local alterado; remova apenas esta instalação e baixe novamente.")
     return {key: str(candidates[0])}
 
 

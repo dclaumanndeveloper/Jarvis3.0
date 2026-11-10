@@ -166,6 +166,8 @@ ao serviço Ollama; sua instalação e inicialização continuam sendo externas.
 
 ### Voz e fala locais
 
+VAD Silero ONNX opcional (sem PyTorch) filtra silêncio antes do Whisper;
+veja [configuração, limites e atualização de segurança do Whisper](docs/VOICE_SETTINGS.md).
 Configure uma vez em **Sistema → Voz local · Whisper.cpp e Piper**, valide os
 arquivos e clique em **Salvar e aplicar**. Os caminhos ficam persistidos para
 as próximas sessões, sem precisar declarar variáveis. O painel também permite

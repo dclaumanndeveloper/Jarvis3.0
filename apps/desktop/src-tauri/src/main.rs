@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::State;
 mod voice_settings;
+mod voice_transcription;
 mod external_calendars;
 
 #[tauri::command]
@@ -18,7 +19,7 @@ async fn download_voice_asset(asset: String) -> Result<serde_json::Value, String
     if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
         return Err("Downloads automáticos disponíveis para Windows x64 nesta versão.".into());
     }
-    if !matches!(asset.as_str(), "whisper" | "piper" | "whisper_model" | "piper_model") { return Err("Recurso inválido.".into()); }
+    if !matches!(asset.as_str(), "vad_model" | "piper" | "whisper_model" | "piper_model") { return Err("Recurso inválido. Whisper 1.9.2 foi retirado; configure 1.9.5 ou superior manualmente.".into()); }
     let (python, source) = core_launch_paths()?;
     let root = voice_settings::assets_directory()?;
     let output = tauri::async_runtime::spawn_blocking(move || {
@@ -681,9 +682,6 @@ async fn create_backup(state: State<'_, AppState>) -> Result<BackupCreated, Stri
  let response=client.client.post(endpoint(&client,"/v1/backups")?).bearer_auth(&client.token).json(&serde_json::json!({})).send().await.map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Backup recusado pelo core.")?;
  response.json().await.map_err(|_| "Resposta inválida do core local.".into())
 }
-fn whisper_configuration() -> Result<(PathBuf, PathBuf), String> {
-    voice_settings::read()?.whisper()
-}
 fn piper_configuration() -> Result<(PathBuf, PathBuf), String> {
     voice_settings::read()?.piper()
 }
@@ -706,20 +704,15 @@ fn voice_preferences(action: String, settings: Option<voice_settings::VoiceSetti
     }
 }
 #[tauri::command]
-fn voice_status() -> VoiceStatus { match whisper_configuration() { Ok(_) => VoiceStatus{ready:true,detail:"Worker Whisper local pronto.".into()}, Err(detail) => VoiceStatus{ready:false,detail} } }
+fn voice_status() -> VoiceStatus { match voice_settings::read().and_then(|settings| { settings.vad()?; settings.whisper() }) { Ok(_) => VoiceStatus{ready:true,detail:"Arquivos Whisper encontrados. VAD opcional é verificado somente ao transcrever.".into()}, Err(detail) => VoiceStatus{ready:false,detail} } }
 #[tauri::command]
-fn transcribe_voice(audio: Vec<u8>) -> Result<String, String> {
-    if audio.len() < 44 || audio.len() > 25 * 1024 * 1024 || &audio[..4] != b"RIFF" || &audio[8..12] != b"WAVE" { return Err("Áudio WAV inválido ou excede 25 MB.".into()); }
-    let (binary, model) = whisper_configuration()?;
-    let directory = create_session_dir().ok_or("Não foi possível criar diretório temporário de voz.")?;
-    let wav = directory.join("push-to-talk.wav"); fs::write(&wav, audio).map_err(|_| "Não foi possível preparar áudio local.")?;
-    let result = Command::new(binary).args(["-m"]).arg(model).args(["-f"]).arg(&wav).args(["-nt"]).stdin(Stdio::null()).output().map_err(|_| "Não foi possível iniciar o worker Whisper local.")?;
-    let _ = fs::remove_dir_all(directory);
-    if !result.status.success() { return Err("O worker Whisper local falhou ao transcrever.".into()); }
-    let text = String::from_utf8_lossy(&result.stdout).trim().to_string();
-    if text.is_empty() || text.len() > 10_000 { return Err("O worker não retornou uma transcrição válida.".into()); }
-    Ok(text)
+async fn transcribe_voice(audio: Vec<u8>, job_id: String) -> Result<String, String> {
+    let job = voice_transcription::reserve(job_id)?;
+    tauri::async_runtime::spawn_blocking(move || voice_transcription::transcribe(audio, job))
+        .await.map_err(|_| "Transcrição interrompida.".to_string())?
 }
+#[tauri::command]
+fn cancel_voice_transcription(job_id: String) -> Result<(), String> { voice_transcription::cancel(&job_id) }
 #[tauri::command]
 fn speech_status() -> SpeechStatus { match piper_configuration() { Ok(_) => SpeechStatus{ready:true,detail:"Worker Piper local pronto.".into()}, Err(detail) => SpeechStatus{ready:false,detail} } }
 #[tauri::command]
@@ -1063,7 +1056,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(AppState { startup_error, core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), command_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
-.invoke_handler(tauri::generate_handler![external_calendars::external_calendars, page_monitors, web_research, conversation_commands, local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+.invoke_handler(tauri::generate_handler![external_calendars::external_calendars, page_monitors, web_research, conversation_commands, local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, cancel_voice_transcription, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }

@@ -56,6 +56,11 @@
 .local-agenda dd, .local-agenda small { overflow-wrap: anywhere; }
 @media (max-width: 700px) { .local-agenda .agenda-form { grid-template-columns: 1fr; } }
 body { margin: 0; min-width: 320px; }
+.voice-settings { display: grid; gap: 14px; }
+.voice-settings label:not(.toggle) { display: grid; gap: 6px; }
+.voice-settings details > :not(summary) { margin-top: 12px; }
+.voice-settings a { color: #79d6e7; }
+.voice-settings > button { justify-self: start; }
 button, input, select, textarea { font: inherit; }
 button { background: #6f92ff; border: 1px solid transparent; border-radius: 9px; color: #071026; cursor: pointer; font-weight: 750; padding: 10px 14px; transition: background .18s ease, border-color .18s ease, transform .18s ease; }
 button:hover:not(:disabled) { background: #8aa5ff; transform: translateY(-1px); }

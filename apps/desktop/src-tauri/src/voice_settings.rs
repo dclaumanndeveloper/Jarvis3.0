@@ -8,6 +8,8 @@ pub struct VoiceSettings {
     pub whisper_model: String,
     pub piper_cli: String,
     pub piper_model: String,
+    pub vad_enabled: bool,
+    pub vad_model: String,
 }
 
 fn settings_path() -> Result<PathBuf, String> {
@@ -39,16 +41,26 @@ fn read_at(path: &Path) -> Result<VoiceSettings, String> {
         whisper_model: env::var("JARVIS_WHISPER_MODEL").unwrap_or_default(),
         piper_cli: env::var("JARVIS_PIPER_CLI").unwrap_or_default(),
         piper_model: env::var("JARVIS_PIPER_MODEL").unwrap_or_default(),
+        ..Default::default()
     })
 }
 
 impl VoiceSettings {
     pub fn validate(&self) -> Result<(), String> {
-        for (label, value) in [("Executável Whisper", &self.whisper_cli), ("Modelo Whisper", &self.whisper_model), ("Executável Piper", &self.piper_cli), ("Voz Piper", &self.piper_model)] {
+        for (label, value) in [("Executável Whisper", &self.whisper_cli), ("Modelo Whisper", &self.whisper_model), ("Executável Piper", &self.piper_cli), ("Voz Piper", &self.piper_model), ("Modelo Silero VAD", &self.vad_model)] {
             if value.is_empty() { continue; }
             if value.len() > 4096 || !Path::new(value).is_absolute() || !Path::new(value).is_file() {
                 return Err(format!("{label}: informe um arquivo existente com caminho absoluto."));
             }
+        }
+        if self.vad_enabled { self.vad()?; }
+        Ok(())
+    }
+
+    pub fn vad(&self) -> Result<(), String> {
+        if !self.vad_enabled { return Ok(()); }
+        if self.vad_model.len() > 4096 || !Path::new(&self.vad_model).is_absolute() || !Path::new(&self.vad_model).is_file() {
+            return Err("Configure o modelo Silero VAD pelo painel ou desative o VAD.".into());
         }
         Ok(())
     }
@@ -93,6 +105,17 @@ mod tests {
         assert!(settings.validate().is_ok());
         assert!(settings.whisper().is_err());
         assert!(settings.piper().is_err());
+        assert!(!settings.vad_enabled);
+        assert!(settings.vad().is_ok());
+    }
+
+    #[test]
+    fn legacy_settings_keep_vad_disabled_and_opt_in_requires_model() {
+        let legacy: VoiceSettings = serde_json::from_str(r#"{"whisper_cli":"","whisper_model":"","piper_cli":"","piper_model":""}"#).unwrap();
+        assert!(!legacy.vad_enabled);
+        assert!(legacy.vad_model.is_empty());
+        let enabled = VoiceSettings { vad_enabled: true, ..legacy };
+        assert!(enabled.validate().is_err());
     }
 
     #[test]

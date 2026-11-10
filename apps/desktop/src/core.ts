@@ -88,6 +88,7 @@ export const confirmRoutineTask = (approvalId:string) => invoke<NoteReceipt>("co
 export type AlertItem = { id:string; title:string; due_date:string; kind:"overdue"|"today"|"upcoming" };
 export const getLocalAlerts = () => invoke<AlertItem[]>("local_alerts");
 export const getVoiceStatus = () => invoke<{ ready: boolean; detail: string }>("voice_status");
-export const transcribeVoice = (audio: number[]) => invoke<string>("transcribe_voice", { audio });
+export const transcribeVoice = (audio: number[], jobId = crypto.randomUUID()) => invoke<string>("transcribe_voice", { audio, jobId });
+export const cancelVoiceTranscription = (jobId: string) => invoke<void>("cancel_voice_transcription", { jobId });
 export const getSpeechStatus = () => invoke<{ ready: boolean; detail: string }>("speech_status");
 export const speakText = (text: string) => invoke<void>("speak_text", { text });
