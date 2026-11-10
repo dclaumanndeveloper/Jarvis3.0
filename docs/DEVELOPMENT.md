@@ -40,7 +40,7 @@ python scripts/dev.py doctor
 
 No Windows também pode usar `py -3.14 scripts/dev.py setup`. O setup instala o
 Python fixado via uv, cria/sincroniza `.venv`, instala os extras opcionais de
-saúde/MCP/calendários/VAD e ferramentas de desenvolvimento, faz `npm ci --ignore-scripts` e
+saúde/MCP/calendários/VAD/treinador Wake e ferramentas de desenvolvimento, faz `npm ci --ignore-scripts` e
 busca crates com `cargo fetch --locked`. Não instala modelos, não inicia o app,
 não ativa integrações nem abre microfone. Requer rede para os registries.
 
