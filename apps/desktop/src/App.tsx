@@ -32,10 +32,13 @@ const stateLabel: Record<Capability["state"], string> = {
 type View = "overview" | "conversation" | "notes" | "tasks" | "memory" | "system" | "meetings" | "productivity" | "health" | "vision" | "research";
 
 async function wavFromBlob(blob: Blob): Promise<number[]> {
-  const context = new AudioContext(); const buffer = await context.decodeAudioData(await blob.arrayBuffer()); const samples = buffer.getChannelData(0); const output = new ArrayBuffer(44 + samples.length * 2); const view = new DataView(output);
+  const context = new AudioContext({ sampleRate: 16000 });
+  try {
+  const buffer = await context.decodeAudioData(await blob.arrayBuffer()); const samples = buffer.getChannelData(0); const output = new ArrayBuffer(44 + samples.length * 2); const view = new DataView(output);
   const write = (offset: number, value: string) => [...value].forEach((character, index) => view.setUint8(offset + index, character.charCodeAt(0)));
   write(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); write(8, "WAVEfmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, buffer.sampleRate, true); view.setUint32(28, buffer.sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); write(36, "data"); view.setUint32(40, samples.length * 2, true);
-  samples.forEach((sample, index) => view.setInt16(44 + index * 2, Math.max(-1, Math.min(1, sample)) * 0x7fff, true)); await context.close(); return Array.from(new Uint8Array(output));
+  samples.forEach((sample, index) => view.setInt16(44 + index * 2, Math.max(-1, Math.min(1, sample)) * 0x7fff, true)); return Array.from(new Uint8Array(output));
+  } finally { await context.close(); }
 }
 
 export function App() {
@@ -293,7 +296,7 @@ export function App() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const chunks: Blob[] = []; const value = new MediaRecorder(stream);
       value.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
-      value.onstop = async () => { stream.getTracks().forEach((track) => track.stop()); setRecording(false); try { setNotice("Transcrevendo localmente…"); const transcription = await transcribeVoice(await wavFromBlob(new Blob(chunks, { type: value.mimeType }))); setText(transcription); setNotice("Transcrição pronta. Revise e envie quando desejar."); } catch { setNotice("Não foi possível transcrever. Verifique o worker Whisper local."); } };
+      value.onstop = async () => { stream.getTracks().forEach((track) => track.stop()); setRecording(false); try { setNotice("Transcrevendo localmente…"); const transcription = await transcribeVoice(await wavFromBlob(new Blob(chunks, { type: value.mimeType }))); if (transcription) setText(transcription); setNotice(transcription ? "Transcrição pronta. Revise e envie quando desejar." : "VAD não detectou fala. O rascunho foi preservado; tente novamente ou desative o VAD em Sistema → Voz."); } catch (error) { setNotice(`Não foi possível transcrever: ${String(error)}`); } };
       value.start(); recorder.current = value; setRecording(true);
     } catch { setNotice("Não foi possível iniciar o microfone."); }
   }
