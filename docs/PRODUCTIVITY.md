@@ -25,7 +25,11 @@ sobre até 1.000 itens são preservadas, inclusive após reiniciar.
 
 Resolver um alerta não conclui a tarefa. Alterar seu prazo produz novo alerta;
 concluir, cancelar ou excluir a tarefa retira seu alerta da caixa atual.
-Não recebe ainda eventos externos, páginas, calendários ou Telegram.
+Também recebe alertas de comparação de páginas, exclusivamente após autorização
+de uma [programação limitada](PAGE_MONITORING.md). Eles são persistidos no arquivo
+de programações e exibidos aqui; resolver/adiar usa as mesmas decisões locais.
+Não conclui tarefa nem atualiza referência. Excluir alertas fica em Pesquisa →
+Monitorar páginas, com revisão e confirmação. Não recebe calendários ou Telegram.
 
 ## Resumo do dia
 

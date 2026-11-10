@@ -129,6 +129,7 @@ class LocalApiServer:
         def tick():
             self._expire_commands()
             if self._page_monitors is not None:
+                self._page_monitors.schedules.tick()
                 try: self._page_monitors.drain_audit(self._runtime.record_scheduled_effect)
                 except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
             if self._research is not None:
@@ -396,7 +397,7 @@ class LocalApiServer:
                     if outer._backups is None or outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "productivity_unavailable"})
                     try:
-                        return self._json(HTTPStatus.OK, ProductivityHub(outer._backups.data_dir, outer._tasks).snapshot())
+                        return self._json(HTTPStatus.OK, ProductivityHub(outer._backups.data_dir, outer._tasks, page_alerts=outer._page_monitors.schedules.alerts if outer._page_monitors else None).snapshot())
                     except (ValueError, OSError, KeyError, TypeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_productivity_data"})
                 if route.path == "/v1/meetings":
@@ -1029,11 +1030,13 @@ class LocalApiServer:
                     outer._apple_health.cancel()  # A restore invalidates all ephemeral previews.
                 payload = self._body(); path = payload.get("path") if isinstance(payload, dict) else None
                 if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
+                if outer._page_monitors: outer._page_monitors.schedules.recover()
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 if outer._research: outer._research.discard()
                 if outer._page_monitors:
                     outer._page_monitors.discard()
+                    outer._page_monitors.schedules.recover()
                     outer._page_monitors.publish()
                 if outer._commands:
                     outer._commands.discard_all()
