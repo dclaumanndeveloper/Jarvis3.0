@@ -151,8 +151,10 @@ def check(scope: str, tests: bool) -> None:
     if selected(scope, "rust"):
         validate_versions(["rustc"])
         run(["cargo", "check", "--locked", "--all-targets"], RUST)
+        if tests:
+            run(["cargo", "test", "--locked", "voice_"], RUST)
     print(
-        "Tests requested only for selected core/frontend scopes."
+        "Tests requested for selected scopes (Rust: targeted voice suites)."
         if tests
         else "Tests NOT run (static mode).",
         flush=True,
@@ -164,7 +166,7 @@ def main() -> int:
     parser.add_argument("command", choices=("doctor", "setup", "check"))
     parser.add_argument("--scope", choices=("all", "core", "frontend", "rust"), default="all")
     parser.add_argument(
-        "--tests", action="store_true", help="Explicitly opt into existing core/frontend tests"
+        "--tests", action="store_true", help="Opt into core/frontend and targeted Rust voice tests"
     )
     args = parser.parse_args()
     if args.tests and args.command != "check":

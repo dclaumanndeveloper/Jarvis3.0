@@ -31,8 +31,9 @@ do sistema. Configurar os arquivos não abre o microfone nem inicia gravação.
 ## Downloads sem terminal
 
 Abra **Baixar arquivos pelo painel (Windows x64)**. Os botões oferecem
-Whisper.cpp 1.9.2 CPU, modelo Whisper base multilíngue (~148 MB), Piper
+modelo Whisper base multilíngue (~148 MB), Piper
 standalone 2023.11.14-2 (~22 MB) e voz pt-BR Faber medium (~63 MB).
+O download Whisper.cpp 1.9.2 foi retirado: use **1.9.5 ou superior** (veja abaixo).
 Após baixar, os caminhos são preenchidos no formulário; clique em **Salvar e
 aplicar**. Downloads não iniciam nem executam os modelos automaticamente.
 
@@ -44,8 +45,8 @@ mostra progresso indeterminado; não há retomada parcial nesta versão.
 
 Fontes: releases oficiais `ggml-org/whisper.cpp` e `rhasspy/piper` no GitHub;
 modelos `ggerganov/whisper.cpp` e `rhasspy/piper-voices` no Hugging Face,
-fixados por revisão. Hashes do Whisper vêm do release; hashes dos modelos
-binários vêm dos OIDs LFS; os hashes do ZIP Piper e JSON auxiliar foram
+fixados por revisão. Hashes dos modelos binários HF vêm dos OIDs LFS;
+os hashes do ZIP Piper e JSON auxiliar foram
 calculados sobre os arquivos dessas URLs fixas durante a implementação.
 
 O Piper standalone disponibilizado é da distribuição MIT antiga, arquivada.
@@ -55,3 +56,75 @@ e o model card Faber (dataset CC0). Não há garantia de ausência de falhas por
 se tratar de um download verificado. Esta entrega não instala dependências do
 sistema nem compila executáveis; mantenha os caminhos manuais para outros
 modelos e plataformas.
+
+## Silero VAD ONNX opcional
+
+Em **Sistema → Voz → Detecção de fala · Silero VAD opcional**, baixe o modelo
+Silero 6.2.3 (~2,3 MB), marque **Verificar fala com VAD antes de transcrever**
+e salve. Download e ativação são ações separadas. O ambiente Python precisa do
+extra `vad`: o setup atualizado instala ONNX Runtime **1.31.1** e NumPy
+**2.5.4**, com transitivas travadas no `uv.lock`. Não instala `silero-vad`,
+`torch`, `torchaudio` ou o pacote `onnx`. Para atualizar um checkout existente,
+use `python scripts/dev.py setup --scope core` uma vez, não variáveis de ambiente.
+
+O modelo vem do repositório oficial MIT, revisão
+`5cd7945676eb32225748052e2e6a0580e4686a08`; SHA-256
+`1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`.
+O digest foi calculado sobre o blob oficial (`80c5592e…`), sem executar o modelo.
+Tamanho e hash são conferidos **antes** de carregar os bytes no ONNX Runtime,
+em cada transcrição. Um ONNX diferente, inclusive outro Silero/Piper, é recusado.
+Não há busca automática, download, sessão ONNX ou import do runtime ao iniciar
+o core. Aviso de licença: [Silero VAD](SILERO_LICENSE.txt).
+
+O adapter independente usa CPU com uma thread, frames de 32 ms, contexto de
+64 amostras a 16 kHz (32 a 8 kHz), estado recorrente reiniciado por WAV e padding
+apenas no último frame. Três frames consecutivos com probabilidade ≥0,5 liberam
+**o WAV original inteiro** ao Whisper. Não é segmentação `get_speech_timestamps`:
+não corta pausas, não identifica pessoas, não aumenta a qualidade do STT em si.
+Pode rejeitar voz baixa/curta e aceitar ruído; desligue o VAD se necessário.
+
+Aceita WAV PCM16 mono/estéreo, **8 ou 16 kHz, até 5 minutos e 25 MB** por chamada.
+A conversa decodifica o áudio em 16 kHz; importações/testes devem respeitar o
+formato. A opção também vale para os trechos de reuniões: silêncio vira trecho
+vazio no checkpoint, sem texto inventado; formatos não suportados mostram erro,
+sem descartar captura/checkpoints anteriores. Desative VAD para usar o contrato
+anterior do Whisper em outros formatos. Sem VAD, o fluxo não exige seu modelo
+nem suas dependências. Falha do VAD não autoriza fallback silencioso.
+
+Uma transcrição por vez, fora da thread de interface, com subprocesso VAD de
+até **30 s** e Whisper de até **120 s**, stdout limitado a 64 KiB e texto a
+10.000 caracteres. Temporários são removidos ao terminar/cancelar/falhar.
+**Cancelar transcrição** no teste interrompe o worker; reuniões mantêm o botão
+de cancelar após o trecho atual (o trecho continua sujeito a timeout).
+No silêncio, a conversa preserva o rascunho. Nada é enviado automaticamente.
+Configuração antiga carrega com VAD desligado. `vad_enabled` e `vad_model`
+ficam no mesmo JSON geral; modelo/preferências não entram no ZIP do projeto.
+Não há wake word, reconhecimento de locutor ou escuta contínua nesta entrega.
+
+### Segurança do Whisper.cpp
+
+[CVE-2026-110810](https://nvd.nist.gov/vuln/detail/CVE-2026-110810) afeta versões
+até 1.9.4. A [release oficial 1.9.5](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.5)
+inclui a correção, mas **não possui assets binários** na consulta de 10/11/2026.
+Por isso não oferecemos ZIP antigo como se fosse corrigido. Compile 1.9.5 ou
+superior seguindo o README oficial e aponte `whisper_cli` para o novo executável.
+Exemplo em checkout separado da tag corrigida, com CMake/Build Tools instalados:
+
+```powershell
+git clone --branch v1.9.5 --depth 1 https://github.com/ggml-org/whisper.cpp.git whisper-fixed
+cd whisper-fixed
+cmake -B build
+cmake --build build --config Release
+```
+
+Configure `build/bin/Release/whisper-cli.exe` pelo painel e preserve seu modelo
+Whisper. O Jarvis **não identifica a versão de executáveis locais**, não os
+substitui/apaga nem declara instalações antigas corrigidas. Verifique a versão
+da compilação escolhida; a atualização automática do binário permanece pendente
+de publicação oficial verificável.
+
+Auditoria pontual de dependências exatas (OSV, 10/11/2026) não equivale a garantia
+de ausência de CVEs futuras. Os testes desta fase usam sessões ONNX simuladas e
+WAVs sintéticos, sem baixar/executar modelo real nem abrir microfone. Desempenho,
+taxa de falsos positivos/negativos, execução nativa e acurácia real permanecem
+para validação no computador alvo.

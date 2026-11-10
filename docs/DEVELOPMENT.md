@@ -40,7 +40,7 @@ python scripts/dev.py doctor
 
 No Windows também pode usar `py -3.14 scripts/dev.py setup`. O setup instala o
 Python fixado via uv, cria/sincroniza `.venv`, instala os extras opcionais de
-saúde/MCP/calendários e ferramentas de desenvolvimento, faz `npm ci --ignore-scripts` e
+saúde/MCP/calendários/VAD e ferramentas de desenvolvimento, faz `npm ci --ignore-scripts` e
 busca crates com `cargo fetch --locked`. Não instala modelos, não inicia o app,
 não ativa integrações nem abre microfone. Requer rede para os registries.
 
@@ -79,8 +79,10 @@ Quando autorizado, habilite explicitamente as suítes existentes:
 python scripts/dev.py check --tests
 ```
 
-Isso acrescenta unittest do core e testes Node de módulos do frontend. Não há
-suite Rust nem E2E de GUI/modelo/hardware nesta entrega. Não use `--tests` se o
+Isso acrescenta unittest do core, testes Node de módulos do frontend e, no
+escopo Rust, `cargo test --locked voice_` (preferências e workers de voz com
+processos simulados: concorrência, cancelamento, timeout, saída e limpeza).
+Não é uma suíte Rust geral nem E2E de GUI/modelo/hardware. Não use `--tests` se o
 usuário proibiu sua execução. O script não altera essa preferência silenciosamente.
 Relatórios por comando/escopo em `.artifacts/` listam os subprocessos e seus
 resultados; não são dados pessoais nem devem ser commitados. Erros retornam
