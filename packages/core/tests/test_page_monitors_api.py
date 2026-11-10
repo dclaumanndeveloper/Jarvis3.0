@@ -263,6 +263,21 @@ class MonitorAPITests(OfflineCase):
         self.join(self.service)
         self.assertEqual(len(self.fake.calls), 2)
 
+    def test_idle_api_loop_dispatches_due_schedule_without_panel_polling(self):
+        identifier = self.scheduled_baseline()
+        self.fake.started.clear()
+        self.apply("schedule", monitor_id=identifier, interval=15, count=1)
+        self.fake.text = "Alteração detectada com painel fechado e projeto aberto."
+        self.now += 900
+        # No explicit tick/status request: serve_forever must service the schedule.
+        self.assertTrue(self.fake.started.wait(3))
+        self.join(self.service)
+        self.assertEqual(len(self.fake.calls), 2)
+        self.assertEqual(len(self.service.schedules.alerts()), 1)
+        self.assertEqual(
+            self.service.schedules.read()["schedules"][identifier]["state"], "completed"
+        )
+
     def test_schedule_alert_visible_in_productivity_and_does_not_leak_query(self):
         from jarvis_core.tasks import LocalTaskExecutor
 
