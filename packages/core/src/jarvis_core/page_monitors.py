@@ -14,6 +14,7 @@ from threading import Event, RLock, Thread
 from urllib.parse import urlsplit
 
 from .capabilities import CapabilityState, CapabilityStatus
+from .page_monitor_schedules import PageMonitorSchedules
 from .receipts import EffectState, ExecutionReceipt
 from .web_fetch import TEXT_EXTRACTION_VERSION, public_url
 from .web_research import digest, run_worker
@@ -101,7 +102,7 @@ def comparison(before, after):
 
 
 class PageMonitors:
-    def __init__(self, workspace, capabilities, research, *, worker=run_worker):
+    def __init__(self, workspace, capabilities, research, *, worker=run_worker, clock=time.time):
         if not workspace.is_absolute():
             raise ValueError("Projeto deve usar caminho absoluto.")
         self.path, self.project_id = workspace / "page-monitors.json", workspace.name
@@ -110,8 +111,9 @@ class PageMonitors:
         self._busy, self._closed, self._thread, self._candidate = False, False, None, None
         self._state = {
             "state": "idle",
-            "message": "Nenhuma verificação nesta sessão. Não há agendamento.",
+            "message": "Nenhuma leitura nesta sessão. Programações exigem autorização limitada.",
         }
+        self.schedules = PageMonitorSchedules(self, clock)
         self.publish()
 
     def read(self):
@@ -166,8 +168,8 @@ class PageMonitors:
             self.read()
             state, message = (
                 CapabilityState.READY,
-                "Comparação manual de páginas; leituras e referência exigem "
-                "confirmações separadas.",
+                "Comparação de páginas; leitura manual ou programação limitada autorizada. "
+                "Referência exige confirmação separada.",
             )
         except (OSError, ValueError, TypeError, KeyError, RecursionError):
             state, message = (
@@ -225,6 +227,7 @@ class PageMonitors:
                 "monitors": monitors,
                 "configuration_error": error,
                 "candidate": candidate,
+                "schedules": self.schedules.snapshot(),
             }
 
     @staticmethod
@@ -258,7 +261,9 @@ class PageMonitors:
                 raise ValueError("Aguarde ou descarte as revisões anteriores.")
             data = self.read()
             value = {"action": action, "state_hash": digest(data)}
-            if action == "create":
+            if action == "clear_alerts":
+                value["schedule_hash"] = digest(self.schedules.read())
+            elif action == "create":
                 title, url = parameters.get("title"), public_url(parameters.get("url"))
                 if (
                     not isinstance(title, str)
@@ -270,10 +275,12 @@ class PageMonitors:
                 if any(item["url"] == url for item in data["monitors"].values()):
                     raise ValueError("URL já cadastrada. Use ou retome o monitor existente.")
                 value["title"], value["url"] = title.strip(), url
-            elif action in {"check", "pause", "resume", "delete"}:
+            elif action in {"check", "pause", "resume", "delete", "schedule", "unschedule"}:
                 item = self._record(data, parameters.get("monitor_id"))
                 value["monitor"] = deepcopy(item)
-                if action == "check":
+                if action in {"schedule", "unschedule"}:
+                    value.update(self.schedules.prepare(action, parameters, item))
+                elif action == "check":
                     if not item["enabled"] or not self.research.settings()["enabled"]:
                         raise ValueError(
                             "Retome o monitor e habilite a pesquisa externa antes de verificar."
@@ -323,19 +330,43 @@ class PageMonitors:
         ):
             raise ValueError("Monitor/referência mudou ou aprovação expirou. Revise novamente.")
         value = item["value"]
-        if value["action"] == "check" and (
+        if value["action"] in {"check", "schedule"} and (
             value["research_hash"] != digest(self.research.settings())
             or not self.research.settings()["enabled"]
         ):
             raise ValueError("Preferências de pesquisa mudaram.")
         if value["action"] == "adopt":
             self._current_candidate(value, data)
+        if value["action"] in {"schedule", "unschedule", "clear_alerts"}:
+            self.schedules.validate(value)
         return value
 
     def summary(self, parameters):
         with self._lock:
             value = self._draft(parameters, self.read())
             action = value["action"]
+            if action == "clear_alerts":
+                return (
+                    "Excluir alertas de páginas deste projeto/caixa/backup futuro; sem desfazer. "
+                    "Referências e programações preservadas. Nenhuma leitura externa."
+                )
+            if action == "schedule":
+                return (
+                    f"Autorizar até {value['count']} leituras HTTPS de "
+                    f"{urlsplit(value['monitor']['url']).hostname}, "
+                    f"intervalo {value['interval']} minutos, "
+                    "primeira após um intervalo, somente com projeto aberto nesta sessão. "
+                    "Destino pode registrar IP/URL. Persistir alertas na caixa local, "
+                    "sem texto remoto "
+                    "nem atualizar referência. Erro, cancelamento, atraso >60s ou reinício "
+                    "interrompem a sequência; nova autorização necessária. "
+                    "Sem repetição automática."
+                )
+            if action == "unschedule":
+                return (
+                    "Parar a programação revisada, sem apagar referência ou alertas registrados. "
+                    "Nenhuma leitura externa."
+                )
             if action == "check":
                 return (
                     f"Autorizar uma leitura HTTPS de {urlsplit(value['monitor']['url']).hostname} "
@@ -395,6 +426,18 @@ class PageMonitors:
                 value = self._draft(proposal.parameters, data)
                 self._drafts.pop(proposal.parameters["request_id"])
                 action = value["action"]
+                if action in {"schedule", "unschedule", "clear_alerts"}:
+                    writing = True
+                    self.schedules.apply(value)
+                    return ExecutionReceipt(
+                        EffectState.CONFIRMED,
+                        "Programação limitada autorizada nesta sessão."
+                        if action == "schedule"
+                        else "Alertas de páginas excluídos; referência preservada."
+                        if action == "clear_alerts"
+                        else "Programação parada; alertas e referência preservados.",
+                        {"state_verified": True},
+                    )
                 if action == "check":
                     self._busy, self._cancel, self._candidate = True, Event(), None
                     self._state = {
@@ -436,6 +479,8 @@ class PageMonitors:
                     }
                 else:
                     item = self._record(data, value["monitor"]["id"])
+                    writing = True
+                    self.schedules.invalidate(item["id"])
                     if action == "delete":
                         del data["monitors"][item["id"]]
                     else:
@@ -520,6 +565,8 @@ class PageMonitors:
                     "hash": digest(candidate),
                     "expires": time.monotonic() + 300,
                 }
+                if "schedule_id" in value:
+                    self.schedules.finish(value, candidate)
                 self._state = {
                     "state": "ready",
                     "message": (
@@ -529,7 +576,9 @@ class PageMonitors:
                 }
                 self._receipts.append(
                     (
-                        "Monitoramento manual: leitura comparada",
+                        "Monitoramento programado: leitura comparada"
+                        if "schedule_id" in value
+                        else "Monitoramento manual: leitura comparada",
                         ExecutionReceipt(
                             EffectState.CONFIRMED,
                             "Texto comparado; nenhuma referência alterada automaticamente.",
@@ -548,6 +597,8 @@ class PageMonitors:
             if isinstance(output, dict) and isinstance(output.get("error"), str):
                 message += " " + output["error"][:300]
             with self._lock:
+                if "schedule_id" in value:
+                    self.schedules.finish(value)
                 self._candidate = None
                 self._state = {
                     "state": "cancelled" if cancel.is_set() else "failed",
@@ -555,7 +606,9 @@ class PageMonitors:
                 }
                 self._receipts.append(
                     (
-                        "Monitoramento manual: trabalho encerrado",
+                        "Monitoramento programado: trabalho encerrado"
+                        if "schedule_id" in value
+                        else "Monitoramento manual: trabalho encerrado",
                         ExecutionReceipt(
                             EffectState.UNCERTAIN if sent else EffectState.FAILED,
                             message,

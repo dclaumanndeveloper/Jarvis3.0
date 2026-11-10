@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -230,3 +231,107 @@ class MonitorAPITests(OfflineCase):
         self.assertNotIn(self.fake.text, audit)
         self.assertNotIn("synthetic-private", audit)
         self.assertIn("synthetic-private", self.service.path.read_text())
+
+    def scheduled_baseline(self):
+        identifier = self.create()
+        candidate = self.check(identifier)
+        self.apply(
+            "adopt",
+            candidate_id=candidate["candidate_id"],
+            candidate_hash=candidate["candidate_hash"],
+        )
+        self.service.discard()
+        self.now = 2000000000
+        self.service.schedules.clock = lambda: self.now
+        return identifier
+
+    def test_schedule_confirmation_one_use_and_project_guard(self):
+        identifier = self.scheduled_baseline()
+        review = self.prepare("schedule", monitor_id=identifier, interval=15, count=2)
+        approval = self.propose(review)
+        self.assertEqual(len(self.fake.calls), 1)
+        self.assertFalse(self.service.schedules.path.exists())
+        self.assertEqual(
+            self.request("/v1/page-monitors/proposals", review, project="other")[0], 409
+        )
+        self.assertEqual(self.confirm(approval, token="wrong")[0], 422)
+        self.assertEqual(self.confirm(approval)[1]["state"], "confirmed")
+        self.assertEqual(self.confirm(approval)[0], 422)
+        self.assertEqual(len(self.fake.calls), 1)
+        self.now += 900
+        self.service.schedules.tick()
+        self.join(self.service)
+        self.assertEqual(len(self.fake.calls), 2)
+
+    def test_idle_api_loop_dispatches_due_schedule_without_panel_polling(self):
+        identifier = self.scheduled_baseline()
+        self.fake.started.clear()
+        self.apply("schedule", monitor_id=identifier, interval=15, count=1)
+        self.fake.text = "Alteração detectada com painel fechado e projeto aberto."
+        self.now += 900
+        # No explicit tick/status request: serve_forever must service the schedule.
+        self.assertTrue(self.fake.started.wait(3))
+        self.join(self.service)
+        self.assertEqual(len(self.fake.calls), 2)
+        self.assertEqual(len(self.service.schedules.alerts()), 1)
+        self.assertEqual(
+            self.service.schedules.read()["schedules"][identifier]["state"], "completed"
+        )
+
+    def test_schedule_alert_visible_in_productivity_and_does_not_leak_query(self):
+        from jarvis_core.tasks import LocalTaskExecutor
+
+        self.server._tasks = LocalTaskExecutor(self.root / "tasks")
+        identifier = self.scheduled_baseline()
+        before = self.service.reference(identifier)
+        self.apply("schedule", monitor_id=identifier, interval=15, count=1)
+        self.fake.text = "Texto remoto alterado que não deve aparecer na caixa."
+        self.now += 900
+        self.service.schedules.tick()
+        self.join(self.service)
+        code, snapshot = self.request("/v1/productivity-hub")
+        self.assertEqual(code, 200)
+        self.assertEqual(len(snapshot["items"]), 1)
+        self.assertEqual(snapshot["items"][0]["kind"], "page_monitor")
+        self.assertNotIn(self.fake.text, repr(snapshot))
+        self.assertNotIn("synthetic-private", repr(snapshot))
+        self.assertEqual(self.service.reference(identifier), before)
+        self.service.drain_audit(self.runtime.record_scheduled_effect)
+        self.assertIn("Leitura programada reservada", repr(self.runtime.recent_activity()))
+
+    def test_restored_schedule_and_ram_approval_cannot_restart_reading(self):
+        identifier = self.scheduled_baseline()
+        self.apply("schedule", monitor_id=identifier, interval=15, count=2)
+        _, backup = self.request("/v1/backups", {})
+        self.assertIn(
+            "page-monitor-schedules.json",
+            self.server._backups.preview(Path(backup["path"]))["files"],
+        )
+        approval = self.propose(
+            self.prepare("schedule", monitor_id=identifier, interval=15, count=3)
+        )
+        self.assertEqual(self.request("/v1/backups/restore", {"path": backup["path"]})[0], 200)
+        self.assertEqual(self.confirm(approval)[0], 422)
+        self.assertEqual(self.service.schedules.read()["schedules"][identifier]["state"], "stopped")
+        self.now += 900
+        self.service.schedules.tick()
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_cancel_scheduled_read_then_stop_and_clear_alerts_are_reviewed(self):
+        identifier = self.scheduled_baseline()
+        self.apply("schedule", monitor_id=identifier, interval=15, count=2)
+        self.fake.block = True
+        self.now += 900
+        self.service.schedules.tick()
+        self.assertEqual(self.request("/v1/backups/restore", {}, headers_only=True)[0], 409)
+        self.assertEqual(self.request("/v1/page-monitors/discard", {}, project="other")[0], 409)
+        self.request("/v1/page-monitors/discard", {})
+        self.join(self.service)
+        self.assertEqual(
+            self.service.schedules.read()["schedules"][identifier]["state"], "uncertain"
+        )
+        self.assertEqual(self.apply("unschedule", monitor_id=identifier)[1]["state"], "confirmed")
+        self.assertEqual(self.apply("clear_alerts")[1]["state"], "confirmed")
+        self.now += 900
+        self.service.schedules.tick()
+        self.assertEqual(len(self.fake.calls), 2)
