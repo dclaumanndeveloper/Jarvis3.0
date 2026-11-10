@@ -14,6 +14,7 @@ from html.parser import HTMLParser
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 MAX_BYTES = 512 * 1024
+TEXT_EXTRACTION_VERSION = 1
 
 
 def public_address(value):

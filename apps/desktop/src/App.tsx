@@ -3,6 +3,7 @@ import { Schedules } from "./Schedules";
 import { Agenda } from "./Agenda";
 import { Vision } from "./Vision";
 import { Research } from "./Research";
+import { PageMonitors } from "./PageMonitors";
 import { ConversationCommandReview } from "./ConversationCommandReview";
 import type { ConversationCommand, NoteReceipt } from "./core";
 import { TaskProgress } from "./TaskProgress";
@@ -38,6 +39,7 @@ async function wavFromBlob(blob: Blob): Promise<number[]> {
 
 export function App() {
   const [activeView, setActiveView] = useState<View>("overview");
+  const [researchArea, setResearchArea] = useState<"sources" | "monitors">("sources");
   const [command, setCommand] = useState<(ConversationCommand & { origin_epoch: number; expires_at: number }) | null>(null);
   const [commandZone, setCommandZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const conversationEpoch = useRef(0);
@@ -358,7 +360,7 @@ export function App() {
         <p className="notice" role="status">{notice}</p>
       {activeView === "tasks" && <Schedules key={activeProjectId} />}
       {activeView === "vision" && activeProjectId && <Vision key={activeProjectId} projectId={activeProjectId} />}
-      {activeView === "research" && activeProjectId && <Research key={activeProjectId} projectId={activeProjectId} />}
+      {activeView === "research" && activeProjectId && <><div className="row-actions research-areas" role="group" aria-label="Área de pesquisa"><button className={researchArea === "sources" ? "" : "secondary"} aria-pressed={researchArea === "sources"} onClick={() => setResearchArea("sources")}>Pesquisa e síntese</button><button className={researchArea === "monitors" ? "" : "secondary"} aria-pressed={researchArea === "monitors"} onClick={() => setResearchArea("monitors")}>Monitorar páginas</button></div>{researchArea === "sources" ? <Research key={activeProjectId} projectId={activeProjectId} /> : <PageMonitors key={activeProjectId} projectId={activeProjectId} />}</>}
       {activeView === "tasks" && <details open={agendaOpen} onToggle={event => setAgendaOpen(event.currentTarget.open)}><summary>Agenda — compromissos, horários e lembretes</summary>{agendaOpen && <Agenda key={activeProjectId} transcript={text} />}</details>}
       {activeView === "tasks" && <details open={plansOpen} onToggle={event => setPlansOpen(event.currentTarget.open)}><summary>Planos de execução MCP — revisar e acompanhar etapas</summary>{plansOpen && <ExecutionPlans key={activeProjectId} />}</details>}
       {activeView === "tasks" && <TaskProgress key={`progress-${activeProjectId}-${taskFocusId}`} tasks={tasks} onChanged={refresh} initialTaskId={taskFocusId} onOpenMeeting={id => { setMeetingFocusId(id); setActiveView("meetings"); }} />}

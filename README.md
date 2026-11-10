@@ -27,6 +27,10 @@ confirmado, resultados em RAM e cancelamento. Fontes já lidas podem ser
 selecionadas para uma síntese Ollama local, com aprovação separada e validação
 de rótulos/trechos citados (não de fatos). Sem navegador autenticado ou IA
 executando instruções de páginas. Ler URL não exige configurar um buscador.
+Em **Pesquisa → Monitorar páginas**, [monitoramento manual](docs/PAGE_MONITORING.md)
+compara leituras confirmadas com uma referência revisada, com pausa, diff e alerta
+no painel. Adotar o texto como referência exige outra confirmação e grava no
+projeto/backup ZIP; não há agendamento nem substituição automática.
 Em **Tarefas → Agenda**, [compromissos e lembretes locais](docs/LOCAL_AGENDA.md)
 têm horário/fuso, repetição semanal e comandos de texto ou voz já transcrita,
 sempre com revisão e confirmação. Datas perdidas não são repetidas ao reiniciar.

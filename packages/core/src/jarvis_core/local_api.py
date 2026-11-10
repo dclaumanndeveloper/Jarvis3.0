@@ -71,7 +71,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -97,6 +97,7 @@ class LocalApiServer:
         self._agenda = agenda
         self._vision = vision
         self._research = research
+        self._page_monitors = page_monitors
         self._commands = commands
         self._command_requests = {}
         self._host = host
@@ -127,6 +128,9 @@ class LocalApiServer:
         server = _LocalHTTPServer((self._host, self._port), self._handler())
         def tick():
             self._expire_commands()
+            if self._page_monitors is not None:
+                try: self._page_monitors.drain_audit(self._runtime.record_scheduled_effect)
+                except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
             if self._research is not None:
                 self._research.publish()
                 try: self._research.drain_audit(self._runtime.record_scheduled_effect)
@@ -189,6 +193,9 @@ class LocalApiServer:
         if self._research is not None:
             self._research.close()
             self._research.drain_audit(self._runtime.record_scheduled_effect)
+        if self._page_monitors is not None:
+            self._page_monitors.close()
+            self._page_monitors.drain_audit(self._runtime.record_scheduled_effect)
 
     def _expire_commands(self):
         if self._commands is None: return
@@ -325,6 +332,10 @@ class LocalApiServer:
                     if outer._vision is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "vision_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._vision.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "vision_project_changed"})
                     return self._json(HTTPStatus.OK, outer._vision.status())
+                if route.path == "/v1/page-monitors":
+                    if outer._page_monitors is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "page_monitors_unavailable"})
+                    if parse_qs(route.query).get("project_id") != [outer._page_monitors.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "page_monitors_project_changed"})
+                    return self._json(HTTPStatus.OK, outer._page_monitors.status())
                 if route.path == "/v1/research":
                     if outer._research is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "research_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._research.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "research_project_changed"})
@@ -492,6 +503,33 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/page-monitors/preview", "/v1/page-monitors/proposals", "/v1/page-monitors/reference", "/v1/page-monitors/discard"}:
+                    payload = self._body()
+                    if payload is None: return
+                    service = outer._page_monitors
+                    if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "page_monitors_unavailable"})
+                    if payload.get("project_id") != service.project_id: return self._json(HTTPStatus.CONFLICT, {"error": "page_monitors_project_changed"})
+                    try:
+                        if route.path.endswith("/discard"):
+                            service.discard()
+                            for identifier, request in list(outer._note_requests.items()):
+                                if request.proposal.capability == "page_monitors":
+                                    outer._note_requests.pop(identifier)
+                                    outer._runtime.cancel_request(request)
+                            return self._json(HTTPStatus.OK, {"message": "Verificações/revisões descartadas. Referências salvas preservadas; envio já realizado pode ter ocorrido."})
+                        if route.path.endswith("/reference"):
+                            return self._json(HTTPStatus.OK, service.reference(payload.get("monitor_id")))
+                        if route.path.endswith("/preview"):
+                            return self._json(HTTPStatus.OK, service.prepare(payload.get("action"), payload))
+                        if sum(request.proposal.capability == "page_monitors" for request in outer._note_requests.values()) >= 10: raise ValueError("Descarte aprovações anteriores.")
+                        parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
+                        summary = service.summary(parameters)
+                        turn = outer._runtime.receive("Monitoramento manual de página revisado")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("page_monitors", "apply", parameters, summary))
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, RecursionError, sqlite3.Error):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_page_monitor", "message": "Revisão inválida/indisponível. Confira URL HTTPS pública única, título, limite de dez monitores, pesquisa habilitada, estado/referência e validade de cinco minutos."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/research/preview", "/v1/research/synthesis-preview", "/v1/research/proposals", "/v1/research/discard"}:
@@ -970,6 +1008,8 @@ class LocalApiServer:
                 return self._json(HTTPStatus.OK, value)
 
             def _backup_restore(self) -> None:
+                if outer._page_monitors and outer._page_monitors.status()["busy"]:
+                    return self._json(HTTPStatus.CONFLICT, {"error": "page_monitor_job_in_progress"})
                 if outer._vision and outer._vision.status()["busy"]:
                     return self._json(HTTPStatus.CONFLICT, {"error": "vision_job_in_progress"})
                 if outer._research and outer._research.status()["busy"]:
@@ -992,10 +1032,13 @@ class LocalApiServer:
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 if outer._research: outer._research.discard()
+                if outer._page_monitors:
+                    outer._page_monitors.discard()
+                    outer._page_monitors.publish()
                 if outer._commands:
                     outer._commands.discard_all()
                     outer._command_requests.clear()
-                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings", "commands", "research", "research_settings", "research_synthesis"}}
+                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings", "commands", "research", "research_settings", "research_synthesis", "page_monitors"}}
                 if outer._research: outer._research.publish()
                 if outer._vision: outer._vision.publish()
                 if outer._agenda:

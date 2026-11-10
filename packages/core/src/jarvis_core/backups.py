@@ -10,7 +10,7 @@ import zipfile
 class BackupError(ValueError): pass
 
 class LocalBackupService:
-    _ROOTS = ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines", "project-notebook.json", "meetings", "productivity.json", "memory-snapshots", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "semantic.sqlite3", "agenda.json", "vision.json", "web-research.json")
+    _ROOTS = ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines", "project-notebook.json", "meetings", "productivity.json", "memory-snapshots", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "semantic.sqlite3", "agenda.json", "vision.json", "web-research.json", "page-monitors.json")
 
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = Path(data_dir)
@@ -69,7 +69,7 @@ class LocalBackupService:
     @staticmethod
     def _allowed(name: str) -> bool:
         parts = Path(name).parts
-        return name in {"manifest.json", "runtime.sqlite3", "memory.sqlite3", "project-notebook.json", "productivity.json", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "semantic.sqlite3", "agenda.json", "vision.json", "web-research.json"} or bool(parts and parts[0] in {"notes", "tasks", "routines", "meetings", "memory-snapshots"} and ".." not in parts and not Path(name).is_absolute())
+        return name in {"manifest.json", "runtime.sqlite3", "memory.sqlite3", "project-notebook.json", "productivity.json", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "semantic.sqlite3", "agenda.json", "vision.json", "web-research.json", "page-monitors.json"} or bool(parts and parts[0] in {"notes", "tasks", "routines", "meetings", "memory-snapshots"} and ".." not in parts and not Path(name).is_absolute())
 
     @staticmethod
     def _source(source: Path) -> Path:
