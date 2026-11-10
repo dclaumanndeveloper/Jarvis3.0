@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { cancelVoiceTranscription, speakText, transcribeVoice } from "./core";
+import { WakeEngineTest } from "./WakeEngineTest";
 
 type Settings = { whisper_cli: string; whisper_model: string; piper_cli: string; piper_model: string; vad_model: string; vad_enabled: boolean };
 const empty: Settings = { whisper_cli: "", whisper_model: "", piper_cli: "", piper_model: "", vad_model: "", vad_enabled: false };
@@ -79,5 +80,6 @@ export function VoiceSettings({ onSaved }: { onSaved: () => Promise<void> }) {
     <button disabled={busy || !audio} onClick={() => void test("voice")}>Testar transcrição do WAV</button>
     {jobId && <button onClick={() => { setNotice("Cancelamento solicitado…"); void cancelVoiceTranscription(jobId).catch(error => setNotice(String(error))); }}>Cancelar transcrição</button>}
     {transcription && <pre className="note-content">{transcription}</pre>}<p role="status">{notice || (busy ? "Processando localmente…" : "")}</p>
+    <WakeEngineTest />
   </section>;
 }

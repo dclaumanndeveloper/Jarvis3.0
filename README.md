@@ -167,6 +167,8 @@ ao serviço Ollama; sua instalação e inicialização continuam sendo externas.
 ### Voz e fala locais
 
 VAD Silero ONNX opcional (sem PyTorch) filtra silêncio antes do Whisper;
+o [Jarvis Wake v1 experimental](docs/WAKE_TRAINING.md) tem treinador próprio
+e análise manual de WAV, sem habilitar microfone ou escuta contínua.
 veja [configuração, limites e atualização de segurança do Whisper](docs/VOICE_SETTINGS.md).
 Configure uma vez em **Sistema → Voz local · Whisper.cpp e Piper**, valide os
 arquivos e clique em **Salvar e aplicar**. Os caminhos ficam persistidos para
