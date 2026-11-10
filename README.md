@@ -37,6 +37,11 @@ param a sequência, sem reenvio automático.
 Em **Tarefas → Agenda**, [compromissos e lembretes locais](docs/LOCAL_AGENDA.md)
 têm horário/fuso, repetição semanal e comandos de texto ou voz já transcrita,
 sempre com revisão e confirmação. Datas perdidas não são repetidas ao reiniciar.
+Em **Tarefas → Calendários externos**, [Google Calendar e Outlook](docs/EXTERNAL_CALENDARS.md)
+têm OAuth desktop com PKCE, tokens no cofre do sistema e consulta/criação/edição/
+exclusão revisadas no calendário principal. Exigem aplicativos OAuth próprios;
+não há sincronização automática, convites ou edição de séries. Contas reais e
+cofre nativo ainda precisam de validação no computador alvo.
 O painel [Visão local](docs/LOCAL_VISION.md) analisa uma imagem ou um quadro
 explicitamente capturado, com prévia/confirmar e modelo visual Ollama separado.
 Começa desativado; sem reconhecimento facial, monitoramento ou ações automáticas.

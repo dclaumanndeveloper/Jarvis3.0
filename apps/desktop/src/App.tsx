@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Schedules } from "./Schedules";
 import { Agenda } from "./Agenda";
+import { ExternalCalendars } from "./ExternalCalendars";
 import { Vision } from "./Vision";
 import { Research } from "./Research";
 import { PageMonitors } from "./PageMonitors";
@@ -48,6 +49,7 @@ export function App() {
   const [meetingFocusId, setMeetingFocusId] = useState("");
   const [plansOpen, setPlansOpen] = useState(false);
   const [agendaOpen, setAgendaOpen] = useState(false);
+  const [calendarsOpen, setCalendarsOpen] = useState(false);
   const [semanticOpen, setSemanticOpen] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState("");
@@ -160,6 +162,7 @@ export function App() {
       setTaskFocusId(""); setMeetingFocusId("");
       setPlansOpen(false);
       setAgendaOpen(false);
+      setCalendarsOpen(false);
       setSemanticOpen(false);
       setNotice(`Projeto “${project.name}” selecionado. Carregando dados isolados…`);
       await refresh();
@@ -362,6 +365,7 @@ export function App() {
       {activeView === "vision" && activeProjectId && <Vision key={activeProjectId} projectId={activeProjectId} />}
       {activeView === "research" && activeProjectId && <><div className="row-actions research-areas" role="group" aria-label="Área de pesquisa"><button className={researchArea === "sources" ? "" : "secondary"} aria-pressed={researchArea === "sources"} onClick={() => setResearchArea("sources")}>Pesquisa e síntese</button><button className={researchArea === "monitors" ? "" : "secondary"} aria-pressed={researchArea === "monitors"} onClick={() => setResearchArea("monitors")}>Monitorar páginas</button></div>{researchArea === "sources" ? <Research key={activeProjectId} projectId={activeProjectId} /> : <PageMonitors key={activeProjectId} projectId={activeProjectId} />}</>}
       {activeView === "tasks" && <details open={agendaOpen} onToggle={event => setAgendaOpen(event.currentTarget.open)}><summary>Agenda — compromissos, horários e lembretes</summary>{agendaOpen && <Agenda key={activeProjectId} transcript={text} />}</details>}
+      {activeView === "tasks" && activeProjectId && <details open={calendarsOpen} onToggle={event => setCalendarsOpen(event.currentTarget.open)}><summary>Calendários externos — Google Calendar e Outlook</summary>{calendarsOpen && <ExternalCalendars key={activeProjectId} projectId={activeProjectId} />}</details>}
       {activeView === "tasks" && <details open={plansOpen} onToggle={event => setPlansOpen(event.currentTarget.open)}><summary>Planos de execução MCP — revisar e acompanhar etapas</summary>{plansOpen && <ExecutionPlans key={activeProjectId} />}</details>}
       {activeView === "tasks" && <TaskProgress key={`progress-${activeProjectId}-${taskFocusId}`} tasks={tasks} onChanged={refresh} initialTaskId={taskFocusId} onOpenMeeting={id => { setMeetingFocusId(id); setActiveView("meetings"); }} />}
       {activeView === "overview" && activeProjectId && <ProjectNotebook key={activeProjectId} tasks={tasks} />}

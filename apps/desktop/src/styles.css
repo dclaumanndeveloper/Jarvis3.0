@@ -43,7 +43,10 @@
 .vision-preview { background: #fff; border: 1px solid #314166; border-radius: 10px; display: block; max-height: 420px; max-width: 100%; object-fit: contain; }
 .vision-layout figcaption { color: #becae1; line-height: 1.5; margin-top: 8px; }
 .vision-hash { display: block; overflow-wrap: anywhere; }
-.local-agenda fieldset { border: 1px solid #314166; border-radius: 10px; padding: 16px; margin: 16px 0; min-width: 0; }
+.local-agenda fieldset, .external-calendars fieldset { border: 1px solid #314166; border-radius: 10px; padding: 16px; margin: 16px 0; min-width: 0; }
+.external-calendars fieldset > label { display: grid; gap: 8px; margin-bottom: 14px; }
+.external-calendars fieldset > label.toggle { display: flex; }
+.external-calendars input[type="datetime-local"] { color-scheme: dark; }
 .local-agenda legend { color: #becae1; padding: 0 6px; }
 .local-agenda .agenda-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .local-agenda .agenda-form > label { display: grid; gap: 8px; align-content: start; }

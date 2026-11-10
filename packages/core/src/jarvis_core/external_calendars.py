@@ -1,0 +1,661 @@
+"""Reviewed Google/Outlook operations, OS vault, finite workers and durable receipts."""
+
+import json
+import re
+import secrets
+import subprocess
+import sys
+import time
+from collections import deque
+from copy import deepcopy
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import Event, RLock, Thread
+
+from .agenda import wall_stamp
+from .calendar_auth import OAuthCallback, validate_connection
+from .calendar_providers import PROVIDERS, scopes
+from .capabilities import CapabilityState, CapabilityStatus
+from .receipts import EffectState, ExecutionReceipt
+from .web_research import digest
+
+ACCOUNT_ACTIONS = {"connect", "restore", "disconnect", "clear_history"}
+REMOTE_ACTIONS = {"list", "create", "update", "delete"}
+
+
+def run_calendar_worker(value, cancel):
+    raw = json.dumps(value).encode()
+    if len(raw) > 65536 or cancel.is_set():
+        raise ValueError("Operação cancelada/excessiva.")
+    child = subprocess.Popen(
+        [sys.executable, "-m", "jarvis_core.calendar_worker"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    deadline, first = time.monotonic() + 25, True
+    try:
+        while not cancel.is_set() and time.monotonic() < deadline:
+            try:
+                output, _ = child.communicate(input=raw if first else None, timeout=0.1)
+                if child.returncode or len(output) > 2 * 1024 * 1024:
+                    break
+                result = json.loads(output)
+                if not isinstance(result, dict) or result.get("ok") is not True:
+                    break
+                return result
+            except subprocess.TimeoutExpired:
+                first = False
+        raise ValueError("Operação externa interrompida/não confirmada. Sem repetição automática.")
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=2)
+
+
+def event_spec(parameters):
+    if not isinstance(parameters, dict):
+        raise ValueError("Evento inválido.")
+    result = {}
+    for key, limit in (("title", 200), ("body", 2000), ("location", 300)):
+        value = parameters.get(key, "")
+        if (
+            not isinstance(value, str)
+            or len(value) > limit
+            or (key == "title" and not value.strip())
+        ):
+            raise ValueError("Título 1–200, descrição até 2000 e local até 300 caracteres.")
+        result[key] = value
+    zone, fold = parameters.get("zone"), parameters.get("fold", 0)
+    start = wall_stamp(parameters.get("start"), zone, fold)
+    end = wall_stamp(parameters.get("end"), zone, parameters.get("end_fold", 0))
+    if not 0 < end - start <= 7 * 86400:
+        raise ValueError("Fim deve ser posterior ao início, duração máxima de sete dias.")
+    result.update(
+        start=datetime.fromtimestamp(start, timezone.utc).isoformat().replace("+00:00", "Z"),
+        end=datetime.fromtimestamp(end, timezone.utc).isoformat().replace("+00:00", "Z"),
+    )
+    return result
+
+
+class CalendarVaultProcess:
+    """OS dialogs/vault I/O also run within the cancellable subprocess deadline."""
+
+    def __init__(self, workspace):
+        self.workspace, self.cancel = str(workspace), Event()
+
+    def call(self, action, provider, connection=None):
+        result = run_calendar_worker(
+            {
+                "kind": "vault",
+                "workspace": self.workspace,
+                "action": action,
+                "provider": provider,
+                "connection": connection,
+            },
+            self.cancel,
+        )
+        if action != "load" and result.get("verified") is not True:
+            raise ValueError("Cofre não confirmado.")
+        return result
+
+    def probe(self, provider):
+        self.call("probe", provider)
+
+    def load(self, provider):
+        return validate_connection(self.call("load", provider)["connection"], provider)
+
+    def save(self, provider, value):
+        self.call("save", provider, value)
+
+    def forget(self, provider):
+        self.call("forget", provider)
+
+
+def query_spec(parameters):
+    zone = parameters.get("zone")
+    start = wall_stamp(parameters.get("start"), zone, parameters.get("fold", 0))
+    end = wall_stamp(parameters.get("end"), zone, parameters.get("end_fold", 0))
+    if not 0 < end - start <= 31 * 86400:
+        raise ValueError("Consulta deve cobrir entre um instante e 31 dias.")
+    return {
+        "start": datetime.fromtimestamp(start, timezone.utc).isoformat().replace("+00:00", "Z"),
+        "end": datetime.fromtimestamp(end, timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+
+
+class ExternalCalendars:
+    def __init__(
+        self,
+        workspace,
+        capabilities,
+        *,
+        vault=None,
+        worker=run_calendar_worker,
+        oauth_factory=OAuthCallback,
+    ):
+        if not workspace.is_absolute():
+            raise ValueError("Projeto deve ser absoluto.")
+        self.path, self.project_id = workspace / "external-calendars.json", workspace.name
+        self.capabilities, self.vault = capabilities, vault or CalendarVaultProcess(workspace)
+        self.worker, self.oauth_factory = worker, oauth_factory
+        self._lock, self._cancel = RLock(), Event()
+        self._sessions, self._snapshots, self._drafts = {}, {}, {}
+        self._receipts, self._thread, self._auth = deque(), None, None
+        self._busy, self._closed = False, False
+        self._message = "Contas desativadas nesta sessão. Nenhum acesso externo ao iniciar."
+        self.recover()
+        self.publish()
+
+    def journal(self):
+        if self.path.is_symlink():
+            raise ValueError("Histórico inválido; original preservado.")
+        if not self.path.exists():
+            return {"version": 1, "operations": {}}
+        with self.path.open("rb") as stream:
+            content = stream.read(524289)
+        if len(content) > 524288:
+            raise ValueError("Histórico excede 512 KiB.")
+        data = json.loads(content)
+        if (
+            not isinstance(data, dict)
+            or set(data) != {"version", "operations"}
+            or type(data["version"]) is not int
+            or data["version"] != 1
+            or not isinstance(data["operations"], dict)
+            or len(data["operations"]) > 100
+        ):
+            raise ValueError("Histórico de calendários incompatível.")
+        for key, item in data["operations"].items():
+            if (
+                not isinstance(key, str)
+                or not re.fullmatch(r"[0-9a-f]{32}", key)
+                or not isinstance(item, dict)
+                or set(item) != {"provider", "action", "state", "at", "remote_id"}
+                or item["provider"] not in PROVIDERS
+                or item["action"] not in ACCOUNT_ACTIONS | REMOTE_ACTIONS
+                or item["state"] not in {"claimed", "confirmed", "uncertain"}
+                or not isinstance(item["at"], str)
+                or len(item["at"]) > 40
+                or not isinstance(item["remote_id"], str)
+                or len(item["remote_id"]) > 2048
+            ):
+                raise ValueError("Registro de operação inválido.")
+        return data
+
+    def _write(self, data, expected):
+        content = json.dumps(data).encode()
+        if len(content) > 524288:
+            raise ValueError("Histórico excede limite.")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            with NamedTemporaryFile(
+                dir=self.path.parent, prefix=".calendars-", suffix=".tmp", delete=False
+            ) as stream:
+                temporary = Path(stream.name)
+                stream.write(content)
+            if self.path.is_symlink() or digest(self.journal()) != expected:
+                raise ValueError("Histórico mudou; confira operações antes de repetir.")
+            temporary.replace(self.path)
+            if self.journal() != data:
+                raise ValueError("Gravação não confirmada.")
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+    def recover(self):
+        try:
+            data = self.journal()
+            expected, changed = digest(data), False
+            for item in data["operations"].values():
+                if item["state"] == "claimed":
+                    item["state"], changed = "uncertain", True
+            if changed:
+                self._write(data, expected)
+                self._receipts.append(
+                    (
+                        "Calendários: operação interrompida",
+                        ExecutionReceipt(
+                            EffectState.UNCERTAIN,
+                            "Operação interrompida; confira provedor/histórico. Sem reenvio.",
+                            {},
+                        ),
+                    )
+                )
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            self._message = "Histórico inválido; arquivo preservado e calendários indisponíveis."
+
+    def publish(self):
+        self.capabilities.publish(
+            CapabilityStatus(
+                "calendar_accounts",
+                CapabilityState.READY,
+                "Contas Google/Outlook opt-in com cofre do sistema e revisão.",
+            )
+        )
+        for provider in PROVIDERS:
+            connected = provider in self._sessions
+            self.capabilities.publish(
+                CapabilityStatus(
+                    provider + "_calendar",
+                    CapabilityState.READY if connected else CapabilityState.DISABLED,
+                    "Conexão carregada; cada envio exige confirmação."
+                    if connected
+                    else "Conecte/carregue explicitamente a conta.",
+                )
+            )
+
+    def _expire(self):
+        now = time.monotonic()
+        self._drafts = {k: v for k, v in self._drafts.items() if v["expires"] > now}
+        self._snapshots = {k: v for k, v in self._snapshots.items() if v["expires"] > now}
+
+    def status(self):
+        with self._lock:
+            self._expire()
+            try:
+                operations, error = self.journal()["operations"], None
+            except (OSError, ValueError, TypeError, KeyError, RecursionError):
+                operations, error = (
+                    {},
+                    "Histórico inválido; preserve o arquivo. Calendários não executam.",
+                )
+            accounts = {}
+            for provider in sorted(PROVIDERS):
+                session = self._sessions.get(provider)
+                connection = session["connection"] if session else None
+                snapshot = self._snapshots.get(provider)
+                accounts[provider] = {
+                    "connected": session is not None,
+                    "label": connection["label"] if connection else "Nenhuma conta carregada",
+                    "writable": connection["writable"] if connection else False,
+                    "client_id": connection["client_id"] if connection else "",
+                    "snapshot": deepcopy(snapshot["public"]) if snapshot else None,
+                }
+            return {
+                "busy": self._busy,
+                "message": self._message,
+                "accounts": accounts,
+                "operations": [{"id": key, **value} for key, value in operations.items()],
+                "configuration_error": error,
+                "auth_provider": self._auth["provider"] if self._auth else None,
+            }
+
+    def prepare(self, provider, action, parameters):
+        with self._lock:
+            self._expire()
+            if provider not in PROVIDERS or action not in ACCOUNT_ACTIONS | REMOTE_ACTIONS:
+                raise ValueError("Provedor/ação inválidos.")
+            if self._closed or self._busy or len(self._drafts) >= 2:
+                raise ValueError("Aguarde ou descarte a revisão anterior.")
+            journal = self.journal()
+            if len(journal["operations"]) >= 100 and action != "clear_history":
+                raise ValueError(
+                    "Limite de 100 operações. Revise/exclua histórico após conferir provedor."
+                )
+            session = self._sessions.get(provider)
+            value = {
+                "provider": provider,
+                "action": action,
+                "journal_hash": digest(journal),
+                "session_id": session["id"] if session else None,
+            }
+            if session:
+                value["account"] = session["connection"]["label"]
+            if action == "connect":
+                client_id, secret = parameters.get("client_id"), parameters.get("client_secret", "")
+                if (
+                    not isinstance(client_id, str)
+                    or not re.fullmatch(r"[A-Za-z0-9_.-]{1,300}", client_id)
+                    or not isinstance(secret, str)
+                    or len(secret) > 500
+                    or type(parameters.get("writable")) is not bool
+                    or (provider == "outlook" and secret)
+                ):
+                    raise ValueError(
+                        "Informe Client ID desktop público; secret opcional só no Google."
+                    )
+                if session:
+                    raise ValueError("Desconecte a conta carregada antes de substituí-la.")
+                value["config"] = {
+                    "provider": provider,
+                    "client_id": client_id,
+                    "client_secret": secret,
+                    "writable": parameters["writable"],
+                }
+            elif action in REMOTE_ACTIONS:
+                if session is None:
+                    raise ValueError("Conecte/carregue a conta antes de consultar.")
+                value["account"] = session["connection"]["label"]
+                if action != "list" and not session["connection"]["writable"]:
+                    raise ValueError("Conta autorizada somente para leitura.")
+                if action == "list":
+                    value["query"] = query_spec(parameters)
+                if action in {"create", "update"}:
+                    value["spec"] = event_spec(parameters)
+                    value["zone"] = parameters["zone"]
+                if action in {"update", "delete"}:
+                    snapshot = self._snapshots.get(provider)
+                    if not snapshot or snapshot["public"]["snapshot_id"] != parameters.get(
+                        "snapshot_id"
+                    ):
+                        raise ValueError("Consulta expirada; confirme nova consulta.")
+                    original = next(
+                        (
+                            item
+                            for item in snapshot["public"]["events"]
+                            if item["id"] == parameters.get("event_id")
+                        ),
+                        None,
+                    )
+                    if original is None or not original["editable"]:
+                        raise ValueError(
+                            "Evento somente para consulta: série/convite/reunião/sem ETag."
+                        )
+                    value["original"], value["snapshot_id"] = (
+                        deepcopy(original),
+                        parameters["snapshot_id"],
+                    )
+            elif action == "restore" and session:
+                raise ValueError("Conta já carregada nesta sessão.")
+            signature, identifier = digest(value), secrets.token_hex(16)
+            expires = time.monotonic() + 300
+            if "snapshot_id" in value:
+                expires = min(expires, self._snapshots[provider]["expires"])
+            self._drafts[identifier] = {"value": value, "hash": signature, "expires": expires}
+            public = deepcopy(value)
+            if "config" in public:
+                public["config"].pop("client_secret")
+                public["scopes"] = scopes(provider, value["config"]["writable"])
+            public.pop("journal_hash")
+            public.pop("session_id")
+            return {
+                "request_id": identifier,
+                "payload_hash": signature,
+                "preview": public,
+                "expires_in": max(0, int(expires - time.monotonic())),
+            }
+
+    def _draft(self, parameters):
+        self._expire()
+        draft = self._drafts.get(parameters.get("request_id"))
+        if (
+            not draft
+            or draft["hash"] != parameters.get("payload_hash")
+            or digest(draft["value"]) != draft["hash"]
+            or draft["value"]["journal_hash"] != digest(self.journal())
+        ):
+            raise ValueError("Revisão expirada/alterada; confira histórico e prepare novamente.")
+        value = draft["value"]
+        session = self._sessions.get(value["provider"])
+        if value["session_id"] != (session["id"] if session else None):
+            raise ValueError("A conta mudou; revise novamente.")
+        return value
+
+    def capability(self, parameters):
+        with self._lock:
+            value = self._draft(parameters)
+            return (
+                "calendar_accounts"
+                if value["action"] in ACCOUNT_ACTIONS
+                else value["provider"] + "_calendar"
+            )
+
+    def summary(self, parameters):
+        with self._lock:
+            value = self._draft(parameters)
+            if value["action"] in ACCOUNT_ACTIONS:
+                return (
+                    f"Calendário {value['provider']}: {value['action']}. "
+                    "Conectar autoriza OAuth/identidade e cofre do sistema, não eventos. "
+                    "Carregar usa cofre local; esquecer não revoga consentimento no provedor. "
+                    "Excluir histórico não desfaz efeitos e remove registros de incertezas."
+                )
+            return (
+                f"Calendário {value['provider']}: {value['action']} no calendário principal. "
+                "Autorizar renovação OAuth se necessária e somente essa operação. "
+                "Consulta até 50 eventos/31 dias; "
+                "alteração inclui releitura prévia/ETag e verificação posterior. "
+                "Sem convidados, séries, repetição automática ou sincronização com a agenda local."
+            )
+
+    def __call__(self, proposal):
+        writing = False
+        try:
+            with self._lock:
+                if (
+                    self._closed
+                    or self._busy
+                    or len(self._receipts) >= 20
+                    or proposal.action != "apply"
+                ):
+                    raise ValueError("Calendário indisponível.")
+                value = deepcopy(self._draft(proposal.parameters))
+                if proposal.capability != self.capability(proposal.parameters):
+                    raise ValueError("Capacidade incorreta.")
+                self._drafts.pop(proposal.parameters["request_id"])
+                data, identifier = self.journal(), secrets.token_hex(16)
+                if value["action"] == "clear_history":
+                    data["operations"] = {
+                        k: v
+                        for k, v in data["operations"].items()
+                        if v["provider"] != value["provider"]
+                    }
+                    writing = True
+                    self._write(data, value["journal_hash"])
+                    return ExecutionReceipt(
+                        EffectState.CONFIRMED,
+                        "Histórico desse provedor excluído; efeitos externos não foram desfeitos.",
+                        {"state_verified": True},
+                    )
+                data["operations"][identifier] = {
+                    "provider": value["provider"],
+                    "action": value["action"],
+                    "state": "claimed",
+                    "at": datetime.now(timezone.utc).isoformat(),
+                    "remote_id": identifier
+                    if value["action"] == "create"
+                    else value.get("original", {}).get("id", ""),
+                }
+                writing = True
+                self._write(data, value["journal_hash"])
+                value["operation_id"] = identifier
+                value["claim_hash"] = digest(data["operations"][identifier])
+                self._busy, self._cancel = True, Event()
+                self._message = "Operação autorizada em andamento; aguarde recibo final."
+                self._thread = Thread(
+                    target=self._work,
+                    args=(value, self._cancel),
+                    daemon=True,
+                    name="jarvis-calendar",
+                )
+                try:
+                    self._thread.start()
+                except Exception:
+                    self._busy = False
+                    raise
+                return ExecutionReceipt(
+                    EffectState.DISPATCHED,
+                    "Operação de calendário iniciada; ainda não confirmada.",
+                    {},
+                )
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, RecursionError):
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN if writing else EffectState.FAILED,
+                "Operação não iniciada/confirmada; confira histórico antes de repetir.",
+                {} if writing else {"execution_skipped": True},
+            )
+
+    def _work(self, value, cancel):
+        provider, action = value["provider"], value["action"]
+        result, connection = {}, None
+        stage = "reserva local"
+        try:
+            if isinstance(self.vault, CalendarVaultProcess):
+                self.vault.cancel = cancel
+            if cancel.is_set() or self._closed:
+                raise ValueError("Cancelado.")
+            if digest(self.journal()["operations"][value["operation_id"]]) != value["claim_hash"]:
+                raise ValueError("Reserva alterada.")
+            if action == "connect":
+                stage = "cofre do sistema"
+                # Probe secure vault before starting OAuth, not at application startup.
+                if isinstance(self.vault, CalendarVaultProcess):
+                    self.vault.probe(provider)
+                callback = self.oauth_factory(provider, value["config"])
+                stage = "login OAuth no navegador"
+                with self._lock:
+                    self._auth = {"provider": provider, "url": callback.url}
+                code = callback.wait(cancel)
+                with self._lock:
+                    self._auth = None
+                result = self.worker(
+                    {
+                        "kind": "exchange",
+                        "provider": provider,
+                        "connection": value["config"],
+                        "code": code,
+                        "verifier": callback.verifier,
+                        "redirect_uri": callback.redirect_uri,
+                    },
+                    cancel,
+                )
+                connection = validate_connection(result["connection"], provider)
+                if cancel.is_set() or self._closed:
+                    raise ValueError("Cancelado.")
+                self.vault.save(provider, connection)
+            elif action == "restore":
+                stage = "carregamento do cofre do sistema"
+                connection = self.vault.load(provider)
+            elif action == "disconnect":
+                stage = "remoção da conexão no cofre"
+                with self._lock:
+                    self._sessions.pop(provider, None)
+                    self._snapshots.pop(provider, None)
+                    self.publish()
+                self.vault.forget(provider)
+            else:
+                stage = "envio/releitura do calendário externo"
+                with self._lock:
+                    connection = deepcopy(self._sessions[provider]["connection"])
+                result = self.worker(
+                    {"kind": "operation", **value, "connection": connection}, cancel
+                )
+                updated = validate_connection(result["connection"], provider)
+                if (
+                    updated["subject"] != connection["subject"]
+                    or updated["writable"] != connection["writable"]
+                ):
+                    raise ValueError("Conta/permissão mudou.")
+                if updated != connection:
+                    self.vault.save(provider, updated)
+                connection = updated
+            with self._lock:
+                if cancel.is_set() or self._closed:
+                    raise ValueError("Cancelado; envio pode ter ocorrido.")
+                if connection:
+                    validate_connection(connection, provider)
+                    session_id = self._sessions.get(provider, {}).get("id", secrets.token_hex(16))
+                    self._sessions[provider] = {"id": session_id, "connection": connection}
+                if action == "list":
+                    if not isinstance(result.get("events"), list) or len(result["events"]) > 50:
+                        raise ValueError("Consulta inválida.")
+                    self._snapshots[provider] = {
+                        "expires": time.monotonic() + 300,
+                        "public": {
+                            "snapshot_id": secrets.token_hex(16),
+                            "events": deepcopy(result["events"]),
+                            "query": value["query"],
+                            "partial": result.get("partial") is True,
+                        },
+                    }
+                elif action in {"create", "update", "delete", "disconnect"}:
+                    self._snapshots.pop(provider, None)
+                if action in {"create", "update", "delete"} and result.get("verified") is not True:
+                    raise ValueError("Efeito externo não verificado.")
+                data = self.journal()
+                expected = digest(data)
+                operation = data["operations"][value["operation_id"]]
+                if operation["state"] != "claimed" or digest(operation) != value["claim_hash"]:
+                    raise ValueError("Reserva alterada.")
+                operation["state"] = "confirmed"
+                if "remote_id" in result:
+                    operation["remote_id"] = result["remote_id"]
+                self._write(data, expected)
+                self._message = "Calendário: operação verificada; sem sincronização automática."
+                self._receipts.append(
+                    (
+                        "Calendário externo: operação concluída",
+                        ExecutionReceipt(
+                            EffectState.CONFIRMED, self._message, {"state_verified": True}
+                        ),
+                    )
+                )
+        except Exception:
+            with self._lock:
+                try:
+                    data = self.journal()
+                    expected = digest(data)
+                    data["operations"][value["operation_id"]]["state"] = "uncertain"
+                    self._write(data, expected)
+                except (OSError, ValueError, TypeError, KeyError, RecursionError):
+                    pass
+                self._message = (
+                    f"Resultado não confirmado na etapa: {stage}. "
+                    "Confira conta, provedor, cofre e histórico antes de repetir. Sem reenvio."
+                )
+                self._receipts.append(
+                    (
+                        "Calendário externo: operação não confirmada",
+                        ExecutionReceipt(EffectState.UNCERTAIN, self._message, {}),
+                    )
+                )
+        finally:
+            with self._lock:
+                self._busy, self._auth = False, None
+                self.publish()
+
+    def auth_url(self, provider):
+        with self._lock:
+            if (
+                not self._auth
+                or self._auth["provider"] != provider
+                or self._closed
+                or self._cancel.is_set()
+            ):
+                raise ValueError(
+                    "Login ausente/expirado. Revise uma conexão antes de abrir o navegador."
+                )
+            return {"url": self._auth["url"]}
+
+    def discard(self):
+        with self._lock:
+            self._cancel.set()
+            self._drafts.clear()
+            self._snapshots.clear()
+            self._auth = None
+
+    def reset(self):
+        self.discard()
+        with self._lock:
+            self._sessions.clear()
+            self.publish()
+            self.recover()
+
+    def drain_audit(self, callback):
+        with self._lock:
+            self._expire()
+            while self._receipts:
+                callback(*self._receipts[0])
+                self._receipts.popleft()
+
+    def close(self):
+        self._closed = True
+        self.discard()
+        if self._thread:
+            self._thread.join(timeout=2)
+        with self._lock:
+            self._sessions.clear()
+            self.publish()
