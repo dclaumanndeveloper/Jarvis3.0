@@ -13,8 +13,9 @@ from .receipts import EffectState, ExecutionReceipt
 class ProductivityHub:
     ACTIONS = {"focus_start", "focus_pause", "focus_resume", "focus_cancel", "inbox_add", "inbox_resolve", "inbox_reopen", "inbox_snooze"}
 
-    def __init__(self, workspace: Path, tasks):
+    def __init__(self, workspace: Path, tasks, *, page_alerts=None):
         self.workspace, self.tasks = workspace, tasks
+        self.page_alerts = page_alerts
         if not workspace.is_absolute():
             raise ValueError("Workspace deve ser absoluto.")
         self.path = workspace / "productivity.json"
@@ -46,6 +47,8 @@ class ProductivityHub:
     def snapshot(self):
         data, now = self.read(), time.time()
         items = dict(data["items"])
+        if self.page_alerts is not None:
+            items.update((item["id"], item) for item in self.page_alerts())
         for alert in self.tasks.alerts():
             key = hashlib.sha256((alert["id"] + ":" + alert["due_date"]).encode()).hexdigest()[:32]
             items[key] = {"id": key, "title": alert["title"], "body": "Prazo: " + alert["due_date"], "kind": "task", "task_id": alert["id"]}

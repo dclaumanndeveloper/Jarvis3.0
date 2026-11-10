@@ -1,9 +1,68 @@
-# Monitoramento manual de páginas
+# Monitoramento de páginas
 
 Em **Pesquisa → Monitorar páginas**, cadastre URLs HTTPS públicas e compare novas
-leituras a uma referência escolhida. Esta fase é **manual**, sem agendamento,
-checagem ao iniciar, notificações Windows, monitoramento em segundo plano ou IA.
-O alerta de mudança aparece somente no painel após uma verificação autorizada.
+leituras a uma referência escolhida. O fluxo padrão é **manual**. Opcionalmente,
+autorize uma programação finita nesta sessão/projeto aberto. Não há serviço com
+app fechado, notificações Windows, IA ou retomada de rede ao iniciar. Alertas de
+leituras programadas aparecem também na caixa local em Produtividade.
+
+## Programação limitada (opt-in)
+
+Após salvar uma referência e habilitar pesquisa externa, abra **Programação e
+alertas na caixa local**: intervalo de 15 a 1440 minutos e quantidade de 1 a 24
+leituras. Em **Revisar programação**, confira monitor, URL, limites e riscos,
+prepare aprovação e confirme. Essa confirmação única autoriza somente a sequência
+finita revisada; não significa autorização geral para ações de páginas. A primeira
+leitura ocorre após um intervalo, nunca no cadastro ou na confirmação. A duração
+máxima prevista é intervalo × quantidade (até 24 dias mantendo a sessão aberta).
+
+O loop da API seleciona no máximo um worker de monitoramento por vez. Cada envio
+consome uma ocorrência e persiste `running`/contador antes de iniciar DNS/HTTP.
+Somente a conclusão verificada permite planejar o próximo intervalo. Não dispara
+enquanto há prévia ou outro trabalho de monitoramento; se a
+contenção ultrapassar 60s após o horário previsto, suspende como `missed`.
+O relógio do computador é a referência; mudanças de relógio podem adiar ou perder
+uma ocorrência. Não há compensação, burst ou recuperação retroativa.
+
+Erro HTTP/rede, cancelamento ou efeito incerto param a sequência. Não transformam
+erro em mudança. Fechar/trocar projeto e reabrir para programações: entradas
+`scheduled` viram `stopped`, reservas `running` viram `uncertain`. Mesmo datas
+futuras exigem nova revisão/autorização. Restauração (inclusive tentativa válida
+que falhe) desarma a sessão; consentimentos do ZIP nunca reativam consultas.
+Alterar cadastro/referência, pausar/excluir, ou alterar preferências de pesquisa
+invalida a autorização. Retomar monitor não retoma programação. **Parar programação**
+preserva referência e alertas. Durante leitura, use **Cancelar verificação**;
+depois revise uma nova programação se desejar. Sair do painel descarta RAM e
+cancela eventual leitura ativa; não para sequências que estejam apenas aguardando.
+
+Diferenças geram um alerta na **Produtividade → Caixa de entrada**, sem Windows
+toast, fala ou mensagens externas. Guarda somente nome local do monitor, data,
+hash e orientação para abrir Pesquisa; não copia texto remoto, URL/query ou diff.
+O texto completo continua temporário em RAM (5 min); referência nunca muda sozinha.
+Uma nova leitura programada pode substituir a comparação temporária anterior,
+inclusive de outro monitor. Abra/revise a comparação antes de preparar adoção;
+uma prévia bloqueia novos envios. O alerta não é um arquivo do texto/diff original.
+Alertas são deduplicados por monitor + hash da referência + hash da leitura, mesmo
+após resolver/adiar. Resolver não apaga nem faz nova consulta. Até 100 alertas por
+projeto; caixa cheia suspende a programação. **Revisar exclusão dos alertas de
+páginas**, seguido de aprovação/confirmar, libera espaço removendo todos eles;
+sem desfazer automático. Decisões de resolução antigas permanecem na produtividade:
+o mesmo conteúdo, se voltar após exclusão, mantém sua decisão anterior.
+
+`page-monitor-schedules.json`, versão 1, guarda programações, hashes/contador,
+horários, estado e até 100 alertas em texto simples; não guarda corpos de páginas.
+Até dez programações, arquivo limitado a 256 KiB, validação integral e gravação
+temporária única com troca atômica, comparação e releitura. Não há transação
+entre esse arquivo, auditoria e referências nem garantia contra falha de energia.
+Falha de reserva impede rede; falha ao salvar resultado desarma a sessão e produz
+recibo incerto, sem retry. Arquivo inválido é preservado; programação indisponível
+não deve derrubar o core, leitura manual ou outras pendências da caixa.
+O arquivo participa do ZIP; backups antigos sem ele restauram programação vazia,
+versões anteriores do app podem rejeitar o novo membro. Não restaure ZIP novo em
+versão antiga. Não é migração de agendamentos do Jarvis 2.0.
+Além da validação do arquivo, cada autorização é selada em RAM e atualizada só
+após reservas/resultados verificados. Editar contador, intervalo ou prazo no JSON
+não amplia o consentimento: suspende a sequência. Estado gravado não é autorização.
 
 ## Fluxo de autorização
 
@@ -58,8 +117,8 @@ ferramentas, memória, conversa ou Ollama.
 
 - Até dez cadastros por projeto, uma URL canônica por cadastro (inclusive quando
   pausado), nome de 1–100 caracteres e URL pública até 2.048 caracteres.
-- Um trabalho de monitoramento por vez. A pesquisa/síntese tem seu próprio
-  worker limitado; esta fase não cria um agendador global nem dispara ambos.
+- Um trabalho de monitoramento por vez, manual ou programado. A pesquisa/síntese
+  tem seu próprio worker limitado; não há agendador global de ferramentas.
 - Até duas prévias de cinco minutos e dez aprovações pendentes. Leitura candidata
   também dura até cinco minutos; a revisão de adoção não estende sua validade.
   Expiração exige nova verificação/revisão, sem tentativa automática.
@@ -103,5 +162,8 @@ hash/expiração, dados alterados, pausa, comparação sem adoção, cancelament
 falhas, backup e projeto. Chromium com IPC falso cobre o fluxo em desktop/tela
 estreita, conteúdo remoto como texto e resultado incerto sem retry. Sites reais,
 fidelidade de cada extrator e GUI nativa continuam sujeitos à validação na máquina
-do usuário. A paridade com o Jarvis 2.0 permanece parcial: sem checagens
-agendadas, vigilância autônoma, navegador autenticado ou automação de formulários.
+do usuário. Testes adicionais de programação usam relógio controlado para
+reserva antes da rede, orçamento, reinício/restore, atraso, consentimento alterado,
+deduplicação, cancelamento e falhas de gravação. A paridade com o Jarvis 2.0
+permanece parcial: sem serviço com app fechado, vigilância irrestrita, navegador
+autenticado ou automação de formulários.

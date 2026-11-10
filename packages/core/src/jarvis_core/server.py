@@ -126,6 +126,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime.register_executor("research_settings", research)
     runtime.register_executor("research_synthesis", research)
     page_monitors = PageMonitors(workspace, capabilities, research)
+    productivity.page_alerts = page_monitors.schedules.alerts
     runtime.register_executor("page_monitors", page_monitors)
     runtime.register_executor("vision", vision)
     runtime.register_executor("vision_settings", vision)
