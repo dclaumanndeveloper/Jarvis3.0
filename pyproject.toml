@@ -20,6 +20,10 @@ vad = [
     "numpy==2.5.4",
     "onnxruntime==1.31.1",
 ]
+wake-training = [
+    "numpy==2.5.4",
+    "onnx==1.23.2",
+]
 
 [dependency-groups]
 dev = ["ruff==0.14.4"]

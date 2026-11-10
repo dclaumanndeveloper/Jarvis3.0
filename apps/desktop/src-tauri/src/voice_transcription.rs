@@ -96,6 +96,28 @@ pub fn transcribe(audio: Vec<u8>, _job: JobGuard) -> Result<String, String> {
     Ok(text)
 }
 
+pub fn inspect_wake(audio: Vec<u8>, model: String, digest: String, _job: JobGuard) -> Result<serde_json::Value, String> {
+    if audio.len() < 44 || audio.len() > 25 * 1024 * 1024 {
+        return Err("Selecione um WAV de até 25 MB.".into());
+    }
+    let model_path = PathBuf::from(model);
+    if !model_path.is_absolute() || !model_path.is_file() || model_path.as_os_str().len() > 4096
+        || digest.len() != 64 || !digest.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Informe o caminho absoluto do model.json e seu SHA-256.".into());
+    }
+    let directory = Temporary(super::create_session_dir().ok_or("Diretório temporário indisponível.")?);
+    let wav = directory.0.join("wake-test.wav");
+    fs::write(&wav, audio).map_err(|_| "Não foi possível preparar o WAV.")?;
+    let (python, source) = super::core_launch_paths()?;
+    let mut command = Command::new(python);
+    command.args(["-m", "jarvis_core.wake_worker", "--model"]).arg(model_path)
+        .arg("--sha256").arg(digest.to_ascii_lowercase()).arg("--wav").arg(wav)
+        .arg("--allow-experimental").env("PYTHONPATH", source);
+    let output = run(command, &directory.0.join("result.json"), 30)?;
+    if cancelled() { return Err("Análise cancelada.".into()); }
+    serde_json::from_slice(&output).map_err(|_| "Resposta inválida do motor experimental.".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,6 +163,7 @@ mod tests {
         drop(directory);
         assert!(!path.exists());
         assert!(transcribe(vec![], reserve("invalid".into()).unwrap()).is_err());
+        assert!(inspect_wake(vec![0; 44], "relative.json".into(), "0".repeat(64), reserve("invalid-wake".into()).unwrap()).is_err());
         assert!(reserve("next".into()).is_ok());
     }
 }
