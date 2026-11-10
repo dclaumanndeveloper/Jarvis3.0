@@ -71,7 +71,9 @@ são descartados. A extração não interpreta CSS completo e pode incluir menus
 avisos ou omitir conteúdo dinâmico. Resultados são dados não confiáveis, nunca
 autorização: não entram no roteador de comandos, memória ou conversa. Somente os
 textos selecionados/revisados podem ir ao Ollama pela aprovação de síntese abaixo.
-Não há navegação recursiva, comparação/vigilância de páginas, formulários ou
+O [monitoramento manual de páginas](PAGE_MONITORING.md) é uma área separada,
+com persistência de referência somente após revisão/confirmar. Não há navegação
+recursiva, verificações agendadas, formulários ou
 ações escolhidas por modelos. Esta entrega **não representa navegador completo
 nem paridade integral com o Jarvis 2.0**.
 

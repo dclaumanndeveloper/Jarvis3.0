@@ -37,6 +37,7 @@ from .semantic_memory import SemanticMemory
 from .agenda import LocalAgenda
 from .vision import LocalVision
 from .web_research import WebResearch
+from .page_monitors import PageMonitors
 from .conversation_commands import ConversationCommands
 
 
@@ -124,6 +125,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime.register_executor("research", research)
     runtime.register_executor("research_settings", research)
     runtime.register_executor("research_synthesis", research)
+    page_monitors = PageMonitors(workspace, capabilities, research)
+    runtime.register_executor("page_monitors", page_monitors)
     runtime.register_executor("vision", vision)
     runtime.register_executor("vision_settings", vision)
     commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda)
@@ -147,6 +150,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         agenda=agenda,
         vision=vision,
         research=research,
+        page_monitors=page_monitors,
         commands=commands,
     )
     server.start()

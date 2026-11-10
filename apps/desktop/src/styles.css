@@ -4,6 +4,16 @@
 .conversation-command small { display: block; overflow-wrap: anywhere; }
 .command-zone { display: grid; color: #becae1; font-size: .82rem; gap: 6px; margin-bottom: 12px; }
 .research-layout { display: grid; gap: 16px; min-width: 0; }
+.research-areas { margin-bottom: 16px; }
+.monitor-list { display: grid; gap: 16px; list-style: none; padding: 0; }
+.monitor-list li { background: #0a1121; border: 1px solid #263b61; border-radius: 9px; min-width: 0; padding: 14px; }
+.monitor-list h3, .page-monitors small { overflow-wrap: anywhere; }
+.monitor-list .row-actions { margin-top: 12px; }
+.monitor-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.monitor-comparison > div { min-width: 0; }
+.monitor-hash { display: block; overflow-wrap: anywhere; margin: 8px 0; }
+.page-monitors .monitor-text { max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .monitor-comparison { grid-template-columns: 1fr; } }
 .research-layout section, .research-layout fieldset { min-width: 0; }
 .research-layout fieldset { border: 1px solid #314166; border-radius: 10px; display: grid; gap: 14px; margin: 16px 0; padding: 16px; }
 .research-layout label:not(.toggle) { display: grid; gap: 8px; }
