@@ -71,7 +71,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -98,6 +98,7 @@ class LocalApiServer:
         self._vision = vision
         self._research = research
         self._page_monitors = page_monitors
+        self._calendars = calendars
         self._commands = commands
         self._command_requests = {}
         self._host = host
@@ -128,6 +129,9 @@ class LocalApiServer:
         server = _LocalHTTPServer((self._host, self._port), self._handler())
         def tick():
             self._expire_commands()
+            if self._calendars is not None:
+                try: self._calendars.drain_audit(self._runtime.record_scheduled_effect)
+                except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
             if self._page_monitors is not None:
                 self._page_monitors.schedules.tick()
                 try: self._page_monitors.drain_audit(self._runtime.record_scheduled_effect)
@@ -197,6 +201,9 @@ class LocalApiServer:
         if self._page_monitors is not None:
             self._page_monitors.close()
             self._page_monitors.drain_audit(self._runtime.record_scheduled_effect)
+        if self._calendars is not None:
+            self._calendars.close()
+            self._calendars.drain_audit(self._runtime.record_scheduled_effect)
 
     def _expire_commands(self):
         if self._commands is None: return
@@ -337,6 +344,10 @@ class LocalApiServer:
                     if outer._page_monitors is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "page_monitors_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._page_monitors.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "page_monitors_project_changed"})
                     return self._json(HTTPStatus.OK, outer._page_monitors.status())
+                if route.path == "/v1/calendars":
+                    if outer._calendars is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "calendars_unavailable"})
+                    if parse_qs(route.query).get("project_id") != [outer._calendars.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "calendar_project_changed"})
+                    return self._json(HTTPStatus.OK, outer._calendars.status())
                 if route.path == "/v1/research":
                     if outer._research is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "research_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._research.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "research_project_changed"})
@@ -504,6 +515,33 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal("projects", payload["action"], payload, "Salvar as informações revisadas no projeto atual."))
                     except (ValueError, RuntimeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/calendars/preview", "/v1/calendars/proposals", "/v1/calendars/discard", "/v1/calendars/auth-url"}:
+                    payload = self._body()
+                    if payload is None: return
+                    service = outer._calendars
+                    if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "calendars_unavailable"})
+                    if payload.get("project_id") != service.project_id: return self._json(HTTPStatus.CONFLICT, {"error": "calendar_project_changed"})
+                    try:
+                        if route.path.endswith("/discard"):
+                            service.discard()
+                            for identifier, request in list(outer._note_requests.items()):
+                                if request.proposal.capability in {"calendar_accounts", "google_calendar", "outlook_calendar"}:
+                                    outer._note_requests.pop(identifier)
+                                    outer._runtime.cancel_request(request)
+                            return self._json(HTTPStatus.OK, {"message": "Calendários cancelados/descartados. Envios já feitos não são desfeitos."})
+                        if route.path.endswith("/auth-url"):
+                            return self._json(HTTPStatus.OK, service.auth_url(payload.get("provider")))
+                        if route.path.endswith("/preview"):
+                            return self._json(HTTPStatus.OK, service.prepare(payload.get("provider"), payload.get("action"), payload))
+                        parameters = {key: payload.get(key) for key in ("request_id", "payload_hash")}
+                        if sum(request.proposal.capability in {"calendar_accounts", "google_calendar", "outlook_calendar"} for request in outer._note_requests.values()) >= 10: raise ValueError("Descarte aprovações anteriores.")
+                        summary = service.summary(parameters)
+                        turn = outer._runtime.receive("Operação de calendário externo revisada")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal(service.capability(parameters), "apply", parameters, summary))
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, RecursionError, sqlite3.Error):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_calendar_review", "message": "Revisão indisponível. Confira conta, Client ID desktop, permissões, datas/fuso, limite e validade da consulta. Nenhuma repetição automática."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/page-monitors/preview", "/v1/page-monitors/proposals", "/v1/page-monitors/reference", "/v1/page-monitors/discard"}:
@@ -1009,6 +1047,8 @@ class LocalApiServer:
                 return self._json(HTTPStatus.OK, value)
 
             def _backup_restore(self) -> None:
+                if outer._calendars and outer._calendars.status()["busy"]:
+                    return self._json(HTTPStatus.CONFLICT, {"error": "calendar_job_in_progress"})
                 if outer._page_monitors and outer._page_monitors.status()["busy"]:
                     return self._json(HTTPStatus.CONFLICT, {"error": "page_monitor_job_in_progress"})
                 if outer._vision and outer._vision.status()["busy"]:
@@ -1030,10 +1070,12 @@ class LocalApiServer:
                     outer._apple_health.cancel()  # A restore invalidates all ephemeral previews.
                 payload = self._body(); path = payload.get("path") if isinstance(payload, dict) else None
                 if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
+                if outer._calendars: outer._calendars.reset()
                 if outer._page_monitors: outer._page_monitors.schedules.recover()
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 if outer._research: outer._research.discard()
+                if outer._calendars: outer._calendars.reset()
                 if outer._page_monitors:
                     outer._page_monitors.discard()
                     outer._page_monitors.schedules.recover()
@@ -1041,7 +1083,7 @@ class LocalApiServer:
                 if outer._commands:
                     outer._commands.discard_all()
                     outer._command_requests.clear()
-                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings", "commands", "research", "research_settings", "research_synthesis", "page_monitors"}}
+                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings", "commands", "research", "research_settings", "research_synthesis", "page_monitors", "calendar_accounts", "google_calendar", "outlook_calendar"}}
                 if outer._research: outer._research.publish()
                 if outer._vision: outer._vision.publish()
                 if outer._agenda:

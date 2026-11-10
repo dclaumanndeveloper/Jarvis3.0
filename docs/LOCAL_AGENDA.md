@@ -92,5 +92,6 @@ e ausência de overflow em 1280/390 px. Isso não valida Rust nem a GUI Tauri na
 a compilação Rust depende dos jobs Linux/Windows da CI antes de merge.
 
 Esta entrega aproxima agenda/comandos do 2.0, **não completa toda a paridade**.
-Google Calendar, Outlook, OAuth e sincronização externa continuam fora desta
-capacidade e exigem credenciais e autorização próprias.
+Google Calendar e Outlook estão na capacidade separada de
+[calendários externos](EXTERNAL_CALENDARS.md), com OAuth e confirmações próprias.
+Não sincroniza automaticamente com estes compromissos/lembretes locais.
