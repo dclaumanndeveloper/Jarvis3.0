@@ -38,6 +38,7 @@ from .agenda import LocalAgenda
 from .vision import LocalVision
 from .web_research import WebResearch
 from .page_monitors import PageMonitors
+from .external_calendars import ExternalCalendars
 from .conversation_commands import ConversationCommands
 
 
@@ -126,6 +127,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime.register_executor("research_settings", research)
     runtime.register_executor("research_synthesis", research)
     page_monitors = PageMonitors(workspace, capabilities, research)
+    calendars = ExternalCalendars(workspace, capabilities)
+    for capability in ("calendar_accounts", "google_calendar", "outlook_calendar"):
+        runtime.register_executor(capability, calendars)
     productivity.page_alerts = page_monitors.schedules.alerts
     runtime.register_executor("page_monitors", page_monitors)
     runtime.register_executor("vision", vision)
@@ -152,6 +156,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         vision=vision,
         research=research,
         page_monitors=page_monitors,
+        calendars=calendars,
         commands=commands,
     )
     server.start()

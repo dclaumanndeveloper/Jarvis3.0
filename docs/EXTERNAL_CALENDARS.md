@@ -1,0 +1,185 @@
+# Google Calendar e Outlook com revisão
+
+Abra **Tarefas → Calendários externos — Google Calendar e Outlook**. Cada projeto
+tem uma conexão por provedor, independente da agenda/lembretes locais. Não há
+consulta, renovação de token, sincronização ou desbloqueio do cofre ao iniciar.
+Não é necessário declarar variáveis de ambiente.
+
+## Preparação (uma vez por aplicativo)
+
+O Jarvis não distribui Client IDs compartilhados nem cria registros/consentimentos
+nas contas do usuário. Registre seus próprios aplicativos e informe os dados no
+painel. **Não envie credenciais pelo chat nem as versione.** Políticas de conta
+corporativa podem exigir aprovação de administrador; não são contornadas.
+
+### Google
+
+1. No Google Cloud, habilite a **Google Calendar API** e configure a tela de
+   consentimento. Se estiver em teste, adicione a conta como usuário de teste.
+2. Crie um cliente OAuth do tipo **Desktop app**, não Web/SPA/mobile. Copie o
+   Client ID para o painel. Se o aplicativo exigir Client secret na troca do
+   código, informe o secret do cliente Desktop no campo protegido do Google.
+3. O callback usa `http://127.0.0.1:<porta-efêmera>/oauth/callback`. O fluxo loopback
+   ainda é suportado para Desktop; não use o fluxo OOB de copiar código.
+4. Escolha somente leitura ou leitura/escrita, revise a conexão, prepare a
+   aprovação e confirme. Use **Abrir login no navegador do sistema**, escolha
+   a conta e confira o consentimento no Google. Retorne ao Jarvis.
+
+Escopos: `openid email` para conferir a identidade mais
+`https://www.googleapis.com/auth/calendar.events.readonly` ou
+`https://www.googleapis.com/auth/calendar.events`. Eles podem conceder acesso a
+eventos além do calendário principal; o adaptador do Jarvis restringe seus caminhos
+a `calendars/primary/events`. Apps em teste podem ter refresh tokens de curta
+validade (incluindo sete dias); consentimento/renovação podem exigir reconexão.
+
+### Outlook / Microsoft 365
+
+1. Registre um aplicativo no Microsoft Entra para **contas em qualquer diretório
+   organizacional e contas Microsoft pessoais**. O adaptador usa a autoridade
+   pública mundial `/common`; apps single-tenant e nuvens soberanas não estão
+   cobertos nesta versão.
+2. Em autenticação, configure **Mobile and desktop applications**, cliente
+   público, com redirect `http://localhost/oauth/callback`. O fluxo usa porta
+   efêmera: a exceção de correspondência de portas do Microsoft identity platform
+   vale para `localhost`. Não cadastre como SPA nem crie secret de cliente Web.
+3. Use permissões **delegadas** `User.Read` e `Calendars.Read` ou
+   `Calendars.ReadWrite`; o fluxo solicita ainda `openid offline_access`. Não usa
+   permissões de aplicativo/app-only. Administradores podem restringir consentimento.
+4. Informe Application (client) ID no painel, escolha permissões e confirme a
+   conexão revisada. Abra o login no navegador do sistema, escolha a conta e
+   retorne. O adaptador só usa `/me/calendar/...`, não endpoints de outros usuários.
+
+## Dependências e cofre
+
+Após atualizar um checkout existente, execute o setup reproduzível uma vez:
+
+```sh
+python scripts/dev.py setup --scope core
+```
+
+Ele instala extras fixados, incluindo `calendars` / `keyring==25.7.0`; não conecta
+contas. Build/teste não lê cofre pessoal nem abre navegador. Windows usa o Windows
+Credential Manager (`WinVaultKeyring`), Linux exige Secret Service/DBus e uma sessão
+desbloqueável. macOS tem adaptador Keychain, mas não faz parte da matriz CI.
+Sem backend seguro/disponível, a conexão falha; não há backend genérico, chaining,
+arquivo de tokens, fallback em texto claro ou configuração `VITE_*`.
+
+Tokens, refresh token, identidade e parâmetros do cliente ficam no cofre por
+hash do caminho absoluto do projeto + provedor. Mover o projeto não transfere o
+vínculo: reconecte no novo caminho. Entradas grandes são divididas em partes ASCII
+de até 500 caracteres para respeitar o limite do cofre Windows. Manifesto protegido
+reserva geração/partes antes de gravar; somente uma geração integral e verificada
+vira ativa. Partes pendentes/aposentadas ficam rastreadas para limpeza/remoção.
+Não há transação com o provedor ou garantia contra falha de energia/defeito do cofre.
+
+Ao reabrir, use **Revisar carregamento da conexão salva** e confirme. Isso lê só
+o cofre local; uma credencial expirada pode ser renovada apenas dentro de uma
+consulta/alteração externa explicitamente aprovada. Não há renovação periódica ou
+retry automático após 401/429/5xx. Falha durante rotação pode exigir reconectar.
+
+**Esquecer conexão local** exige revisão e remove a conexão carregada e as gerações
+rastreadas do cofre desse provedor/projeto. Não exclui eventos e **não revoga** a
+permissão no Google/Microsoft. Revogue também nas páginas de permissões da conta
+se não quiser mais acesso pelo aplicativo registrado. Uma nova conexão substitui
+a salva desse provedor; para trocar uma conta já carregada, esqueça antes.
+
+## Consultar e alterar
+
+- Informe início/fim civis e fuso IANA. Há escolhas separadas de primeira/segunda
+  ocorrência de horário de verão; lacunas são recusadas. A prévia mostra UTC.
+- **Revisar consulta deste período**: até 31 dias, 50 eventos e 2 MiB de resposta.
+  Indica paginação pendente, sem seguir links. Reduza o intervalo se parcial.
+  Resultado em RAM por cinco minutos, sem inclusão na conversa, memória ou IA.
+- **Revisar criação do evento**: título 1–200 caracteres, texto até 2.000, local
+  até 300; duração positiva até sete dias. Sem participantes, repetição, chamada
+  online ou lembretes configurados pelo Jarvis. Preferências/automações do provedor
+  ainda podem emitir avisos próprios. Conteúdo externo é dado, nunca ferramenta.
+- Para editar/excluir, primeiro confirme uma consulta e selecione um evento nela.
+  ID arbitrário, consulta expirada e evento sem ETag não autorizam alteração.
+  Somente eventos com horário, próprios, simples e sem convidados/reuniões/séries
+  são editáveis; campos extensos ficam somente para consulta. All-day/ocorrências
+  recorrentes/convites não são convertidos silenciosamente em eventos simples.
+- Selecionar para editar preenche horários em **UTC**, explicitamente indicado.
+  Confira antes de confirmar. Na edição, só campos realmente alterados são enviados
+  no PATCH; descrição não modificada conserva sua formatação no provedor.
+- Alterar/excluir inclui GET anterior, comparação da versão revisada e envio de
+  `If-Match`, sem resolver conflitos automaticamente. Google documenta essa
+  pré-condição; o adaptador Microsoft exige `@odata.etag` e envia o mesmo header.
+  Seu comportamento real/atomicidade no Outlook ainda precisa de validação com
+  conta real; não se presume garantia apenas pelos testes falsos.
+- Criação/edição têm GET posterior dos campos enviados; exclusão tem GET posterior
+  confirmando ausência (404/410). Resposta perdida, divergência, timeout, falha de
+  cofre ou erro ao registrar resultado produzem recibo **incerto**, sem reenvio.
+  Confira no provedor antes de preparar uma nova alteração.
+
+Uma tombstone Google (`status=cancelled`, mesmo ID) também confirma exclusão.
+O modo somente leitura é imposto pelo Jarvis mesmo se um consentimento anterior
+fizer o provedor retornar escopos mais amplos; ele não reduz/revoga esses escopos
+na conta. O client secret digitado passa pelo campo protegido/IPC e por RAM,
+é limpo do formulário após preparar a revisão e não é retornado na prévia.
+
+Todas as ações seguem **revisar → preparar aprovação → confirmar somente esta
+operação**. Conectar/carregar conta não autoriza consultar eventos; consultar não
+autoriza escrever. Cada provedor tem sua capability, e configuração de contas usa
+capability própria. A prévia sela conta, modo, datas, conteúdo e evento/versão,
+expira em até cinco minutos e a aprovação é de uso único. Token de aprovação e
+URL/token do core ficam no Rust, não no JavaScript.
+
+## Trabalho, falhas, dados e backup
+
+Um trabalho de calendário por vez por projeto. A API permanece disponível. O
+callback fica aberto por até cinco minutos, somente em loopback, com PKCE S256,
+state aleatório, Host/caminho exatos e recusa de parâmetros duplicados. Nenhum
+código/token é ecoado na resposta do callback ou em logs. O login usa navegador
+do sistema, nunca WebView de senha; o proxy nativo abre só hosts/caminhos OAuth fixos.
+
+Chamadas de cofre/token/API usam subprocessos com limite de 25s no pai e watchdog
+de 22s no filho, entrada/saída privadas, limites de tamanho, TLS e sem redirects
+ou repetição. OAuth espera entre essas etapas; não é um deadline global de 25s
+para o login. Cancelar mata o subprocesso atual e impede próximas etapas, mas não
+desfaz envios, consentimentos ou gravações já realizados. Um filho órfão após matar
+o core termina no watchdog. Fechar o painel descarta prévias/consultas e cancela
+trabalho ativo; conexões carregadas ficam em RAM até esquecer/trocar projeto/fechar.
+
+`external-calendars.json` v1 guarda somente até 100 operações: ID, provedor, ação,
+estado, data e ID remoto (ou ID/transactionId de tentativa de criação). Até 512 KiB,
+validação, temporário único/troca atômica/releitura. A reserva `claimed` é gravada
+antes de qualquer operação de cofre/rede; interrupção vira `uncertain` no reinício,
+nunca reenvio. ID estável de criação Google e transactionId Outlook reduzem riscos,
+mas não são promessa de exatamente uma execução nem mecanismo de retry do Jarvis.
+
+Histórico/IDs entram no backup ZIP em texto simples; tokens/cliente secreto e
+eventos consultados não. Auditoria tem resumo genérico e estado, sem conteúdo do
+evento, conta ou tokens. **Excluir histórico local** exige confirmação, não desfaz
+eventos e pode apagar evidências de incerteza: confira o provedor primeiro. Após
+100 registros, revise/exclua histórico para liberar espaço.
+
+Restore é bloqueado durante trabalho/login. Uma tentativa válida de restore
+descarta conexões/prévias em RAM; não lê/apaga/restaura o cofre. ZIP antigo sem o
+arquivo restaura histórico vazio; versão antiga pode rejeitar esse membro novo.
+Nenhum ZIP reativa autorização. Arquivo inválido é preservado e impede ações de
+calendário sem derrubar o restante do core.
+
+## Verificação e limites de paridade
+
+Regressões offline usam cofre e provedores sintéticos: dois adaptadores, callback
+real somente em loopback, PKCE/state/Host, permissões, consultas, versões, CRUD,
+cancelamento, token rotation, partes do cofre, reserva antes de efeito, reinício,
+autenticação/projeto e backup sem segredos. Chromium com IPC falso valida UX; isso
+não valida login real, permissões da organização, comportamento do ETag Microsoft,
+notificações do provedor, cofre nativo ou GUI Tauri. CI compila Rust Linux/Windows.
+Não foi criada conta/aplicativo OAuth nem consultada agenda pessoal para testar.
+
+Paridade permanece **parcial**: calendário principal e eventos simples, sem
+calendários secundários/compartilhados, sync/delta/webhooks, convites/RSVP,
+recorrência/all-day em escrita, serviço em background ou execução por modelos.
+
+Referências oficiais consultadas:
+
+- [Google OAuth Desktop](https://developers.google.com/identity/protocols/oauth2/native-app)
+- [Google ETags/If-Match](https://developers.google.com/workspace/calendar/api/guides/version-resources)
+- [Google Events update](https://developers.google.com/workspace/calendar/api/v3/reference/events/update)
+- [Microsoft OAuth code/PKCE](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
+- [Microsoft loopback redirects](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url)
+- [Graph calendarView](https://learn.microsoft.com/en-us/graph/api/calendar-list-calendarview?view=graph-rest-1.0)
+- [Graph criar evento](https://learn.microsoft.com/en-us/graph/api/user-post-events?view=graph-rest-1.0)

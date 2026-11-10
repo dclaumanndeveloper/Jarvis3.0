@@ -13,6 +13,9 @@ dependencies = ["tzdata==2026.6"]
 [project.optional-dependencies]
 health = ["defusedxml==0.7.1"]
 mcp = ["jsonschema==4.25.1"]
+calendars = [
+    "keyring==25.7.0",
+]
 
 [dependency-groups]
 dev = ["ruff==0.14.4"]
