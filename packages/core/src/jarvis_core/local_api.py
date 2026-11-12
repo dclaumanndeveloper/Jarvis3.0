@@ -8,6 +8,7 @@ from datetime import datetime
 from dataclasses import dataclass
 import ipaddress
 import json
+import socket
 from pathlib import Path
 import zipfile
 from secrets import compare_digest, token_urlsafe
@@ -53,6 +54,30 @@ class _MemoryExclusionRequest:
 
 class _LocalHTTPServer(HTTPServer):
     allow_reuse_address = True
+
+    def shutdown_request(self, request):
+        # Early rejection (401/413/404) can leave a body in flight. Closing a
+        # socket with unread data can reset TCP and discard the HTTP response
+        # on Windows. Send FIN first, then drain opaque bytes without parsing
+        # or dispatching another request. Both work and total wait are bounded.
+        try:
+            request.shutdown(socket.SHUT_WR)
+            deadline = time.monotonic() + .25
+            remaining_bytes = 1024 * 1024
+            while remaining_bytes:
+                remaining_time = deadline - time.monotonic()
+                if remaining_time <= 0:
+                    break
+                request.settimeout(remaining_time)
+                data = request.recv(min(8192, remaining_bytes))
+                if not data:
+                    break
+                remaining_bytes -= len(data)
+        except OSError:
+            # Includes timeout/reset/disconnected peer; never retry a request.
+            pass
+        finally:
+            self.close_request(request)
 
     def service_actions(self):
         callback = getattr(self, "scheduler_tick", None)
