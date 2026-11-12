@@ -19,6 +19,18 @@ export function WakeEngineTest() {
       if (job.current) void cancelVoiceTranscription(job.current).catch(() => {});
     };
   }, []);
+  async function useBundled() {
+    if (locked.current) return;
+    locked.current = true; cancelled.current = false; setBusy(true); setResult(null);
+    try {
+      const value = await invoke<{ model: string; sha256: string }>("bundled_wake_model");
+      if (active.current && !cancelled.current) {
+        setModel(value.model); setSha256(value.sha256);
+        setNotice("Modelo incluído selecionado. Nenhum áudio analisado e nenhum microfone aberto.");
+      }
+    } catch (error) { if (active.current) setNotice(String(error)); }
+    finally { locked.current = false; if (active.current) setBusy(false); }
+  }
   async function test() {
     if (locked.current || !audio) return;
     locked.current = true; cancelled.current = false; setBusy(true); setResult(null); setNotice("Analisando localmente…");
@@ -35,6 +47,7 @@ export function WakeEngineTest() {
   return <details><summary>Jarvis Wake v1 · motor próprio experimental</summary>
     <p>Classificador local de “Olá, Jarvis”. Pesos treinados separadamente, sem modelo de voz pré-treinado. Ainda não validado para uso real; não identifica pessoas nem substitui Whisper/Piper.</p>
     <p>Este teste não abre microfone, não inicia escuta contínua e não envia mensagens. Os escores não são probabilidades calibradas. Caminhos e áudio não são salvos neste painel.</p>
+    <button disabled={busy} onClick={() => void useBundled()}>Usar modelo incluído no projeto</button>
     <label>Caminho absoluto do model.json<input maxLength={4096} value={model} disabled={busy} onChange={event => { setModel(event.target.value); setResult(null); }} /></label>
     <label>SHA-256 do model.json (report.json)<input maxLength={64} value={sha256} disabled={busy} onChange={event => { setSha256(event.target.value); setResult(null); }} /></label>
     <label>WAV para testar o motor próprio (mono, 16 kHz, PCM16, até 5 min)<input type="file" accept=".wav,audio/wav" disabled={busy} onChange={event => { setAudio(event.target.files?.[0] ?? null); setResult(null); }} /></label>
