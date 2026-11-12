@@ -12,8 +12,6 @@ explícita.
   parte do contrato e não devem ser apresentados como equivalência.
 - **Não migrada**: não há executor, interface ou integração correspondente no
   3.0.
-- **Fora do escopo**: decisão de produto explícita de não migrar. Não é
-  pendência; só volta ao inventário por nova decisão do proprietário.
 
 | Capacidade do Jarvis 2.0 | Estado no Jarvis 3.0 | Limite ou regra de migração |
 | --- | --- | --- |
@@ -32,7 +30,7 @@ explícita.
 | Backup e restauração | **Migrada para dados atuais** | ZIP com manifesto, prévia e cópia antes de restaurar. Runtime, memória, notas, tarefas, rotinas, caderno, reuniões e produtividade do projeto; não migra todos os formatos do 2.0. Roundtrip de planos/produtividade/saúde/vetores e controles de backup cobertos por regressão. |
 | Interface desktop/HUD | **Parcial** | Tauri/React com Visão geral, Conversa, Notas, Tarefas, Memória, Reuniões, Produtividade, Saúde, Visão, Pesquisa e Sistema. Sem HUD Pulse/PyQt, janelas múltiplas ou painel de várias telas. |
 | MCP local | **Parcial; regressões de schema e planos** | Configuração opt-in, descoberta, chamadas confirmadas, validação isolada/vínculos, cancelamento/recibos e planos revisados. IA local pode propor rascunhos a partir de seleção explícita de ferramentas. Sem execução autônoma ou verificação automática de efeitos externos. |
-| Plugins | **Fora do escopo** | Decisão de 12 de novembro de 2026: não migrar. Extensões usam o [MCP local](LOCAL_MCP.md) com confirmação; não há aprovação por hash, subprocesso, RPC ou fronteira de permissões de plugins. |
+| Plugins | **Não migrada** | Não há aprovação por hash, subprocesso, RPC ou fronteira de permissões. |
 | Navegador, pesquisa e monitoramento de páginas | **Parcial** | [Pesquisa web](WEB_RESEARCH.md), fontes em RAM e síntese Ollama revisada com citações/trechos validados (não fatos). [Monitoramento](PAGE_MONITORING.md): até dez URLs, diff, pausa e referência persistente somente após adoção revisada; programação opt-in finita (15–1440 min, até 24 leituras), reserva persistida antes de rede e alertas deduplicados na caixa local. Só sessão/projeto aberto; erro, atraso e reinício param sem retry. Sem serviço com app fechado, navegador autenticado, formulários ou vigilância irrestrita; sites/modelo real e GUI nativa ainda não validados. |
 | Modo Desenvolvedor | **Não migrada** | Não há worktrees, propostas de commit/PR, sessões retomáveis ou publicação revisada dentro do aplicativo. |
 | Reuniões e atas | **Parcial** | WAV longo em lotes, captura explícita pelo microfone com checkpoints, ata, sugestões estruturadas, publicação revisada e acompanhamento de tarefas vinculadas. Sem locutores ou áudio de outros aplicativos. |
@@ -40,12 +38,12 @@ explícita.
 | Saúde, treinos e Apple Health | **Parcial; regressões sintéticas** | JSON/CSV e Apple Saúde XML/ZIP portados do 2.0, prévia/confirmar/cancelar, transações, deduplicação, variantes conflitantes, histórico de registros/treinos/correlações/resumos e consultas por fonte incluindo sono. Sem monitor contínuo de treino ou validação de export pessoal/GUI. |
 | Foco, objetivos e digest diário | **Parcial; regressões adicionadas** | Objetivos no caderno, foco persistente com pausa/retomada, caixa local com resolver/adiar/reabrir e briefing determinístico sob consulta com fala explícita. Sem fontes externas, Telegram ou agendamento matinal. |
 | Controle do computador e mídia | **Parcial; somente Windows, hardware não validado** | [Volume e mídia](MEDIA_CONTROL.md) por comando revisado na conversa: consulta, nível 0–100, silenciar/ativar com leitura de confirmação e teclas reproduzir/pausar, próxima e anterior apenas entregues (`dispatched`). Worker isolado, sem shell. Sem abrir/fechar aplicativos e pastas, sessões de mídia do Windows, `tocar`, captura de tela, bloquear, desligar/reiniciar ou lixeira. Testes sintéticos; áudio e teclas reais não validados. |
-| Painel geoespacial (Olho de Deus) | **Fora do escopo** | Decisão de 12 de novembro de 2026: não migrar. Sem globo, voos, terremotos, ISS, câmeras públicas, navios ou trânsito. |
+| Painel geoespacial (Olho de Deus) | **Não migrada** | Sem globo, voos, terremotos, ISS, câmeras públicas, navios ou trânsito. |
 | Telegram | **Não migrada** | Sem bot, entrega de alertas/resumos ou diagnóstico do canal; alertas ficam na caixa local. |
 | Navegador revisável e comparação entre páginas | **Não migrada** | Sem sessão Playwright com revisão por etapa nem tabela comparativa de várias páginas. O diff do monitoramento compara uma página com a própria referência, não é equivalente. |
 | Rotinas gravadas, por evento e planos agendados | **Não migrada** | Sem gravação/reprodução de sequências de comandos, rotinas acionadas por eventos ou planos agendados. As linhas de rotinas e MCP cobrem somente recorrência de tarefas e planos MCP lineares revisados. |
 | Desfazer e histórico comum de execução | **Não migrada** | Há recibos e auditoria por ação, mas não comando de desfazer a última ação nem histórico unificado de tentativas com retomada de planos/rotinas. |
-| Aprendizado e cognição | **Fora do escopo** | Decisão de 12 de novembro de 2026: não migrar. Sem aprendizado por resultado de execução, padrões de uso, autoavaliação/metacognição, estado emocional, detecção de lacunas ou rascunho de skills. |
+| Aprendizado e cognição | **Não migrada** | Sem aprendizado por resultado de execução, padrões de uso, autoavaliação/metacognição, estado emocional, detecção de lacunas ou rascunho de skills. |
 | Utilitários, diagnóstico e atualização | **Não migrada** | Sem temporizador avulso, ditado de texto, tempo de tela, uso de CPU/memória/disco, calibração de microfone, atualização do aplicativo ou instalador de modelos do 2.0. Lembretes relativos da agenda local não equivalem ao temporizador. |
 | Vigilância por visão, segurar para falar global e voz por gesto | **Não migrada** | Sem monitor contínuo de câmera, atalho global F8 ou ativação/cancelamento da escuta por gesto. Push-to-talk existe apenas pelo botão da interface; ver linhas de voz e visão. |
 
