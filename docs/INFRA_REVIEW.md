@@ -66,6 +66,11 @@ de segurança exaustiva, pentest ou certificação de paridade completa.
 
 ## Limites da entrega
 
+O acompanhamento pós-merge corrigiu também a corrida de fechamento HTTP em
+recusas de autenticação, com drenagem limitada após half-close. Consulte
+[causa, limites e regressões](HTTP_TRANSPORT.md). Isso não resolve os timeouts
+gerais HTTP/Piper listados acima.
+
 O Wake acrescenta captura finita, parada, descarte de respostas tardias e criação
 privada de temporários/handshake no Unix. Não
 altera CI/regras administrativas, não atualiza dependências para produzir verde,
