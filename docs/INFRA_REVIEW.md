@@ -49,6 +49,19 @@ de segurança exaustiva, pentest ou certificação de paridade completa.
 7. **Observabilidade do core**: stdout do sidecar é descartado e stderr herdado;
    a mensagem de falha remete ao terminal. Sem logs persistentes estruturados
    ou pacote de diagnóstico redigido para usuários de distribuição.
+8. **HTTP ao core sem timeout explícito**: `validate_client` constrói o cliente
+   sem `timeout/connect_timeout`, e `core_health` aguarda `send()`/JSON sem prazo.
+   Core que aceita conexão e não responde pode manter a UI em espera. A correção
+   deve distinguir leitura de escrita potencialmente executada: timeout de efeito
+   não autoriza retry nem recibo de falha definitivo.
+9. **Janela de permissão do handshake no Unix**: `_write_handshake` usa
+   `write_text` antes de `chmod(0o600)`; com umask 022 o temporário nasce 0644.
+   A sessão Rust usa `create_dir` sem modo privado explícito. Em sistema Unix
+   multiusuário, diretório atravessável pode permitir leitura do token nesse
+   intervalo. Diagnóstico isolado com token fictício confirmou 0644 antes do
+   chmod e 0600 depois; nenhum token real foi lido. Corrigir criação exclusiva
+   já com 0600 e diretório 0700, mantendo as ACLs Windows, deve ser prioridade
+   antes de distribuição multiusuário. Não há evidência de exploração.
 
 ## Limites da entrega
 
@@ -56,4 +69,5 @@ O Wake acrescenta captura finita, parada e descarte de respostas tardias. Não
 altera CI/regras administrativas, não atualiza dependências para produzir verde,
 não instala ferramentas ao iniciar e não inclui áudio pessoal no Git.
 Paridade continua parcial. Próximo trabalho recomendado de infraestrutura:
-limitar/cancelar Piper e validar a distribuição e o ciclo de microfone no Windows.
+fechar a janela de permissão do handshake, limitar HTTP/Piper e validar a
+distribuição e o ciclo de microfone no Windows.
