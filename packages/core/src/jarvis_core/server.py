@@ -40,6 +40,7 @@ from .web_research import WebResearch
 from .page_monitors import PageMonitors
 from .external_calendars import ExternalCalendars
 from .conversation_commands import ConversationCommands
+from .media import UNSUPPORTED, MediaControl
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -72,7 +73,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     settings = Settings.from_environ(os.environ, home=Path.home())
     projects = ProjectCatalog(settings.data_dir)
     workspace = projects.workspace(projects.active().id)
-    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "meetings", "productivity", "health", "apple_health", "mcp", "plans", "planner", "semantic"))
+    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "meetings", "productivity", "health", "apple_health", "mcp", "plans", "planner", "semantic", "media"))
     capabilities.publish(CapabilityStatus("semantic", CapabilityState.READY, "Configuração de busca semântica local: desativada inicialmente, seleção e geração de vetores confirmadas."))
     capabilities.publish(CapabilityStatus("planner", CapabilityState.READY, "Rascunhos por IA local, com objetivo/schemas explicitamente selecionados; sem execução autônoma."))
     capabilities.publish(CapabilityStatus("plans", CapabilityState.READY, "Planos MCP por etapa, sempre com revisão humana."))
@@ -136,7 +137,13 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime.register_executor("page_monitors", page_monitors)
     runtime.register_executor("vision", vision)
     runtime.register_executor("vision_settings", vision)
-    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda)
+    media = MediaControl(capabilities)
+    if media.supported:
+        capabilities.publish(CapabilityStatus("media", CapabilityState.READY, "Volume e teclas de mídia do Windows por comando revisado na conversa; nada é executado ao iniciar."))
+    else:
+        capabilities.publish(CapabilityStatus("media", CapabilityState.DISABLED, UNSUPPORTED))
+    runtime.register_executor("media", media)
+    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media)
     capabilities.publish(CapabilityStatus("commands", CapabilityState.READY, "Comandos locais na conversa: revisão e confirmação, sem seleção de ações por IA."))
     runtime.register_executor("commands", commands)
     server = LocalApiServer(
