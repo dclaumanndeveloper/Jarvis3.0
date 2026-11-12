@@ -11,6 +11,7 @@ import { TaskProgress } from "./TaskProgress";
 import { ProjectNotebook } from "./ProjectNotebook";
 import { LocalAISettings } from "./LocalAISettings";
 import { VoiceSettings } from "./VoiceSettings";
+import { WakeListener } from "./WakeListener";
 import { Meetings } from "./Meetings";
 import { ProductivityHub } from "./ProductivityHub";
 import { MemoryMaintenance } from "./MemoryMaintenance";
@@ -94,10 +95,12 @@ export function App() {
   const [notifiedAlerts, setNotifiedAlerts] = useState<Set<string>>(new Set());
   const [voiceEnabled, setVoiceEnabled] = useState(() => localStorage.getItem("jarvis.voice") === "true");
   const [recording, setRecording] = useState(false);
+  const [wakeBusy, setWakeBusy] = useState(false);
   const [voiceDetail, setVoiceDetail] = useState("Verificando worker local…");
   const [speechDetail, setSpeechDetail] = useState("Verificando fala local…");
   const [speaking, setSpeaking] = useState(false);
   const recorder = useRef<MediaRecorder | null>(null);
+  const recordingIntent = useRef(0);
 
   async function refreshNotes() {
     setNotes(await listNotes());
@@ -292,15 +295,19 @@ export function App() {
     localStorage.setItem("jarvis.voice", String(enabled)); setVoiceEnabled(enabled);
   }
   async function startRecording() {
+    if (!voiceEnabled || wakeBusy || recording) return;
+    const intent = ++recordingIntent.current;
+    setRecording(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (intent !== recordingIntent.current) { stream.getTracks().forEach(track => track.stop()); return; }
       const chunks: Blob[] = []; const value = new MediaRecorder(stream);
       value.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
       value.onstop = async () => { stream.getTracks().forEach((track) => track.stop()); setRecording(false); try { setNotice("Transcrevendo localmente…"); const transcription = await transcribeVoice(await wavFromBlob(new Blob(chunks, { type: value.mimeType }))); if (transcription) setText(transcription); setNotice(transcription ? "Transcrição pronta. Revise e envie quando desejar." : "VAD não detectou fala. O rascunho foi preservado; tente novamente ou desative o VAD em Sistema → Voz."); } catch (error) { setNotice(`Não foi possível transcrever: ${String(error)}`); } };
       value.start(); recorder.current = value; setRecording(true);
-    } catch { setNotice("Não foi possível iniciar o microfone."); }
+    } catch { if (intent === recordingIntent.current) { setRecording(false); setNotice("Não foi possível iniciar o microfone."); } }
   }
-  function stopRecording() { recorder.current?.stop(); recorder.current = null; }
+  function stopRecording() { if (recorder.current) { recorder.current.stop(); recorder.current = null; } else { recordingIntent.current++; setRecording(false); } }
   async function onSpeak(textToSpeak: string) { if (speaking) return; setSpeaking(true); try { await speakText(textToSpeak); } catch { setNotice("Não foi possível reproduzir a fala local. Verifique o Piper."); } finally { setSpeaking(false); } }
   async function onTestNotification() { if (notificationsEnabled) sendNotification({ title: "Jarvis 3", body: "Notificações locais estão ativas." }); }
 
@@ -390,7 +397,7 @@ export function App() {
         </div>}
 
 {activeView === "conversation" && <div className="conversation-layout"><section className="conversation-panel"><div className="section-heading"><div><h2>Conversa</h2><p>Revise antes de enviar. Nenhuma ação externa é automática.</p></div><span className="live-chip"><i /> LOCAL</span></div><div className="conversation" aria-live="polite">{messages.length === 0 ? <p>Nenhuma conversa anterior nesta sessão.</p> : messages.map((message) => <article key={message.id} className={`message message-${message.role}`}><strong>{message.role === "user" ? "Você" : "Jarvis"}</strong>{message.role === "assistant" && <small>{message.kind === "local_ai_context" ? "IA local · contexto confirmado utilizado" : message.kind === "local_ai" ? "IA local · Ollama" : "Resposta local"}</small>}<p>{message.content}</p>{message.role === "assistant" && <button type="button" className="secondary small" onClick={() => void onSpeak(message.content)} disabled={speaking}>{speaking ? "Reproduzindo…" : "Ouvir"}</button>}</article>)}</div>{command && <ConversationCommandReview key={command.approval.approval_id} command={command} disabled={busy || switchingProject} expiresAt={command.expires_at} onFinished={receipt => onCommandFinished(receipt, command.origin_epoch)} />}<details><summary>Comandos locais por texto ou voz transcrita</summary><p>Ex.: “crie uma tarefa para estudar Rust amanhã”, “anote minha ideia”, “minha agenda”, “lembre-me de beber água em 20 minutos”. Consultas não alteram dados; escritas exigem o cartão de confirmação. Digite “ajuda comandos” para outros formatos. Contexto de memória não é usado por comandos locais.</p></details><form className="composer" onSubmit={onSubmit}><label className="command-zone">Fuso IANA para datas e horários dos comandos<input value={commandZone} maxLength={100} disabled={busy || !!command || switchingProject} onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} onChange={event => setCommandZone(event.target.value)} /></label><textarea disabled={busy || !!command || switchingProject} aria-label="Mensagem para Jarvis" value={text} onChange={(event) => setText(event.target.value)} placeholder="O que você deseja fazer?" maxLength={10_000} /><div><button type="submit" disabled={busy || !!command || switchingProject || !activeProjectId || !text.trim()}>{busy ? "Enviando…" : "Enviar mensagem"}</button></div></form></section>
-          <aside className="context-dock"><h2>Voz e contexto</h2><p>{voiceDetail}</p><label className="toggle"><input type="checkbox" checked={voiceEnabled} onChange={(event) => void onVoiceEnabled(event.target.checked)} /> Microfone local</label><button type="button" disabled={!voiceEnabled} onPointerDown={() => void startRecording()} onPointerUp={stopRecording} onPointerLeave={stopRecording}>{recording ? "Gravando… solte" : "Segure para falar"}</button><hr /><p>{speechDetail}</p><small>Use “Ouvir” em uma resposta. Nada é reproduzido automaticamente.</small>{confirmedContextId && <div className="proposal"><strong>Contexto pronto</strong><p>Será usado somente na próxima mensagem.</p><button type="button" className="secondary small" onClick={() => void onDiscardContext()}>Remover</button></div>}</aside></div>}
+          <aside className="context-dock"><h2>Voz e contexto</h2><p>{voiceDetail}</p><label className="toggle"><input type="checkbox" checked={voiceEnabled} onChange={(event) => void onVoiceEnabled(event.target.checked)} /> Microfone local</label><button type="button" disabled={!voiceEnabled || wakeBusy} onPointerDown={() => void startRecording()} onPointerUp={stopRecording} onPointerLeave={stopRecording}>{recording ? "Gravando… solte" : "Segure para falar"}</button><WakeListener key={activeProjectId} disabled={!voiceEnabled || recording || speaking || busy || switchingProject || !!command || !activeProjectId} onBusy={setWakeBusy} onDraft={draft => setText(current => (current ? `${current}\n${draft}` : draft).slice(0, 10_000))} /><hr /><p>{speechDetail}</p><small>Use “Ouvir” em uma resposta. Nada é reproduzido automaticamente.</small>{confirmedContextId && <div className="proposal"><strong>Contexto pronto</strong><p>Será usado somente na próxima mensagem.</p><button type="button" className="secondary small" onClick={() => void onDiscardContext()}>Remover</button></div>}</aside></div>}
 
         {activeView === "notes" && <div className="split-view"><section><h2>Nova nota</h2><form onSubmit={onProposeNote}><textarea id="note" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Registre algo para consultar depois…" maxLength={10_000} /><button type="submit" disabled={busy || !note.trim() || proposal !== null}>Preparar nota</button></form>{proposal && <div className="proposal"><p>{proposal.summary}</p><button type="button" onClick={() => void onConfirmNote()} disabled={busy}>Confirmar e salvar</button></div>}</section><section><h2>Notas salvas</h2><ul className="saved-notes">{notes.length === 0 ? <li>Nenhuma nota salva.</li> : notes.map((saved) => <li key={saved.id}><button type="button" onClick={() => void onOpenNote(saved.id)}>{saved.preview || "Nota sem texto"}</button><button type="button" className="danger small" onClick={() => void onProposeDeletion(saved.id)} disabled={busy || deleteProposal !== null}>Excluir</button></li>)}</ul>{openedNote && <pre className="note-content">{openedNote}</pre>}{deleteProposal && <div className="proposal"><p>{deleteProposal.summary}</p><button type="button" className="danger" onClick={() => void onConfirmDeletion()} disabled={busy}>Confirmar exclusão</button></div>}</section></div>}
 
