@@ -26,6 +26,18 @@ class ConversationCommands:
         r"(?:cancele|cancelar|adie|adiar|reagende|reagendar|retome|retomar)\s+(?:o\s+)?compromisso\b)",
         re.I,
     )
+    _MEDIA = re.compile(
+        r"^(?:(?:defina|definir|ajuste|ajustar|coloque|colocar|aumente|aumentar|suba|subir|"
+        r"diminua|diminuir|abaixe|abaixar|baixe|baixar|reduza|reduzir)\s+(?:o\s+)?volume\b|"
+        r"(?:silencie|silenciar|mute|mutar)\s+(?:o\s+)?(?:som|áudio|audio|volume)\b|"
+        r"(?:desmute|desmutar|ative|ativar|reative|reativar)\s+(?:o\s+)?(?:som|áudio|audio)\b|"
+        r"(?:pause|pausar|retome|retomar|continue|continuar|alterne|alternar)\s+(?:a\s+)?"
+        r"(?:música|musica|mídia|midia|reprodução|reproducao)\b|"
+        r"(?:pr[óo]xima|pule|pular|volte|voltar)\s+(?:a\s+)?(?:faixa|música|musica)\b|"
+        r"(?:faixa|música|musica)\s+anterior\b)",
+        re.I,
+    )
+    _MEDIA_READS = {"qual o volume", "qual é o volume", "qual e o volume", "volume atual"}
     _READS = {
         "minhas tarefas": "tasks",
         "listar tarefas": "tasks",
@@ -46,13 +58,19 @@ class ConversationCommands:
         "buscar notas sobre assunto; buscar tarefas sobre assunto; abrir nota ID; "
         "conclua tarefa nome exato ou ID; exclua tarefa nome exato ou ID; exclua nota ID. "
         "Compromissos também aceitam criar/cancelar/adiar/reagendar/retomar compromisso. "
+        "Volume e mídia (Windows): qual o volume; defina o volume para 40; aumente o volume; "
+        "diminua o volume em 5; silencie o som; ative o som; pausar música; próxima faixa; "
+        "faixa anterior. "
         "Uma ação por mensagem, sempre revisar e confirmar. Datas relativas usam o fuso informado. "
         "Use títulos entre aspas se palavras como 'amanhã' fizerem parte do título."
     )
 
-    def __init__(self, workspace, capabilities, notes, tasks, agenda, *, clock=time.time):
+    def __init__(
+        self, workspace, capabilities, notes, tasks, agenda, *, clock=time.time, media=None
+    ):
         self.project_id = workspace.name
         self.capabilities, self.notes, self.tasks, self.agenda = capabilities, notes, tasks, agenda
+        self.media = media
         self.clock, self._pending = clock, {}
 
     @staticmethod
@@ -69,7 +87,9 @@ class ConversationCommands:
         query = text.casefold().rstrip(".!? ")
         return bool(
             self._WRITES.match(text)
+            or self._MEDIA.match(text)
             or query in self._READS
+            or query in self._MEDIA_READS
             or query in {"ajuda comandos", "comandos locais", "sim", "confirmo", "pode executar"}
             or re.match(
                 r"^(?:buscar|busque) (?:notas|tarefas)\b|^(?:abrir|abra) nota\b", text, re.I
@@ -77,7 +97,12 @@ class ConversationCommands:
         )
 
     def _require(self, capability):
-        service = {"notes": self.notes, "tasks": self.tasks, "agenda": self.agenda}[capability]
+        service = {
+            "notes": self.notes,
+            "tasks": self.tasks,
+            "agenda": self.agenda,
+            "media": self.media,
+        }[capability]
         if (
             service is None
             or self.capabilities.status(capability).state is not CapabilityState.READY
@@ -153,6 +178,98 @@ class ConversationCommands:
             raise ValueError("Informe um título de tarefa de até 500 caracteres.")
         return {"title": title, "due_date": due, "assignee": ""}
 
+    def _media(self, text):
+        """Map one direct phrase to an exact, already resolved media action."""
+        query = text.casefold().rstrip(".!? ")
+        absolute = re.fullmatch(
+            r"(?:defina|definir|ajuste|ajustar|coloque|colocar)\s+(?:o\s+)?volume\s+"
+            r"(?:em|para|a)\s+(\d{1,3})\s*(?:%|por cento)?",
+            query,
+        )
+        relative = re.fullmatch(
+            r"(aumente|aumentar|suba|subir|diminua|diminuir|abaixe|abaixar|baixe|baixar|"
+            r"reduza|reduzir)\s+(?:o\s+)?volume(?:\s+em\s+(\d{1,3})\s*(?:%|por cento)?)?",
+            query,
+        )
+        if absolute or relative:
+            media = self._require("media")
+            if absolute:
+                level, display = int(absolute[1]), {}
+                if level > 100:
+                    raise ValueError("Volume entre 0 e 100.")
+            else:
+                step = int(relative[2] or 10)
+                if not 1 <= step <= 100:
+                    raise ValueError("Passo de volume entre 1 e 100.")
+                current = media.status()["volume"]
+                rising = relative[1] in {"aumente", "aumentar", "suba", "subir"}
+                level = min(100, current + step) if rising else max(0, current - step)
+                if level == current:
+                    return f"Volume já está em {current}%. Nenhuma ação preparada."
+                display = {"current_level": current}
+            return self._seal(
+                "media",
+                "set_volume",
+                {"level": level},
+                {"operation": "Definir o volume do sistema", "level": level, **display},
+            )
+        mute = re.fullmatch(
+            r"(silencie|silenciar|mute|mutar)\s+(?:o\s+)?(?:som|áudio|audio|volume)|"
+            r"(?:desmute|desmutar|ative|ativar|reative|reativar)\s+(?:o\s+)?(?:som|áudio|audio)",
+            query,
+        )
+        if mute:
+            self._require("media")
+            muted = mute[1] is not None
+            return self._seal(
+                "media",
+                "set_mute",
+                {"muted": muted},
+                {
+                    "operation": "Silenciar o som do sistema"
+                    if muted
+                    else "Ativar o som do sistema",
+                    "muted": muted,
+                },
+            )
+        keys = (
+            (
+                r"(?:pause|pausar|retome|retomar|continue|continuar|alterne|alternar)\s+"
+                r"(?:a\s+)?(?:música|musica|mídia|midia|reprodução|reproducao)",
+                "play_pause",
+                "Alternar reproduzir/pausar",
+            ),
+            (
+                r"(?:pr[óo]xima|pule|pular)\s+(?:a\s+)?(?:faixa|música|musica)",
+                "next",
+                "Próxima faixa",
+            ),
+            (
+                r"(?:faixa|música|musica)\s+anterior|"
+                r"(?:volte|voltar)\s+(?:a\s+)?(?:faixa|música|musica)",
+                "previous",
+                "Faixa anterior",
+            ),
+        )
+        for pattern, key, operation in keys:
+            if re.fullmatch(pattern, query):
+                self._require("media")
+                return self._seal(
+                    "media",
+                    "key",
+                    {"key": key},
+                    {
+                        "operation": operation,
+                        "key": key,
+                        "effect": "Tecla de mídia do Windows; o aplicativo que a recebe e o "
+                        "resultado não são verificados.",
+                    },
+                )
+        raise ValueError(
+            "Comando de volume/mídia incompleto. Exemplos: defina o volume para 40; "
+            "aumente o volume; silencie o som; pausar música; próxima faixa."
+        )
+
     def _target(self, capability, query):
         service = self._require(capability)
         query = query.strip().strip('"')
@@ -226,6 +343,12 @@ class ConversationCommands:
             return "Texto não autoriza ações. Confirme a proposta exata pelo botão ou descarte-a."
         if query in {"ajuda comandos", "comandos locais"}:
             return self.HELP
+        if query in self._MEDIA_READS:
+            state = self._require("media").status()
+            return (
+                f"Consulta local, sem alterações: volume do sistema em {state['volume']}%, "
+                + ("som silenciado." if state["muted"] else "som ativo.")
+            )
         if query in self._READS:
             name = self._READS[query]
             capability = "tasks" if name in {"open", "completed"} else name
@@ -258,6 +381,8 @@ class ConversationCommands:
             raise ValueError(
                 "Limite de dez revisões; descarte as anteriores ou aguarde cinco minutos."
             )
+        if self._MEDIA.match(text):
+            return self._media(text)
         note = re.fullmatch(r"(?:anote|anotar)\b(?:\s+que\b)?\s*:?[\s]*(.*)", text, re.I | re.S)
         if note is None:
             note = re.fullmatch(

@@ -18,6 +18,8 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `crie uma tarefa para estudar Rust amanhã` | Proposta com título e prazo |
 | `conclua tarefa ID`, `exclua tarefa ID`, `exclua nota ID` | Proposta sobre um alvo específico |
 | `lembre-me de beber água em 20 minutos` | Proposta de lembrete local |
+| `defina o volume para 40`, `silencie o som`, `próxima faixa` | Proposta de [volume e mídia](MEDIA_CONTROL.md), somente Windows |
+| `qual o volume` | Consulta local, somente Windows |
 | `ajuda comandos` | Formatos disponíveis |
 
 Tarefas aceitam nome exato único ou ID/prefixo único de pelo menos seis
@@ -49,6 +51,7 @@ pendentes por projeto, com validade de cinco minutos. O contexto de memória
 confirmado não é usado nem consumido por comandos nativos; continua disponível
 para a próxima conversa comum. Não há escuta contínua, envio automático da voz,
 shell, ferramentas externas ou composição de várias ações nesta entrega.
+Volume e mídia têm limites e recibos próprios, descritos no guia da função.
 
 ## Fronteiras e persistência
 
