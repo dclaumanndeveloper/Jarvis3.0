@@ -53,16 +53,18 @@ def _write_handshake(path: Path, server: LocalApiServer) -> None:
         "issued_at": datetime.now(timezone.utc).isoformat(),
     }
     temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    created = False
     try:
-        temporary.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-        try:
-            os.chmod(temporary, 0o600)
-        except OSError:
-            # Windows ACLs are inherited from the private session directory.
-            pass
+        # Restrict access at creation, not after writing the bearer token.
+        # Windows keeps the inherited session-directory ACLs.
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        created = True
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(payload, separators=(",", ":")))
         temporary.replace(path)
     finally:
-        temporary.unlink(missing_ok=True)
+        if created:
+            temporary.unlink(missing_ok=True)
 
 
 def start_server(handshake_file: Path) -> LocalApiServer:
