@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { cancelVoiceTranscription, transcribeVoice } from './core';
 import { captureWake } from './wakeCapture';
@@ -19,14 +19,14 @@ export function WakeListener({ disabled, onBusy, onDraft }: { disabled: boolean;
     callbacks.current.onBusy(false);
     if (alive.current) { setPhase('off'); setNotice(message); }
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     alive.current = true;
     const hidden = () => { if (document.hidden) stop('Wake parado: janela oculta.'); };
     const leaving = () => stop();
     document.addEventListener('visibilitychange', hidden); window.addEventListener('pagehide', leaving);
     return () => { alive.current = false; stop(); document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', leaving); };
   }, []);
-  useEffect(() => { if (disabled) stop('Wake parado: outra operação está ativa.'); }, [disabled]);
+  useLayoutEffect(() => { if (disabled) stop('Wake parado: outra operação está ativa.'); }, [disabled]);
   const current = (value: Session) => alive.current && session.current === value;
   async function command(value: Session) {
     value.capture.abort(); value.capture = new AbortController(); setPhase('command');
