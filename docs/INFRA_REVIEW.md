@@ -54,20 +54,21 @@ de segurança exaustiva, pentest ou certificação de paridade completa.
    Core que aceita conexão e não responde pode manter a UI em espera. A correção
    deve distinguir leitura de escrita potencialmente executada: timeout de efeito
    não autoriza retry nem recibo de falha definitivo.
-9. **Janela de permissão do handshake no Unix**: `_write_handshake` usa
-   `write_text` antes de `chmod(0o600)`; com umask 022 o temporário nasce 0644.
-   A sessão Rust usa `create_dir` sem modo privado explícito. Em sistema Unix
-   multiusuário, diretório atravessável pode permitir leitura do token nesse
-   intervalo. Diagnóstico isolado com token fictício confirmou 0644 antes do
-   chmod e 0600 depois; nenhum token real foi lido. Corrigir criação exclusiva
-   já com 0600 e diretório 0700, mantendo as ACLs Windows, deve ser prioridade
-   antes de distribuição multiusuário. Não há evidência de exploração.
+9. **Janela de permissão do handshake no Unix — corrigida nesta entrega**:
+   antes, `write_text` precedia `chmod(0o600)` e o temporário nascia 0644 com
+   umask 022; a sessão Rust não definia modo privado. Diagnóstico isolado com
+   token fictício confirmou essa janela, sem ler credenciais reais. Agora o
+   handshake usa criação exclusiva já com 0600 e a sessão Rust nasce 0700 no
+   Unix, protegendo também WAVs temporários. As ACLs Windows continuam herdadas.
+   Testes Python verificam modo antes da escrita e preservação de arquivo em
+   colisão; teste Rust `voice_` verifica diretório 0700 na CI Unix. Não há
+   evidência de exploração; validação de ACL/hardware Windows segue pendente.
 
 ## Limites da entrega
 
-O Wake acrescenta captura finita, parada e descarte de respostas tardias. Não
+O Wake acrescenta captura finita, parada, descarte de respostas tardias e criação
+privada de temporários/handshake no Unix. Não
 altera CI/regras administrativas, não atualiza dependências para produzir verde,
 não instala ferramentas ao iniciar e não inclui áudio pessoal no Git.
 Paridade continua parcial. Próximo trabalho recomendado de infraestrutura:
-fechar a janela de permissão do handshake, limitar HTTP/Piper e validar a
-distribuição e o ciclo de microfone no Windows.
+limitar HTTP/Piper e validar a distribuição e o ciclo de microfone no Windows.
