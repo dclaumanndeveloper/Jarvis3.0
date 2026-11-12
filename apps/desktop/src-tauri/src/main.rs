@@ -255,7 +255,13 @@ fn create_session_dir() -> Option<PathBuf> {
     for attempt in 0..8 {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_nanos();
         let directory = env::temp_dir().join(format!("jarvis3-{}-{nanos}-{attempt}", std::process::id()));
-        if fs::create_dir(&directory).is_ok() {
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        if builder.create(&directory).is_ok() {
             return Some(directory);
         }
     }
@@ -269,6 +275,15 @@ fn repository_root(start: &std::path::Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod startup_tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn voice_session_directory_is_private_from_creation() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = create_session_dir().expect("temporary directory");
+        assert_eq!(fs::metadata(&directory).unwrap().permissions().mode() & 0o777, 0o700);
+        fs::remove_dir(directory).unwrap();
+    }
 
     #[test]
     fn discovers_checkout_from_nested_desktop_directory() {

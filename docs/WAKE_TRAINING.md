@@ -111,6 +111,8 @@ acurácia, robustez, taxa de falso disparo ou reconhecimento em outros falantes.
 5. Somente então integrar escuta opt-in com indicador, parada e captura curta
    para revisão. Detectar som nunca deve executar ações ou enviar turnos sozinho.
 
-Nenhuma etapa desta entrega concede paridade de wake word ao vivo com Jarvis2.0.
+Há agora [Wake opt-in experimental por sessão](WAKE_OPT_IN.md), solicitado pelo
+proprietário apesar dos limites de qualidade. Isso não concede paridade acústica,
+escuta persistente ou aprovação de implantação frente ao Jarvis2.0.
 Reversão: remover código/UI e pasta de pesos incluídos; os áudios continuam separados.
 Não há migração de banco, alteração de preferências ou exclusão automática de dados.
