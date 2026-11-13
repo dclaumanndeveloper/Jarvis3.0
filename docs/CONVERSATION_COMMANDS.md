@@ -18,8 +18,8 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `crie uma tarefa para estudar Rust amanhã` | Proposta com título e prazo |
 | `conclua tarefa ID`, `exclua tarefa ID`, `exclua nota ID` | Proposta sobre um alvo específico |
 | `lembre-me de beber água em 20 minutos` | Proposta de lembrete local |
-| `defina o volume para 40`, `silencie o som`, `próxima faixa` | Proposta de [volume e mídia](MEDIA_CONTROL.md), somente Windows |
-| `qual o volume` | Consulta local, somente Windows |
+| `defina o volume para 40`, `silencie o som`, `pausar música`, `tocar música nome` | Proposta de [volume e mídia](MEDIA_CONTROL.md), somente Windows |
+| `qual o volume`, `sessões de mídia` | Consulta local, somente Windows |
 | `ajuda comandos` | Formatos disponíveis |
 
 Tarefas aceitam nome exato único ou ID/prefixo único de pelo menos seis

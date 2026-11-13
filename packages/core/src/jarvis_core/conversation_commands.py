@@ -34,10 +34,41 @@ class ConversationCommands:
         r"(?:pause|pausar|retome|retomar|continue|continuar|alterne|alternar)\s+(?:a\s+)?"
         r"(?:música|musica|mídia|midia|reprodução|reproducao)\b|"
         r"(?:pr[óo]xima|pule|pular|volte|voltar)\s+(?:a\s+)?(?:faixa|música|musica)\b|"
-        r"(?:faixa|música|musica)\s+anterior\b)",
+        r"(?:faixa|música|musica)\s+anterior\b|"
+        r"(?:toque|tocar|reproduza|reproduzir)\s+(?:[ao]\s+)?"
+        r"(?:música|musica|vídeo|video|mídia|midia|reprodução|reproducao)\b|"
+        r"(?:toque|tocar|reproduza|reproduzir)\s+[^\n]+\s+no\s+youtube[.!? ]*$)",
         re.I,
     )
     _MEDIA_READS = {"qual o volume", "qual é o volume", "qual e o volume", "volume atual"}
+    _SESSION_READS = {
+        "sessões de mídia",
+        "sessoes de midia",
+        "listar sessões de mídia",
+        "listar sessoes de midia",
+        "o que está tocando",
+        "o que esta tocando",
+    }
+    _PLAYBACK = (
+        (r"(?:pause|pausar)\s+(?:a\s+)?(?:música|musica|mídia|midia|reprodução|reproducao)", "pause"),
+        (
+            r"(?:retome|retomar|continue|continuar|toque|tocar|reproduza|reproduzir)\s+"
+            r"(?:a\s+)?(?:música|musica|mídia|midia|reprodução|reproducao)",
+            "play",
+        ),
+        (r"(?:pr[óo]xima|pule|pular)\s+(?:a\s+)?(?:faixa|música|musica)", "next"),
+        (
+            r"(?:faixa|música|musica)\s+anterior|"
+            r"(?:volte|voltar)\s+(?:a\s+)?(?:faixa|música|musica)",
+            "previous",
+        ),
+    )
+    _PLAYBACK_LABELS = {
+        "pause": ("Pausar a sessão de mídia", "play_pause", "Paused", "pausada"),
+        "play": ("Retomar a sessão de mídia", "play_pause", "Playing", "em reprodução"),
+        "next": ("Próxima faixa na sessão de mídia", "next", None, ""),
+        "previous": ("Faixa anterior na sessão de mídia", "previous", None, ""),
+    }
     _READS = {
         "minhas tarefas": "tasks",
         "listar tarefas": "tasks",
@@ -59,8 +90,9 @@ class ConversationCommands:
         "conclua tarefa nome exato ou ID; exclua tarefa nome exato ou ID; exclua nota ID. "
         "Compromissos também aceitam criar/cancelar/adiar/reagendar/retomar compromisso. "
         "Volume e mídia (Windows): qual o volume; defina o volume para 40; aumente o volume; "
-        "diminua o volume em 5; silencie o som; ative o som; pausar música; próxima faixa; "
-        "faixa anterior. "
+        "diminua o volume em 5; silencie o som; ative o som; sessões de mídia; pausar música; "
+        "retomar música; próxima faixa; faixa anterior; pausar música em spotify; "
+        "alternar reprodução; tocar música nome da faixa. "
         "Uma ação por mensagem, sempre revisar e confirmar. Datas relativas usam o fuso informado. "
         "Use títulos entre aspas se palavras como 'amanhã' fizerem parte do título."
     )
@@ -90,6 +122,7 @@ class ConversationCommands:
             or self._MEDIA.match(text)
             or query in self._READS
             or query in self._MEDIA_READS
+            or query in self._SESSION_READS
             or query in {"ajuda comandos", "comandos locais", "sim", "confirmo", "pode executar"}
             or re.match(
                 r"^(?:buscar|busque) (?:notas|tarefas)\b|^(?:abrir|abra) nota\b", text, re.I
@@ -232,42 +265,109 @@ class ConversationCommands:
                     "muted": muted,
                 },
             )
-        keys = (
-            (
-                r"(?:pause|pausar|retome|retomar|continue|continuar|alterne|alternar)\s+"
-                r"(?:a\s+)?(?:música|musica|mídia|midia|reprodução|reproducao)",
-                "play_pause",
-                "Alternar reproduzir/pausar",
-            ),
-            (
-                r"(?:pr[óo]xima|pule|pular)\s+(?:a\s+)?(?:faixa|música|musica)",
-                "next",
-                "Próxima faixa",
-            ),
-            (
-                r"(?:faixa|música|musica)\s+anterior|"
-                r"(?:volte|voltar)\s+(?:a\s+)?(?:faixa|música|musica)",
-                "previous",
-                "Faixa anterior",
-            ),
+        search = re.fullmatch(
+            r"(?:toque|tocar|reproduza|reproduzir)\s+([^\n]+?)\s+no\s+youtube",
+            text.rstrip(".!? "),
+            re.I,
         )
-        for pattern, key, operation in keys:
-            if re.fullmatch(pattern, query):
-                self._require("media")
-                return self._seal(
-                    "media",
-                    "key",
-                    {"key": key},
-                    {
-                        "operation": operation,
-                        "key": key,
-                        "effect": "Tecla de mídia do Windows; o aplicativo que a recebe e o "
-                        "resultado não são verificados.",
-                    },
-                )
+        if search:
+            return self._media_search(search[1])
+        if re.fullmatch(
+            r"(?:alterne|alternar)\s+(?:a\s+)?(?:música|musica|mídia|midia|reprodução|reproducao)",
+            query,
+        ):
+            self._require("media")
+            return self._media_key("play_pause", "Alternar reproduzir/pausar")
+        for pattern, command in self._PLAYBACK:
+            playback = re.fullmatch(rf"(?:{pattern})(?:\s+(?:em|no|na)\s+([^\n]+))?", query)
+            if playback:
+                return self._media_playback(command, playback[1])
+        titled = re.fullmatch(
+            r"(?:toque|tocar|reproduza|reproduzir)\s+(?:[ao]\s+)?"
+            r"(?:música|musica|vídeo|video)\s+([^\n]+)",
+            text.rstrip(".!? "),
+            re.I,
+        )
+        if titled:
+            return self._media_search(titled[1])
         raise ValueError(
             "Comando de volume/mídia incompleto. Exemplos: defina o volume para 40; "
-            "aumente o volume; silencie o som; pausar música; próxima faixa."
+            "aumente o volume; silencie o som; pausar música; próxima faixa; "
+            "tocar música nome da faixa."
+        )
+
+    def _media_key(self, key, operation, note=""):
+        return self._seal(
+            "media",
+            "key",
+            {"key": key},
+            {
+                "operation": operation,
+                "key": key,
+                "effect": note
+                + "Tecla de mídia do Windows; o aplicativo que a recebe e o "
+                "resultado não são verificados.",
+            },
+        )
+
+    def _media_search(self, title):
+        self._require("media")
+        title = re.sub(r"\s+", " ", title).strip()
+        title = re.sub(r"^(?:[ao] )?(?:música|musica|vídeo|video) ", "", title, flags=re.I).strip('" ')
+        if not title or len(title) > 200:
+            raise ValueError("Informe o que tocar em até 200 caracteres.")
+        return self._seal(
+            "media",
+            "open_search",
+            {"query": title},
+            {
+                "operation": "Abrir busca do YouTube no navegador padrão",
+                "query": title,
+                "effect": "O texto é enviado ao YouTube pelo seu navegador. O Jarvis não escolhe "
+                "nem inicia um vídeo; a reprodução não é verificada.",
+            },
+        )
+
+    def _media_playback(self, command, target):
+        """Bind a playback command to one exact media session seen at review."""
+        media = self._require("media")
+        operation, key, wanted, already = self._PLAYBACK_LABELS[command]
+        try:
+            listing = media.sessions()
+        except ValueError:
+            listing = None
+        sessions = listing["sessions"] if listing else []
+        if not sessions and not target:
+            return self._media_key(
+                key,
+                "Alternar reproduzir/pausar" if key == "play_pause" else operation.split(" na ")[0],
+                "Nenhuma sessão de mídia do Windows foi encontrada; resta a tecla. ",
+            )
+        if target:
+            matches = [item for item in sessions if target.strip() in item["app_id"].casefold()]
+        elif len(sessions) == 1:
+            matches = sessions
+        else:
+            matches = [item for item in sessions if item["app_id"] == listing["current_app_id"]]
+        if len(matches) != 1:
+            names = "; ".join(item["app_id"] for item in sessions[:10]) or "nenhuma"
+            raise ValueError(
+                "Sessão de mídia ausente/ambígua. Indique o aplicativo, por exemplo "
+                f"'pausar música em nome'. Sessões ativas: {names}."
+            )
+        session = matches[0]
+        if wanted and session["state"] == wanted:
+            return f"A sessão {session['app_id']} já está {already}. Nenhuma ação preparada."
+        return self._seal(
+            "media",
+            "session",
+            {"command": command, "app_id": session["app_id"]},
+            {
+                "operation": operation,
+                "app_id": session["app_id"],
+                "title": session["title"],
+                "state": session["state"],
+            },
         )
 
     def _target(self, capability, query):
@@ -348,6 +448,16 @@ class ConversationCommands:
             return (
                 f"Consulta local, sem alterações: volume do sistema em {state['volume']}%, "
                 + ("som silenciado." if state["muted"] else "som ativo.")
+            )
+        if query in self._SESSION_READS:
+            listing = self._require("media").sessions()
+            rows = [
+                f"• {item['app_id']} — {item['title'] or 'sem título'} · "
+                f"{item['state'] or 'estado desconhecido'}"
+                for item in listing["sessions"][:10]
+            ]
+            return "Consulta local, sem alterações. Sessões de mídia do Windows:\n" + (
+                "\n".join(rows) if rows else "Nenhuma sessão ativa."
             )
         if query in self._READS:
             name = self._READS[query]

@@ -21,8 +21,9 @@ e resumo local do dia. Consulte [Produtividade](docs/PRODUCTIVITY.md) para limit
 Em **Conversa**, [comandos locais](docs/CONVERSATION_COMMANDS.md) consultam notas,
 tarefas e agenda; escritas por texto ou voz já transcrita exigem um cartão de
 confirmação individual, sem depender de IA nem executar respostas de modelos.
-No Windows, os mesmos comandos revisados ajustam [volume e mídia](docs/MEDIA_CONTROL.md);
-teclas de mídia são apenas entregues ao sistema, sem efeito verificado.
+No Windows, os mesmos comandos revisados ajustam [volume e mídia](docs/MEDIA_CONTROL.md):
+volume, sessões de mídia com efeito observado e busca no YouTube pelo navegador.
+Teclas de mídia e a busca são apenas entregues ao sistema, sem efeito verificado.
 Em **Pesquisa**, [pesquisa web com fontes](docs/WEB_RESEARCH.md) é opt-in:
 SearXNG configurável e leitura de URLs HTTPS públicas, cada envio revisado e
 confirmado, resultados em RAM e cancelamento. Fontes já lidas podem ser
