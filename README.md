@@ -25,7 +25,8 @@ No Windows, os mesmos comandos revisados ajustam [volume e mídia](docs/MEDIA_CO
 volume, sessões de mídia com efeito observado e busca no YouTube pelo navegador.
 Teclas de mídia e a busca são apenas entregues ao sistema, sem efeito verificado.
 Também no Windows, [abrir pastas, sites e aplicativos](docs/DESKTOP_OPEN.md) de listas
-fechadas segue a mesma revisão; a abertura é entregue ao sistema, não verificada.
+fechadas, capturar a tela para a pasta Imagens e bloquear o computador seguem a
+mesma revisão; aberturas e bloqueio são entregues ao sistema, não verificados.
 Em **Pesquisa**, [pesquisa web com fontes](docs/WEB_RESEARCH.md) é opt-in:
 SearXNG configurável e leitura de URLs HTTPS públicas, cada envio revisado e
 confirmado, resultados em RAM e cancelamento. Fontes já lidas podem ser
