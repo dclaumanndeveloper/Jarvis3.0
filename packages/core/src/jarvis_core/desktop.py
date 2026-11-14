@@ -1,0 +1,316 @@
+"""Reviewed opening of known folders, a download, sites and listed apps (Windows)."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .capabilities import CapabilityState
+from .receipts import EffectState, ExecutionReceipt
+
+UNSUPPORTED = "Abrir pastas, sites e aplicativos disponível somente no Windows nesta entrega."
+
+# Spoken name -> (folder under the profile, "User Shell Folders" registry value).
+FOLDERS = {
+    "documentos": ("Documents", "Personal"),
+    "downloads": ("Downloads", "{374DE290-123F-4565-9164-39C4925E467B}"),
+    "imagens": ("Pictures", "My Pictures"),
+    "músicas": ("Music", "My Music"),
+    "musicas": ("Music", "My Music"),
+    "vídeos": ("Videos", "My Video"),
+    "videos": ("Videos", "My Video"),
+    "área de trabalho": ("Desktop", "Desktop"),
+    "area de trabalho": ("Desktop", "Desktop"),
+    "desktop": ("Desktop", "Desktop"),
+}
+
+# Documents and media only: executables, scripts, shortcuts and installers never open.
+SAFE_EXTENSIONS = frozenset(
+    ".pdf .txt .md .csv .json .xml .png .jpg .jpeg .gif .bmp .svg .webp .mp3 .wav .ogg .flac "
+    ".aac .mp4 .avi .mkv .mov .webm .zip .tar .gz .bz2 .7z .rar .doc .docx .xls .xlsx .ppt "
+    ".pptx .odt .ods .epub .mobi".split()
+)
+
+# Spoken name -> fixed target. "system" is a file under %SystemRoot%\System32, "uri" a
+# registered protocol and "registered" an executable name Windows resolves via App Paths.
+APPS = {
+    "calculadora": ("system", "calc.exe"),
+    "bloco de notas": ("system", "notepad.exe"),
+    "explorador de arquivos": ("system", "explorer.exe"),
+    "arquivos": ("system", "explorer.exe"),
+    "câmera": ("uri", "microsoft.windows.camera:"),
+    "camera": ("uri", "microsoft.windows.camera:"),
+    "configurações": ("uri", "ms-settings:"),
+    "configuracoes": ("uri", "ms-settings:"),
+    "chrome": ("registered", "chrome.exe"),
+    "edge": ("registered", "msedge.exe"),
+}
+
+SITES = {
+    "google": "https://www.google.com",
+    "youtube": "https://www.youtube.com",
+    "facebook": "https://www.facebook.com",
+    "whatsapp": "https://web.whatsapp.com",
+    "instagram": "https://www.instagram.com",
+    "twitter": "https://www.twitter.com",
+    "x": "https://www.x.com",
+    "linkedin": "https://www.linkedin.com",
+    "reddit": "https://www.reddit.com",
+    "pinterest": "https://www.pinterest.com",
+    "tiktok": "https://www.tiktok.com",
+    "discord": "https://www.discord.com/app",
+    "telegram": "https://web.telegram.org",
+    "spotify": "https://www.spotify.com",
+    "netflix": "https://www.netflix.com",
+    "twitch": "https://www.twitch.tv",
+    "prime video": "https://www.primevideo.com",
+    "disney plus": "https://www.disneyplus.com",
+    "amazon": "https://www.amazon.com",
+    "mercado livre": "https://www.mercadolivre.com.br",
+    "ebay": "https://www.ebay.com",
+    "aliexpress": "https://www.aliexpress.com",
+    "github": "https://www.github.com",
+    "chatgpt": "https://chat.openai.com",
+    "notion": "https://www.notion.so",
+    "gmail": "https://mail.google.com",
+    "outlook": "https://outlook.live.com",
+    "google drive": "https://drive.google.com",
+    "canva": "https://www.canva.com",
+    "g1": "https://g1.globo.com/",
+    "uol": "https://www.uol.com.br/",
+    "cnn": "https://www.cnnbrasil.com.br/",
+    "folha": "https://www.folha.uol.com.br/",
+    "estadão": "https://www.estadao.com.br/",
+    "estadao": "https://www.estadao.com.br/",
+    "wikipedia": "https://www.wikipedia.org",
+    "stack overflow": "https://stackoverflow.com",
+}
+
+_HOST = re.compile(r"(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}")
+
+
+class DesktopError(ValueError):
+    """Worker failed; ``applied`` tells whether something may have opened."""
+
+    def __init__(self, applied):
+        super().__init__("Abertura indisponível.")
+        self.applied = applied
+
+
+def site_url(target):
+    """Return the exact HTTPS address for a known name, domain or URL."""
+    if not isinstance(target, str) or not 1 <= len(target) <= 500:
+        raise ValueError("Informe um site conhecido ou um endereço HTTPS de até 500 caracteres.")
+    known = SITES.get(target.casefold().strip())
+    if known:
+        return known
+    if any(ord(character) <= 32 or ord(character) == 127 for character in target):
+        raise ValueError("Endereço inválido: sem espaços ou caracteres de controle.")
+    url = target if "://" in target else "https://" + target
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise ValueError("Endereço inválido.") from None
+    if (
+        parts.scheme != "https"
+        or parts.username is not None
+        or parts.password is not None
+        or port not in (None, 443)
+        or not _HOST.fullmatch((parts.hostname or "").casefold())
+        or "\\" in url
+    ):
+        raise ValueError(
+            "Somente endereços https:// de domínios públicos, sem usuário, senha ou porta."
+        )
+    return url
+
+
+def user_folder(key, *, home=None, registry=None):
+    """Resolve one known profile folder; redirected folders come from the registry."""
+    name, value = FOLDERS[key]
+    home = Path.home() if home is None else Path(home)
+    path = None
+    if registry is None and sys.platform == "win32":
+        registry = _shell_folder
+    if registry is not None:
+        try:
+            path = registry(value)
+        except OSError:
+            path = None
+    path = Path(path) if path else home / name
+    if not path.is_absolute() or not path.is_dir():
+        raise ValueError("Pasta não encontrada neste computador.")
+    return path
+
+
+def _shell_folder(value):
+    import winreg
+
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+        return os.path.expandvars(winreg.QueryValueEx(key, value)[0])
+
+
+def safe_download(directory, name):
+    """One regular file directly inside the folder, with an allowed extension."""
+    if (
+        not isinstance(name, str)
+        or not 1 <= len(name) <= 255
+        or name in {".", ".."}
+        or any(character in name for character in '/\\:\0')
+        or any(ord(character) < 32 for character in name)
+    ):
+        raise ValueError("Nome de arquivo inválido.")
+    path = Path(directory) / name
+    if path.suffix.lower() not in SAFE_EXTENSIONS or path.is_symlink() or not path.is_file():
+        raise ValueError("Arquivo ausente ou de tipo não permitido.")
+    return path
+
+
+def latest_download(directory):
+    """Newest allowed file; the folder is listed, file contents are never read."""
+    latest, moment, seen = None, -1.0, 0
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            seen += 1
+            if seen > 20000:
+                raise ValueError("Pasta de downloads grande demais para escolher com segurança.")
+            if (
+                entry.is_symlink()
+                or not entry.is_file()
+                or Path(entry.name).suffix.lower() not in SAFE_EXTENSIONS
+            ):
+                continue
+            modified = entry.stat().st_mtime
+            if modified > moment:
+                latest, moment = entry.name, modified
+    if latest is None:
+        raise ValueError("Nenhum arquivo de tipo permitido na pasta de downloads.")
+    return latest
+
+
+def run_desktop_worker(value):
+    """Run one opening with a ten-second deadline; never retried here."""
+    child = subprocess.Popen(
+        [sys.executable, "-m", "jarvis_core.desktop_worker"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    )
+    try:
+        output, _ = child.communicate(input=json.dumps(value).encode(), timeout=10)
+        result = json.loads(output) if len(output) <= 4096 else None
+    except (subprocess.TimeoutExpired, ValueError, OSError):
+        # Silence, garbage or deadline may hide a window that did open.
+        raise DesktopError(True) from None
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=2)
+    if not isinstance(result, dict) or result.get("ok") is not True or child.returncode:
+        applied = result.get("applied") if isinstance(result, dict) else None
+        raise DesktopError(applied if isinstance(applied, bool) else True)
+    return result
+
+
+class DesktopControl:
+    """Executor for capability ``desktop``; each opening is one confirmed proposal.
+
+    The request names a folder key, a file name, an app key or an HTTPS
+    address; the worker resolves the fixed target again. Windows only reports
+    that it accepted the request, so every receipt is ``dispatched``.
+    """
+
+    def __init__(
+        self,
+        capabilities,
+        *,
+        worker=run_desktop_worker,
+        platform=sys.platform,
+        home=None,
+        registry=None,
+    ):
+        self.capabilities, self._worker = capabilities, worker
+        self.supported = platform == "win32"
+        self._home, self._registry = home, registry
+
+    def _ready(self):
+        return (
+            self.supported and self.capabilities.status("desktop").state is CapabilityState.READY
+        )
+
+    def require(self):
+        if not self._ready():
+            raise ValueError(UNSUPPORTED if not self.supported else "Abertura indisponível.")
+
+    def folder(self, key):
+        """Read-only: where a known folder is on this computer."""
+        self.require()
+        return user_folder(key, home=self._home, registry=self._registry)
+
+    def latest(self):
+        """Read-only: Downloads folder and its newest allowed file name."""
+        directory = self.folder("downloads")
+        return directory, latest_download(directory)
+
+    @staticmethod
+    def _request(action, parameters):
+        parameters = dict(parameters)
+        if action == "open_folder" and set(parameters) == {"folder"}:
+            if parameters["folder"] in FOLDERS:
+                return {"action": action, "folder": parameters["folder"]}
+        if action == "open_app" and set(parameters) == {"app"} and parameters["app"] in APPS:
+            return {"action": action, "app": parameters["app"]}
+        if action == "open_download" and set(parameters) == {"name"}:
+            name = parameters["name"]
+            if (
+                isinstance(name, str)
+                and 1 <= len(name) <= 255
+                and Path(name).suffix.lower() in SAFE_EXTENSIONS
+                and not any(character in name for character in '/\\:\0')
+            ):
+                return {"action": action, "name": name}
+        if action == "open_site" and set(parameters) == {"url"}:
+            url = parameters["url"]
+            if isinstance(url, str) and "://" in url and site_url(url) == url:
+                return {"action": action, "url": url}
+        raise ValueError("Pedido de abertura inválido.")
+
+    def __call__(self, proposal):
+        skipped = {"execution_skipped": True}
+        try:
+            if proposal.capability != "desktop":
+                raise ValueError("Pedido de abertura inválido.")
+            request = self._request(proposal.action, proposal.parameters)
+        except ValueError:
+            return ExecutionReceipt(EffectState.FAILED, "Pedido de abertura inválido.", skipped)
+        if not self._ready():
+            return ExecutionReceipt(
+                EffectState.FAILED,
+                UNSUPPORTED if not self.supported else "Abertura indisponível.",
+                skipped,
+            )
+        try:
+            self._worker(request)
+        except DesktopError as exc:
+            if not exc.applied:
+                return ExecutionReceipt(
+                    EffectState.FAILED,
+                    "Alvo ausente, alterado ou não permitido; nada foi aberto.",
+                    skipped,
+                )
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "Abertura interrompida; a janela pode ter sido aberta. Confira antes de "
+                "repetir. Sem nova tentativa automática.",
+            )
+        return ExecutionReceipt(
+            EffectState.DISPATCHED,
+            "Pedido de abertura entregue ao Windows. A janela e o conteúdo não são verificados.",
+            {"state_verified": False, "kind": request["action"]},
+        )

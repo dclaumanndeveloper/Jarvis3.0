@@ -20,13 +20,20 @@ class FakeEndpoint:
     def __init__(self, volume=40, muted=False):
         self.volume, self.muted, self.calls, self.failure = volume, muted, [], None
         self.quantize = 1
+        self.sessions, self.current, self.control, self.reason = None, "", None, None
 
     def __call__(self, value):
         self.calls.append(dict(value))
         if self.failure is not None:
-            raise MediaError(self.failure)
-        if value["action"] == "key":
+            raise MediaError(self.failure, self.reason)
+        if value["action"] in {"key", "open_search"}:
             return {"ok": True, "events": 2}
+        if value["action"] == "sessions":
+            if self.sessions is None:
+                raise MediaError(False, "unavailable")
+            return {"ok": True, "sessions": self.sessions, "current_app_id": self.current}
+        if value["action"] == "session":
+            return {"ok": True, **self.control}
         if value["action"] == "set_volume":
             self.volume = value["level"] // self.quantize * self.quantize
         if value["action"] == "set_mute":
@@ -35,7 +42,11 @@ class FakeEndpoint:
 
     @property
     def writes(self):
-        return [call for call in self.calls if call["action"] != "status"]
+        return [call for call in self.calls if call["action"] not in {"status", "sessions"}]
+
+
+def session(app_id, state="Playing", title="Faixa de teste"):
+    return {"app_id": app_id, "title": title, "state": state}
 
 
 def registry(*ready):
@@ -134,13 +145,219 @@ class MediaControlTests(OfflineCase):
         self.assertEqual(self.endpoint.calls, [])
 
 
+class MediaSessionTests(OfflineCase):
+    def setUp(self):
+        super().setUp()
+        self.registry = registry("media", "commands")
+        self.endpoint = FakeEndpoint()
+        self.media = MediaControl(self.registry, worker=self.endpoint, platform="win32")
+        self.commands = ConversationCommands(
+            self.root, self.registry, None, None, None, media=self.media
+        )
+
+    def apply(self, outcome):
+        review = outcome["review"]
+        return self.commands(
+            proposal(
+                "commands",
+                "apply",
+                {"request_id": review["request_id"], "payload_hash": review["payload_hash"]},
+            )
+        )
+
+    def test_session_receipts_follow_the_observation(self):
+        request = proposal("media", "session", {"command": "pause", "app_id": "Player.exe"})
+        for control, state in (
+            ({"accepted": True, "observed": True, "state": "Paused"}, EffectState.CONFIRMED),
+            ({"accepted": True, "observed": False, "state": "Playing"}, EffectState.DISPATCHED),
+            ({"accepted": False, "observed": False, "state": "Playing"}, EffectState.FAILED),
+            ({"accepted": True, "observed": "yes", "state": "Paused"}, EffectState.UNCERTAIN),
+            ({"accepted": True, "observed": True, "state": "Exploded"}, EffectState.UNCERTAIN),
+        ):
+            self.endpoint.control = control
+            receipt = self.media(request)
+            self.assertEqual(receipt.state, state, control)
+            self.assertNotIn("title", receipt.evidence)
+        self.endpoint.failure, self.endpoint.reason = False, "missing"
+        receipt = self.media(request)
+        self.assertEqual(receipt.state, EffectState.FAILED)
+        self.assertIn("não está mais ativa", receipt.message)
+        self.endpoint.failure = True
+        self.assertEqual(self.media(request).state, EffectState.UNCERTAIN)
+        for parameters in (
+            {"command": "stop", "app_id": "Player.exe"},
+            {"command": "pause", "app_id": ""},
+            {"command": "pause", "app_id": "a\nb"},
+            {"command": "pause"},
+        ):
+            self.assertEqual(
+                self.media(proposal("media", "session", parameters)).state, EffectState.FAILED
+            )
+        self.assertEqual(len(self.endpoint.calls), 7)
+
+    def test_listing_is_bounded_and_read_only(self):
+        self.endpoint.sessions = [session("Spotify.exe"), session("chrome", "Paused", "")]
+        outcome = self.commands.prepare("sessões de mídia")
+        self.assertEqual(outcome["routing"], "query")
+        self.assertIn("Spotify.exe — Faixa de teste · Playing", outcome["message"])
+        self.assertIn("chrome — sem título · Paused", outcome["message"])
+        self.endpoint.sessions = []
+        self.assertIn("Nenhuma sessão ativa", self.commands.prepare("o que está tocando?")["message"])
+        for broken in (
+            [{"app_id": "x", "title": "t", "state": "Dancing"}],
+            [{"app_id": "x" * 513, "title": "t", "state": None}],
+            [session("x")] * 33,
+            "Spotify",
+        ):
+            self.endpoint.sessions = broken
+            self.assertEqual(self.commands.prepare("sessões de mídia")["routing"], "clarification")
+        self.assertEqual(self.endpoint.writes, [])
+
+    def test_playback_binds_to_the_single_or_current_session_seen_at_review(self):
+        self.endpoint.sessions = [session("Spotify.exe")]
+        self.endpoint.control = {"accepted": True, "observed": True, "state": "Paused"}
+        outcome = self.commands.prepare("pausar música")
+        self.assertEqual(
+            outcome["review"]["data"],
+            {
+                "operation": "Pausar a sessão de mídia",
+                "app_id": "Spotify.exe",
+                "title": "Faixa de teste",
+                "state": "Playing",
+            },
+        )
+        self.assertEqual(self.endpoint.writes, [])
+        # Another player appearing later does not change the reviewed target.
+        self.endpoint.sessions = [session("chrome"), session("Spotify.exe")]
+        self.assertEqual(self.apply(outcome).state, EffectState.CONFIRMED)
+        self.assertEqual(
+            self.endpoint.writes,
+            [{"action": "session", "command": "pause", "app_id": "Spotify.exe"}],
+        )
+        self.endpoint.current = "chrome"
+        outcome = self.commands.prepare("próxima faixa")
+        self.assertEqual(outcome["review"]["data"]["app_id"], "chrome")
+        self.endpoint.control = {"accepted": True, "observed": False, "state": "Playing"}
+        self.assertEqual(self.apply(outcome).state, EffectState.DISPATCHED)
+
+    def test_ambiguous_named_and_already_satisfied_targets(self):
+        self.endpoint.sessions = [session("Spotify.exe"), session("chrome", "Paused")]
+        outcome = self.commands.prepare("pausar música")
+        self.assertEqual(outcome["routing"], "clarification")
+        self.assertIn("Spotify.exe; chrome", outcome["message"])
+        outcome = self.commands.prepare("retomar música em Chrome")
+        self.assertEqual(outcome["review"]["data"]["app_id"], "chrome")
+        self.assertEqual(outcome["review"]["data"]["operation"], "Retomar a sessão de mídia")
+        outcome = self.commands.prepare("pausar música no chrome")
+        self.assertEqual(outcome["routing"], "query")
+        self.assertIn("já está pausada", outcome["message"])
+        for text in ("pausar música em vlc", "faixa anterior em e"):
+            self.assertEqual(self.commands.prepare(text)["routing"], "clarification", text)
+        self.endpoint.sessions = []
+        self.assertEqual(self.commands.prepare("pausar música em vlc")["routing"], "clarification")
+        self.assertEqual(self.endpoint.writes, [])
+
+    def test_without_sessions_playback_falls_back_to_an_unverified_key(self):
+        for sessions in (None, []):
+            self.endpoint.sessions = sessions
+            outcome = self.commands.prepare("retomar música")
+            self.assertEqual(outcome["review"]["action"], "key")
+            self.assertEqual(outcome["review"]["data"]["key"], "play_pause")
+            self.assertIn("Nenhuma sessão", outcome["review"]["data"]["effect"])
+        self.endpoint.sessions = [session("Spotify.exe")]
+        outcome = self.commands.prepare("alternar reprodução")
+        self.assertEqual(outcome["review"]["action"], "key")
+        self.assertEqual(self.apply(outcome).state, EffectState.DISPATCHED)
+
+    def test_play_title_only_opens_a_reviewed_search_and_stays_dispatched(self):
+        for text, query in (
+            ("tocar música Hey Jude", "Hey Jude"),
+            ("Jarvis, toque a música  Águas de Março.", "Águas de Março"),
+            ("reproduzir vídeo aula de Rust", "aula de Rust"),
+            ("tocar jazz suave no youtube", "jazz suave"),
+            ("toque a música Clube da Esquina no YouTube!", "Clube da Esquina"),
+        ):
+            self.assertTrue(self.commands.recognizes(text), text)
+            outcome = self.commands.prepare(text)
+            self.assertEqual(outcome["review"]["action"], "open_search", text)
+            self.assertEqual(outcome["review"]["data"]["query"], query)
+        self.assertEqual(self.endpoint.calls, [])
+        receipt = self.apply(outcome)
+        self.assertEqual(receipt.state, EffectState.DISPATCHED)
+        self.assertNotIn("Clube", json.dumps(dict(receipt.evidence)))
+        self.assertEqual(
+            self.endpoint.calls, [{"action": "open_search", "query": "Clube da Esquina"}]
+        )
+        for text in ("tocar violão é difícil?", "toque no assunto", "tocar"):
+            self.assertFalse(self.commands.recognizes(text), text)
+        long = self.commands.prepare("tocar música " + "a" * 201)
+        self.assertEqual(long["routing"], "clarification")
+        for parameters in ({"query": ""}, {"query": "a\nb"}, {"query": "a" * 201}, {"url": "x"}):
+            self.assertEqual(
+                self.media(proposal("media", "open_search", parameters)).state, EffectState.FAILED
+            )
+
+
 class MediaWorkerTests(OfflineCase):
+    def test_session_bridge_output_is_validated_before_use(self):
+        before = {"app_id": "Player", "title": "A", "state": "Playing", "position": 40, "duration": 200}
+        paused = {**before, "state": "Paused"}
+        skipped = {"app_id": "Player", "title": "B", "state": "Playing", "position": 1, "duration": 180}
+        self.assertTrue(media_worker.effect_observed("pause", before, paused))
+        self.assertFalse(media_worker.effect_observed("play", before, paused))
+        self.assertTrue(media_worker.effect_observed("next", before, skipped))
+        self.assertFalse(media_worker.effect_observed("next", before, {**before, "title": "B"}))
+        self.assertFalse(media_worker.effect_observed("pause", before, {**paused, "app_id": "Other"}))
+        result = media_worker.decode_control(
+            "pause", "player", {"ok": True, "accepted": True, "before": before, "after": paused}
+        )
+        self.assertEqual(result, {"ok": True, "accepted": True, "observed": True, "state": "Paused"})
+        refused = {"ok": True, "accepted": False, "before": before, "after": before}
+        self.assertFalse(media_worker.decode_control("pause", "Player", refused)["observed"])
+        with self.assertRaises(media_worker.Refused) as raised:
+            media_worker.decode_control(
+                "pause", "Player", {"ok": False, "attempted": False, "reason": "missing"}
+            )
+        self.assertEqual(raised.exception.reason, "missing")
+        for value in (
+            {"ok": False, "attempted": True, "reason": "unavailable"},
+            {"ok": False},
+            {"ok": True, "accepted": True, "before": before, "after": {**paused, "app_id": "Other"}},
+            {"ok": True, "accepted": "yes", "before": before, "after": paused},
+            {"ok": True, "accepted": True, "before": {**before, "app_id": "Other"}, "after": paused},
+            None,
+        ):
+            with self.assertRaises(ValueError):
+                media_worker.decode_control("pause", "Player", value)
+        listing = media_worker.decode_sessions(
+            {
+                "ok": True,
+                "current_app_id": "Player",
+                "sessions": [{"app_id": "Player", "title": "A\x1b[2J" + "x" * 300, "state": "Odd"}],
+            }
+        )
+        self.assertEqual(listing["sessions"][0]["state"], None)
+        self.assertEqual(len(listing["sessions"][0]["title"]), 160)
+        self.assertNotIn("\x1b", listing["sessions"][0]["title"])
+        for value in (
+            {"ok": True, "sessions": [{"app_id": ""}], "current_app_id": ""},
+            {"ok": True, "sessions": [{}] * 33, "current_app_id": ""},
+            {"ok": True, "sessions": [], "current_app_id": 5},
+        ):
+            with self.assertRaises(ValueError):
+                media_worker.decode_sessions(value)
+        with self.assertRaises(media_worker.Refused):
+            media_worker.decode_sessions({"ok": False})
+
     def test_worker_revalidates_every_request(self):
         for value in (
             {"action": "status"},
             {"action": "set_volume", "level": 0},
             {"action": "set_mute", "muted": False},
             {"action": "key", "key": "previous"},
+            {"action": "sessions"},
+            {"action": "session", "command": "next", "app_id": "Spotify.exe"},
+            {"action": "open_search", "query": "Hey Jude"},
         ):
             self.assertEqual(media_worker.validate(value), value)
         for value in (
@@ -153,6 +370,11 @@ class MediaWorkerTests(OfflineCase):
             {"action": "set_mute", "muted": "true"},
             {"action": "key", "key": "volume_up"},
             {"action": "run", "command": "calc"},
+            {"action": "session", "command": "list", "app_id": "x"},
+            {"action": "session", "command": "pause", "app_id": "x", "script": "y"},
+            {"action": "session", "command": "pause", "app_id": " x"},
+            {"action": "open_search", "query": "a\r\nb"},
+            {"action": "open_search", "query": "x", "url": "https://example.com"},
         ):
             with self.assertRaises(ValueError):
                 media_worker.validate(value)
@@ -168,8 +390,21 @@ class MediaWorkerTests(OfflineCase):
             else:
                 self.assertIsInstance(state["volume"], int)
                 self.assertIsInstance(state["muted"], bool)
+            # The ported PowerShell bridge is exercised for listing only.
+            try:
+                listing = run_media_worker({"action": "sessions"})
+            except MediaError as error:
+                self.assertIs(error.applied, False)
+            else:
+                self.assertIsInstance(listing["sessions"], list)
             return
-        for value in ({"action": "status"}, {"action": "set_volume", "level": 5}):
+        for value in (
+            {"action": "status"},
+            {"action": "set_volume", "level": 5},
+            {"action": "sessions"},
+            {"action": "session", "command": "pause", "app_id": "Player"},
+            {"action": "open_search", "query": "teste"},
+        ):
             with self.assertRaises(MediaError) as raised:
                 run_media_worker(value)
             self.assertIs(raised.exception.applied, False)
