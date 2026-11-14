@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .capabilities import CapabilityState
+from .desktop import APPS, FOLDERS, SITES, site_url
 from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal
 
@@ -38,6 +39,11 @@ class ConversationCommands:
         r"(?:toque|tocar|reproduza|reproduzir)\s+(?:[ao]\s+)?"
         r"(?:música|musica|vídeo|video|mídia|midia|reprodução|reproducao)\b|"
         r"(?:toque|tocar|reproduza|reproduzir)\s+[^\n]+\s+no\s+youtube[.!? ]*$)",
+        re.I,
+    )
+    _DESKTOP = re.compile(
+        r"^(?:abra|abrir)\s+(?:[ao]\s+)?"
+        r"(?:pasta|site|aplicativo|app|programa|[úu]ltimo\s+download)\b",
         re.I,
     )
     _MEDIA_READS = {"qual o volume", "qual é o volume", "qual e o volume", "volume atual"}
@@ -93,16 +99,27 @@ class ConversationCommands:
         "diminua o volume em 5; silencie o som; ative o som; sessões de mídia; pausar música; "
         "retomar música; próxima faixa; faixa anterior; pausar música em spotify; "
         "alternar reprodução; tocar música nome da faixa. "
+        "Abrir (Windows): abrir pasta downloads; abrir último download; abrir site github; "
+        "abrir site exemplo.com; abrir aplicativo calculadora. "
         "Uma ação por mensagem, sempre revisar e confirmar. Datas relativas usam o fuso informado. "
         "Use títulos entre aspas se palavras como 'amanhã' fizerem parte do título."
     )
 
     def __init__(
-        self, workspace, capabilities, notes, tasks, agenda, *, clock=time.time, media=None
+        self,
+        workspace,
+        capabilities,
+        notes,
+        tasks,
+        agenda,
+        *,
+        clock=time.time,
+        media=None,
+        desktop=None,
     ):
         self.project_id = workspace.name
         self.capabilities, self.notes, self.tasks, self.agenda = capabilities, notes, tasks, agenda
-        self.media = media
+        self.media, self.desktop = media, desktop
         self.clock, self._pending = clock, {}
 
     @staticmethod
@@ -120,6 +137,8 @@ class ConversationCommands:
         return bool(
             self._WRITES.match(text)
             or self._MEDIA.match(text)
+            or self._DESKTOP.match(text)
+            or self._known_target(text) is not None
             or query in self._READS
             or query in self._MEDIA_READS
             or query in self._SESSION_READS
@@ -135,6 +154,7 @@ class ConversationCommands:
             "tasks": self.tasks,
             "agenda": self.agenda,
             "media": self.media,
+            "desktop": self.desktop,
         }[capability]
         if (
             service is None
@@ -294,6 +314,85 @@ class ConversationCommands:
             "Comando de volume/mídia incompleto. Exemplos: defina o volume para 40; "
             "aumente o volume; silencie o som; pausar música; próxima faixa; "
             "tocar música nome da faixa."
+        )
+
+    @staticmethod
+    def _known_target(text):
+        """``abrir youtube``: only an exact listed app, site or folder name."""
+        match = re.fullmatch(r"(?:abra|abrir)\s+(?:[ao]\s+)?([^\n]{1,40})", text.rstrip(".!? "), re.I)
+        name = match[1].casefold().strip() if match else None
+        return name if name in APPS or name in SITES or name in FOLDERS else None
+
+    def _desktop(self, text):
+        """Map one direct phrase to a fixed, already resolved thing to open."""
+        desktop = self._require("desktop")
+        raw = text.rstrip(".!? ")
+        query = raw.casefold()
+        kind, name = None, self._known_target(text)
+        if name is not None:
+            kind = "app" if name in APPS else "site" if name in SITES else "folder"
+        elif re.fullmatch(r"(?:abra|abrir)\s+(?:o\s+)?[úu]ltimo\s+download", query):
+            directory, file = desktop.latest()
+            return self._seal(
+                "desktop",
+                "open_download",
+                {"name": file},
+                {
+                    "operation": "Abrir o arquivo mais recente de Downloads",
+                    "file": file,
+                    "folder": str(directory),
+                    "effect": "Abre no aplicativo padrão do Windows para esse tipo de arquivo.",
+                },
+            )
+        else:
+            match = re.fullmatch(
+                r"(?:abra|abrir)\s+(?:[ao]\s+)?(pasta|site|aplicativo|app|programa)\s+"
+                r"(?:d[aeo]\s+)?([^\n]+)",
+                raw,
+                re.I,
+            )
+            if not match:
+                raise ValueError(
+                    "Pedido de abertura incompleto. Exemplos: abrir pasta downloads; abrir "
+                    "último download; abrir site github; abrir aplicativo calculadora."
+                )
+            kind = {"pasta": "folder", "site": "site"}.get(match[1].casefold(), "app")
+            name = match[2].strip()
+        if kind == "folder":
+            key = name.casefold()
+            if key not in FOLDERS:
+                raise ValueError(
+                    "Pasta não reconhecida. Use documentos, downloads, imagens, músicas, "
+                    "vídeos ou área de trabalho."
+                )
+            return self._seal(
+                "desktop",
+                "open_folder",
+                {"folder": key},
+                {"operation": "Abrir pasta no Explorador de Arquivos", "path": str(desktop.folder(key))},
+            )
+        if kind == "app":
+            key = name.casefold()
+            if key not in APPS:
+                raise ValueError(
+                    "Aplicativo fora da lista. Disponíveis: " + ", ".join(sorted(APPS)) + "."
+                )
+            return self._seal(
+                "desktop",
+                "open_app",
+                {"app": key},
+                {"operation": "Abrir aplicativo do Windows", "app": key, "target": APPS[key][1]},
+            )
+        url = site_url(name)
+        return self._seal(
+            "desktop",
+            "open_site",
+            {"url": url},
+            {
+                "operation": "Abrir site no navegador padrão",
+                "url": url,
+                "effect": "O endereço é aberto pelo seu navegador; o Jarvis não lê a página.",
+            },
         )
 
     def _media_key(self, key, operation, note=""):
@@ -493,6 +592,8 @@ class ConversationCommands:
             )
         if self._MEDIA.match(text):
             return self._media(text)
+        if self._DESKTOP.match(text) or self._known_target(text) is not None:
+            return self._desktop(text)
         note = re.fullmatch(r"(?:anote|anotar)\b(?:\s+que\b)?\s*:?[\s]*(.*)", text, re.I | re.S)
         if note is None:
             note = re.fullmatch(

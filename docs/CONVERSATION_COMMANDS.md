@@ -20,6 +20,7 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `lembre-me de beber água em 20 minutos` | Proposta de lembrete local |
 | `defina o volume para 40`, `silencie o som`, `pausar música`, `tocar música nome` | Proposta de [volume e mídia](MEDIA_CONTROL.md), somente Windows |
 | `qual o volume`, `sessões de mídia` | Consulta local, somente Windows |
+| `abrir pasta downloads`, `abrir site github`, `abrir aplicativo calculadora` | Proposta de [abrir no computador](DESKTOP_OPEN.md), somente Windows |
 | `ajuda comandos` | Formatos disponíveis |
 
 Tarefas aceitam nome exato único ou ID/prefixo único de pelo menos seis
@@ -51,7 +52,8 @@ pendentes por projeto, com validade de cinco minutos. O contexto de memória
 confirmado não é usado nem consumido por comandos nativos; continua disponível
 para a próxima conversa comum. Não há escuta contínua, envio automático da voz,
 shell, ferramentas externas ou composição de várias ações nesta entrega.
-Volume e mídia têm limites e recibos próprios, descritos no guia da função.
+Volume, mídia e abertura de pastas, sites e aplicativos têm limites e recibos
+próprios, descritos nos guias de cada função.
 
 ## Fronteiras e persistência
 
