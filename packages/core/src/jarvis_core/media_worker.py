@@ -1,14 +1,32 @@
-"""One bounded Windows volume/media-key operation per subprocess; no shell.
+"""One bounded Windows volume/media operation per subprocess; no free shell.
 
-The parent kills this process on deadline. COM and SendInput stay out of the
-core so a native fault cannot take notes, tasks or the conversation down.
+The parent kills this process on deadline. COM, SendInput and the fixed
+PowerShell media-session script stay out of the core so a native fault cannot
+take notes, tasks or the conversation down.
 """
 
 import json
+import os
+import subprocess
 import sys
+from pathlib import Path
+from urllib.parse import quote_plus
 
 KEYS = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1}
+COMMANDS = ("play", "pause", "next", "previous")
+STATES = {"Playing", "Paused", "Stopped", "Closed", "Opened", "Changing"}
+REASONS = {"ambiguous", "missing", "unsupported", "unavailable", "context_changed"}
+SEARCH_URL = "https://www.youtube.com/results?search_query="
 _STATE = {"applied": False}
+
+
+def _line(value, limit):
+    return (
+        isinstance(value, str)
+        and 1 <= len(value) <= limit
+        and value == value.strip()
+        and not any(ord(character) < 32 or ord(character) == 127 for character in value)
+    )
 
 
 def validate(value):
@@ -35,7 +53,150 @@ def validate(value):
         return value
     if action == "key" and set(value) == {"action", "key"} and value["key"] in KEYS:
         return value
+    if action == "sessions" and set(value) == {"action"}:
+        return value
+    if (
+        action == "session"
+        and set(value) == {"action", "command", "app_id"}
+        and value["command"] in COMMANDS
+        and _line(value["app_id"], 512)
+    ):
+        return value
+    if action == "open_search" and set(value) == {"action", "query"} and _line(value["query"], 200):
+        return value
     raise ValueError("Pedido inválido.")
+
+
+class Refused(Exception):
+    """The session bridge answered without attempting the command."""
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason if reason in REASONS else "unavailable"
+
+
+def effect_observed(command, before, after):
+    """Ported from Jarvis 2.0: a state or track change seen in the same session."""
+    if not before.get("app_id") or before.get("app_id") != after.get("app_id"):
+        return False
+    if command in {"play", "pause"}:
+        return after.get("state") == {"play": "Playing", "pause": "Paused"}[command]
+    # Metadata alone can change within the same item. Require timeline evidence too.
+    titles = (before.get("title"), after.get("title"))
+    if not all(isinstance(value, str) and 0 < len(value) <= 160 for value in titles):
+        return False
+    numbers = [
+        before.get("position"),
+        after.get("position"),
+        before.get("duration"),
+        after.get("duration"),
+    ]
+    if not all(type(value) in (int, float) and 0 <= value < 1e9 for value in numbers):
+        return False
+    old_position, new_position, old_length, new_length = numbers
+    return bool(
+        titles[0] != titles[1]
+        and new_position <= 2
+        and (old_position >= 3 or abs(new_length - old_length) >= 1)
+    )
+
+
+def decode_sessions(value):
+    """Bound and clean the bridge listing; titles are data, never commands."""
+    if not isinstance(value, dict) or value.get("ok") is not True:
+        raise Refused("unavailable")
+    items, current = value.get("sessions"), value.get("current_app_id", "")
+    if (
+        not isinstance(current, str)
+        or len(current) > 512
+        or not isinstance(items, list)
+        or len(items) > 32
+    ):
+        raise ValueError("Listagem inválida.")
+    cleaned = []
+    for item in items:
+        if not isinstance(item, dict) or not _line(item.get("app_id"), 512):
+            raise ValueError("Sessão inválida.")
+        title = "".join(
+            character if ord(character) >= 32 and ord(character) != 127 else " "
+            for character in str(item.get("title", ""))
+        )
+        cleaned.append(
+            {
+                "app_id": item["app_id"],
+                "title": title[:160].strip(),
+                "state": item.get("state") if item.get("state") in STATES else None,
+            }
+        )
+    return {"ok": True, "sessions": cleaned, "current_app_id": current}
+
+
+def decode_control(command, app_id, value):
+    """Turn the bridge observation into accepted/observed for one exact session."""
+    if not isinstance(value, dict) or type(value.get("ok")) is not bool:
+        raise ValueError("Recibo inválido.")
+    if not value["ok"]:
+        if value.get("attempted") is False:
+            raise Refused(value.get("reason"))
+        raise ValueError("Resultado incerto.")
+    before, after = value.get("before"), value.get("after")
+    if (
+        not isinstance(before, dict)
+        or not isinstance(after, dict)
+        or type(value.get("accepted")) is not bool
+    ):
+        raise ValueError("Observação inválida.")
+    identity = before.get("app_id")
+    if (
+        not isinstance(identity, str)
+        or identity.casefold() != app_id.casefold()
+        or after.get("app_id") != identity
+    ):
+        raise ValueError("Destino de mídia divergente.")
+    state = after.get("state")
+    return {
+        "ok": True,
+        "accepted": value["accepted"],
+        "observed": value["accepted"] and effect_observed(command, before, after),
+        "state": state if state in STATES else None,
+    }
+
+
+def _session_bridge(action, app_id):
+    """Run the fixed script with a validated action; JSON goes through stdin."""
+    executable = (
+        Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    )
+    if not executable.is_file():
+        raise Refused("unavailable")
+    if action != "list":
+        _STATE["applied"] = True
+    completed = subprocess.run(
+        [
+            str(executable),
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Mta",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(Path(__file__).with_name("media_session.ps1")),
+            "-Action",
+            action,
+        ],
+        input=json.dumps({"app_id": app_id}),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if completed.returncode or len(completed.stdout) > 65536:
+        raise ValueError("Ponte de mídia falhou.")
+    return json.loads(completed.stdout)
 
 
 def _endpoint():
@@ -192,6 +353,16 @@ def operate(value):
         if sent != 2:
             raise OSError("SendInput")
         return {"ok": True, "events": sent}
+    if value["action"] == "sessions":
+        return decode_sessions(_session_bridge("list", ""))
+    if value["action"] == "session":
+        result = _session_bridge(value["command"], value["app_id"])
+        return decode_control(value["command"], value["app_id"], result)
+    if value["action"] == "open_search":
+        # Default browser only; the fixed host and the encoded query are the whole URL.
+        _STATE["applied"] = True
+        os.startfile(SEARCH_URL + quote_plus(value["query"]))
+        return {"ok": True}
     read, set_volume, set_mute = _endpoint()
     if value["action"] == "set_volume":
         set_volume(value["level"])
@@ -202,7 +373,10 @@ def operate(value):
 
 def main():
     try:
-        print(json.dumps(operate(json.loads(sys.stdin.buffer.read(1025)))))
+        print(json.dumps(operate(json.loads(sys.stdin.buffer.read(4097)))))
+    except Refused as refused:
+        print(json.dumps({"ok": False, "applied": False, "reason": refused.reason}))
+        raise SystemExit(1) from None
     except Exception:
         # No native diagnostics, device names or environment in the output.
         print(json.dumps({"ok": False, "applied": _STATE["applied"]}))

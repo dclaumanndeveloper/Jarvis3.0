@@ -41,6 +41,7 @@ from .page_monitors import PageMonitors
 from .external_calendars import ExternalCalendars
 from .conversation_commands import ConversationCommands
 from .media import UNSUPPORTED, MediaControl
+from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
 
 
 def _write_handshake(path: Path, server: LocalApiServer) -> None:
@@ -143,7 +144,13 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     else:
         capabilities.publish(CapabilityStatus("media", CapabilityState.DISABLED, UNSUPPORTED))
     runtime.register_executor("media", media)
-    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media)
+    desktop = DesktopControl(capabilities)
+    if desktop.supported:
+        capabilities.publish(CapabilityStatus("desktop", CapabilityState.READY, "Abrir pastas conhecidas, último download, sites HTTPS e aplicativos listados por comando revisado na conversa; nada é aberto ao iniciar."))
+    else:
+        capabilities.publish(CapabilityStatus("desktop", CapabilityState.DISABLED, DESKTOP_UNSUPPORTED))
+    runtime.register_executor("desktop", desktop)
+    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop)
     capabilities.publish(CapabilityStatus("commands", CapabilityState.READY, "Comandos locais na conversa: revisão e confirmação, sem seleção de ações por IA."))
     runtime.register_executor("commands", commands)
     server = LocalApiServer(

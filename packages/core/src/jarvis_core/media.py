@@ -1,4 +1,4 @@
-"""Reviewed system volume and media keys through one bounded Windows worker."""
+"""Reviewed system volume, media sessions and keys through one bounded Windows worker."""
 
 import json
 import subprocess
@@ -8,20 +8,27 @@ from .capabilities import CapabilityState
 from .receipts import EffectState, ExecutionReceipt
 
 KEYS = ("play_pause", "next", "previous")
+COMMANDS = ("play", "pause", "next", "previous")
+STATES = {"Playing", "Paused", "Stopped", "Closed", "Opened", "Changing"}
 UNSUPPORTED = "Volume e mídia disponíveis somente no Windows nesta entrega."
 
 
 class MediaError(ValueError):
     """Worker failed; ``applied`` tells whether an effect may have happened."""
 
-    def __init__(self, applied):
+    def __init__(self, applied, reason=None):
         super().__init__("Controle de volume/mídia indisponível.")
-        self.applied = applied
+        self.applied, self.reason = applied, reason
 
 
 def run_media_worker(value):
-    """Run one operation with a five-second deadline; never retried here."""
-    writes = value.get("action") != "status"
+    """Run one operation with a short deadline; never retried here.
+
+    Session operations start Windows PowerShell and may observe the player for
+    up to 1.5 seconds, so they get fifteen seconds instead of five.
+    """
+    writes = value.get("action") not in {"status", "sessions"}
+    deadline = 15 if value.get("action") in {"sessions", "session"} else 5
     child = subprocess.Popen(
         [sys.executable, "-m", "jarvis_core.media_worker"],
         stdin=subprocess.PIPE,
@@ -30,8 +37,8 @@ def run_media_worker(value):
         creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )
     try:
-        output, _ = child.communicate(input=json.dumps(value).encode(), timeout=5)
-        if len(output) > 4096:
+        output, _ = child.communicate(input=json.dumps(value).encode(), timeout=deadline)
+        if len(output) > 65536:
             raise MediaError(writes)
         result = json.loads(output)
     except (subprocess.TimeoutExpired, ValueError, OSError) as exc:
@@ -45,8 +52,39 @@ def run_media_worker(value):
         child.wait(timeout=2)
     if not isinstance(result, dict) or result.get("ok") is not True or child.returncode:
         applied = result.get("applied") if isinstance(result, dict) else None
-        raise MediaError(applied if isinstance(applied, bool) else writes)
+        reason = result.get("reason") if isinstance(result, dict) else None
+        raise MediaError(
+            applied if isinstance(applied, bool) else writes,
+            reason if isinstance(reason, str) else None,
+        )
     return result
+
+
+def _line(value, limit):
+    return (
+        isinstance(value, str)
+        and 1 <= len(value) <= limit
+        and value == value.strip()
+        and not any(ord(character) < 32 or ord(character) == 127 for character in value)
+    )
+
+
+def _sessions(result):
+    items, current = result.get("sessions"), result.get("current_app_id")
+    if not isinstance(items, list) or len(items) > 32 or not isinstance(current, str):
+        raise MediaError(False)
+    cleaned = []
+    for item in items:
+        if (
+            not isinstance(item, dict)
+            or not _line(item.get("app_id"), 512)
+            or not isinstance(item.get("title"), str)
+            or len(item["title"]) > 160
+            or item.get("state") not in STATES | {None}
+        ):
+            raise MediaError(False)
+        cleaned.append({key: item[key] for key in ("app_id", "title", "state")})
+    return {"sessions": cleaned, "current_app_id": current[:512]}
 
 
 def _state(result):
@@ -64,9 +102,11 @@ def _state(result):
 class MediaControl:
     """Executor for capability ``media``; each action is one confirmed proposal.
 
-    Volume and mute are read back and may be ``confirmed``. A media key only
-    reaches the operating system: it stays ``dispatched`` because no player
-    state is observed. Nothing runs at startup or without an approval.
+    Volume and mute are read back and may be ``confirmed``. A media-session
+    command is ``confirmed`` only when the bridge observes the new state in the
+    reviewed session. A media key or an opened search only reaches the
+    operating system and stays ``dispatched``. Nothing runs at startup or
+    without an approval.
     """
 
     def __init__(self, capabilities, *, worker=run_media_worker, platform=sys.platform):
@@ -89,6 +129,15 @@ class MediaControl:
                 "Não foi possível ler o volume do dispositivo de saída padrão."
             ) from None
 
+    def sessions(self):
+        """Read-only Windows media-session listing; raises ValueError when unavailable."""
+        if not self._ready():
+            raise ValueError(UNSUPPORTED if not self.supported else "Volume e mídia indisponíveis.")
+        try:
+            return _sessions(self._worker({"action": "sessions"}))
+        except MediaError:
+            raise ValueError("Sessões de mídia do Windows indisponíveis.") from None
+
     @staticmethod
     def _request(action, parameters):
         parameters = dict(parameters)
@@ -109,7 +158,44 @@ class MediaControl:
             return {"action": action, "muted": parameters["muted"]}
         if action == "key" and set(parameters) == {"key"} and parameters["key"] in KEYS:
             return {"action": action, "key": parameters["key"]}
+        if (
+            action == "session"
+            and set(parameters) == {"command", "app_id"}
+            and parameters["command"] in COMMANDS
+            and _line(parameters["app_id"], 512)
+        ):
+            return {"action": action, **parameters}
+        if action == "open_search" and set(parameters) == {"query"}:
+            if _line(parameters["query"], 200):
+                return {"action": action, "query": parameters["query"]}
         raise ValueError("Ação de volume/mídia inválida.")
+
+    @staticmethod
+    def _session_receipt(request, result):
+        evidence = {"app_id": request["app_id"], "command": request["command"]}
+        accepted, observed = result.get("accepted"), result.get("observed")
+        state = result.get("state")
+        if type(accepted) is not bool or type(observed) is not bool or state not in STATES | {None}:
+            raise MediaError(True)
+        if not accepted:
+            return ExecutionReceipt(
+                EffectState.FAILED,
+                "A sessão de mídia recusou o comando.",
+                {"state_verified": False, **evidence},
+            )
+        if not observed:
+            return ExecutionReceipt(
+                EffectState.DISPATCHED,
+                "Comando aceito pela sessão de mídia; o efeito não foi observado. "
+                "Confira o player antes de repetir.",
+                {"state_verified": False, **evidence},
+            )
+        return ExecutionReceipt(
+            EffectState.CONFIRMED,
+            "Efeito observado na sessão de mídia"
+            + (f" (estado {state})." if state else "."),
+            {"state_verified": True, "observed_state": state, **evidence},
+        )
 
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
@@ -134,14 +220,24 @@ class MediaControl:
                     "não é verificado; confira antes de repetir.",
                     {"state_verified": False, "key": request["key"]},
                 )
+            if request["action"] == "open_search":
+                return ExecutionReceipt(
+                    EffectState.DISPATCHED,
+                    "Busca do YouTube entregue ao navegador padrão. A abertura da página e a "
+                    "reprodução não são verificadas.",
+                    {"state_verified": False},
+                )
+            if request["action"] == "session":
+                return self._session_receipt(request, result)
             state = _state(result)
         except MediaError as exc:
             if not exc.applied:
-                return ExecutionReceipt(
-                    EffectState.FAILED,
-                    "Controle de áudio padrão indisponível; nada foi alterado.",
-                    skipped,
-                )
+                message = {
+                    "missing": "A sessão de mídia revisada não está mais ativa; nada foi enviado.",
+                    "ambiguous": "Sessão de mídia ambígua; nada foi enviado. Liste as sessões.",
+                    "unsupported": "A sessão de mídia não oferece esse controle; nada foi enviado.",
+                }.get(exc.reason, "Controle de áudio/mídia indisponível; nada foi alterado.")
+                return ExecutionReceipt(EffectState.FAILED, message, skipped)
             return ExecutionReceipt(
                 EffectState.UNCERTAIN,
                 "Comando de volume/mídia interrompido; o efeito pode ter ocorrido. "
