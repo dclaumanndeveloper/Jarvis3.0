@@ -41,6 +41,7 @@ from .page_monitors import PageMonitors
 from .external_calendars import ExternalCalendars
 from .conversation_commands import ConversationCommands
 from .media import UNSUPPORTED, MediaControl
+from .telegram import Telegram
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
 
 
@@ -144,6 +145,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     else:
         capabilities.publish(CapabilityStatus("media", CapabilityState.DISABLED, UNSUPPORTED))
     runtime.register_executor("media", media)
+    telegram = Telegram(workspace, capabilities, productivity)
+    capabilities.publish(CapabilityStatus("telegram", CapabilityState.READY, "Telegram: conexão não consultada ao iniciar; conectar e cada envio exigem revisão e confirmação."))
+    runtime.register_executor("telegram", telegram)
     desktop = DesktopControl(capabilities)
     if desktop.supported:
         capabilities.publish(CapabilityStatus("desktop", CapabilityState.READY, "Abrir pastas conhecidas, último download, sites HTTPS e aplicativos listados por comando revisado na conversa; nada é aberto ao iniciar."))
@@ -173,6 +177,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         research=research,
         page_monitors=page_monitors,
         calendars=calendars,
+        telegram=telegram,
         commands=commands,
     )
     server.start()

@@ -159,6 +159,9 @@ health = [
 mcp = [
     { name = "jsonschema" },
 ]
+telegram = [
+    { name = "keyring" },
+]
 vad = [
     { name = "numpy" },
     { name = "onnxruntime" },
@@ -178,13 +181,14 @@ requires-dist = [
     { name = "defusedxml", marker = "extra == 'health'", specifier = "==0.7.1" },
     { name = "jsonschema", marker = "extra == 'mcp'", specifier = "==4.25.1" },
     { name = "keyring", marker = "extra == 'calendars'", specifier = "==25.7.0" },
+    { name = "keyring", marker = "extra == 'telegram'", specifier = "==25.7.0" },
     { name = "numpy", marker = "extra == 'vad'", specifier = "==2.5.4" },
     { name = "numpy", marker = "extra == 'wake-training'", specifier = "==2.5.4" },
     { name = "onnx", marker = "extra == 'wake-training'", specifier = "==1.23.2" },
     { name = "onnxruntime", marker = "extra == 'vad'", specifier = "==1.31.1" },
     { name = "tzdata", specifier = "==2026.6" },
 ]
-provides-extras = ["health", "mcp", "calendars", "vad", "wake-training"]
+provides-extras = ["health", "mcp", "calendars", "telegram", "vad", "wake-training"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "ruff", specifier = "==0.14.4" }]

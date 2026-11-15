@@ -18,6 +18,8 @@ habilita explicitamente e publica **Agentic gate**. Proteção obrigatória de
 
 O painel **Produtividade** reúne foco persistente, caixa de entrada de pendências
 e resumo local do dia. Consulte [Produtividade](docs/PRODUCTIVITY.md) para limites.
+Opcionalmente, o resumo pode ser enviado a um chat seu pelo [Telegram](docs/TELEGRAM.md),
+uma mensagem por confirmação, com o token do bot guardado só no cofre do sistema.
 Em **Conversa**, [comandos locais](docs/CONVERSATION_COMMANDS.md) consultam notas,
 tarefas e agenda; escritas por texto ou voz já transcrita exigem um cartão de
 confirmação individual, sem depender de IA nem executar respostas de modelos.
