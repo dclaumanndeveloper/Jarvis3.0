@@ -1,0 +1,190 @@
+"""One bounded Telegram or vault operation; the bot token stays in this process.
+
+The parent sends a request over private stdin and reads one JSON line. The
+token is read from the OS vault here, used for a single HTTPS call to
+api.telegram.org and never printed, logged or returned.
+"""
+
+import hashlib
+import json
+import os
+import re
+import socket
+import sys
+from pathlib import Path
+from threading import Timer
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, build_opener
+
+from .calendar_providers import NoRedirect
+
+API = "https://api.telegram.org/bot"
+TOKEN = re.compile(r"\d{6,12}:[A-Za-z0-9_-]{30,50}")
+CHAT = re.compile(r"-?\d{1,20}")
+_STATE = {"applied": False}
+
+
+class Refused(Exception):
+    """Nothing was sent or stored; ``reason`` is a fixed word for the parent."""
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def valid_text(value):
+    return isinstance(value, str) and 1 <= len(value) <= 4096 and "\0" not in value
+
+
+def service(workspace):
+    return "Jarvis3.Telegram." + hashlib.sha256(str(Path(workspace).resolve()).encode()).hexdigest()
+
+
+def backend():
+    from .calendar_auth import CalendarVault
+
+    try:
+        return CalendarVault.backend()
+    except ValueError:
+        raise Refused("vault") from None
+
+
+def load(vault, name):
+    raw = vault.get_password(name, "bot")
+    if raw is None:
+        raise Refused("absent")
+    try:
+        value = json.loads(raw) if len(raw) <= 400 else None
+    except ValueError:
+        value = None
+    if (
+        not isinstance(value, dict)
+        or set(value) != {"token", "chat_id"}
+        or not isinstance(value["token"], str)
+        or not TOKEN.fullmatch(value["token"])
+        or not isinstance(value["chat_id"], str)
+        or not CHAT.fullmatch(value["chat_id"])
+    ):
+        raise Refused("vault")
+    return value
+
+
+def call(token, method, payload, *, opener=None):
+    """One POST to a fixed host. HTTP 4xx is a definite refusal; the rest may have landed."""
+    if method not in {"getMe", "sendMessage"}:
+        raise ValueError("Método inválido.")
+    request = Request(
+        API + token + "/" + method,
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    opener = opener or build_opener(NoRedirect())
+    try:
+        with opener.open(request, timeout=8) as response:
+            raw = response.read(65537)
+    except HTTPError as error:
+        with error:
+            # Provider bodies and the URL (which holds the token) are never echoed.
+            if 400 <= error.code < 500 and error.code != 429:
+                raise Refused("rejected") from None
+            raise OSError("Telegram") from None
+    except URLError as error:
+        if isinstance(error.reason, (socket.gaierror, ConnectionRefusedError)):
+            raise Refused("offline") from None
+        raise OSError("Telegram") from None
+    value = json.loads(raw) if len(raw) <= 65536 else None
+    if not isinstance(value, dict) or value.get("ok") is not True:
+        raise OSError("Telegram")
+    result = value.get("result")
+    if not isinstance(result, dict):
+        raise OSError("Telegram")
+    return result
+
+
+def mask(chat_id):
+    return "…" + chat_id[-4:]
+
+
+def operate(value, *, vault=None, http=call):
+    if not isinstance(value, dict) or not isinstance(value.get("workspace"), str):
+        raise ValueError("Pedido inválido.")
+    action, name = value.get("action"), service(value["workspace"])
+    if action == "probe" and set(value) == {"workspace", "action"}:
+        vault = vault or backend()
+        try:
+            return {"ok": True, "connected": True, "chat": mask(load(vault, name)["chat_id"])}
+        except Refused as refused:
+            if refused.reason != "absent":
+                raise
+            return {"ok": True, "connected": False, "chat": ""}
+    if action == "forget" and set(value) == {"workspace", "action"}:
+        vault = vault or backend()
+        if vault.get_password(name, "bot") is not None:
+            _STATE["applied"] = True
+            vault.delete_password(name, "bot")
+        if vault.get_password(name, "bot") is not None:
+            raise OSError("vault")
+        return {"ok": True, "connected": False, "chat": ""}
+    if action == "save" and set(value) == {"workspace", "action", "token", "chat_id"}:
+        token, chat_id = value["token"], value["chat_id"]
+        if (
+            not isinstance(token, str)
+            or not TOKEN.fullmatch(token)
+            or not isinstance(chat_id, str)
+            or not CHAT.fullmatch(chat_id)
+        ):
+            raise ValueError("Pedido inválido.")
+        vault = vault or backend()
+        bot = http(token, "getMe", {})  # the token is checked before anything is stored
+        if bot.get("is_bot") is not True:
+            raise Refused("rejected")
+        _STATE["applied"] = True
+        vault.set_password(name, "bot", json.dumps({"token": token, "chat_id": chat_id}))
+        if load(vault, name) != {"token": token, "chat_id": chat_id}:
+            raise OSError("vault")
+        return {"ok": True, "connected": True, "chat": mask(chat_id)}
+    if action == "send" and set(value) == {"workspace", "action", "text"}:
+        if not valid_text(value["text"]):
+            raise ValueError("Pedido inválido.")
+        secret = load(vault or backend(), name)
+        _STATE["applied"] = True
+        try:
+            result = http(
+                secret["token"],
+                "sendMessage",
+                {
+                    "chat_id": secret["chat_id"],
+                    "text": value["text"],
+                    "disable_web_page_preview": True,
+                },
+            )
+        except Refused:
+            _STATE["applied"] = False
+            raise
+        identifier = result.get("message_id")
+        if type(identifier) is not int or identifier <= 0:
+            raise OSError("Telegram")
+        return {"ok": True, "message_id": identifier, "chat": mask(secret["chat_id"])}
+    raise ValueError("Pedido inválido.")
+
+
+def main():
+    Timer(20, lambda: os._exit(124)).start()
+    try:
+        raw = sys.stdin.buffer.read(16385)
+        if len(raw) > 16384:
+            raise ValueError("Entrada excessiva.")
+        output = operate(json.loads(raw))
+    except Refused as refused:
+        output = {"ok": False, "applied": False, "reason": refused.reason}
+    except Exception:
+        # No token, chat, text, provider body or native diagnostics in the output.
+        output = {"ok": False, "applied": _STATE["applied"]}
+    sys.stdout.write(json.dumps(output))
+    sys.stdout.flush()
+    os._exit(0 if output["ok"] else 1)
+
+
+if __name__ == "__main__":
+    main()

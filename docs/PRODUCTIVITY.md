@@ -30,6 +30,8 @@ de uma [programação limitada](PAGE_MONITORING.md). Eles são persistidos no ar
 de programações e exibidos aqui; resolver/adiar usa as mesmas decisões locais.
 Não conclui tarefa nem atualiza referência. Excluir alertas fica em Pesquisa →
 Monitorar páginas, com revisão e confirmação. Não recebe calendários ou Telegram.
+O resumo pode ser **enviado** a um chat seu pelo [Telegram](TELEGRAM.md), sob demanda
+e com confirmação a cada mensagem; nada é encaminhado automaticamente.
 
 ## Resumo do dia
 

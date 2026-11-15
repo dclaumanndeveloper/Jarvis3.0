@@ -1,0 +1,89 @@
+# Telegram: conexão e envio revisado
+
+Em **Produtividade → Telegram — envio revisado do resumo local**, conecte um bot
+seu e envie, sob demanda, uma mensagem de teste ou o resumo local do dia para um
+chat. É o primeiro recorte do canal Telegram do Jarvis 2.0: só saída, uma
+mensagem por confirmação. O recurso é opcional e nada acontece ao abrir o
+aplicativo ou o painel.
+
+## Preparar o bot
+
+1. No Telegram, abra o **BotFather**, crie um bot e copie o token.
+2. Envie qualquer mensagem ao seu bot; sem isso o Telegram recusa o envio.
+3. Descubra o **ID numérico** do seu chat (o próprio Telegram não o mostra; há
+   bots de utilidade que informam). Nomes como `@canal` não são aceitos.
+4. Em **Conectar ou substituir o bot**, informe token e ID e revise a conexão.
+
+Ao confirmar, o Jarvis consulta o Telegram uma vez para validar o token e só
+então o guarda. Nenhuma mensagem é enviada na conexão. Use **Revisar mensagem
+de teste** para conferir o chat.
+
+## Ações
+
+| Ação | O que acontece após confirmar |
+| --- | --- |
+| Conectar bot | Valida o token no Telegram e guarda token e chat no cofre do sistema |
+| Consultar conexão no cofre | Somente leitura local; informa se há conexão guardada |
+| Mensagem de teste | Envia um texto fixo ao chat configurado |
+| Resumo local | Envia o texto do briefing de [Produtividade](PRODUCTIVITY.md) mostrado na prévia |
+| Esquecer conexão | Remove token e chat do cofre deste projeto |
+
+O fluxo é **revisar → preparar confirmação → confirmar somente esta operação**.
+A prévia mostra o texto integral que sairá do computador e os quatro últimos
+dígitos do chat. O texto é fixado na revisão: se o resumo local mudar antes da
+confirmação, vai o texto revisado. A revisão vale cinco minutos, tem uso único e
+há no máximo cinco pendentes por projeto. Resumo vazio ou acima de 4096
+caracteres não é enviado nem cortado.
+
+## Recibos
+
+- **Enviado:** `confirmed` quando o Telegram responde com o identificador da
+  mensagem. Isso comprova a aceitação pelo Telegram, não a leitura.
+- **Conectar/esquecer:** `confirmed` depois que o worker relê o cofre.
+- **Recusa definitiva** (token ou chat inválido, bot sem conversa iniciada, sem
+  conexão guardada, cofre indisponível, sem resolução de rede): `failed`, e
+  nada foi enviado ou guardado.
+- **Prazo, queda ou resposta inválida depois de iniciado:** `uncertain`. A
+  mensagem pode ter chegado; confira o chat. Não há nova tentativa automática.
+
+## Segredos e fronteiras
+
+- O token fica **somente no cofre do sistema** (Credenciais do Windows, Keychain
+  do macOS ou Secret Service), separado por projeto. Nunca em arquivo, backup
+  ZIP, histórico, auditoria, memória ou resposta da API. Sem cofre disponível a
+  conexão é recusada; não há alternativa em texto claro. Requer o extra
+  `telegram` (`keyring`), instalado pelo setup de desenvolvimento.
+- Entre a revisão e a confirmação o token fica selado na memória do core; a
+  prévia e a proposta mostram apenas os quatro últimos caracteres. Depois, só o
+  processo filho (`jarvis_core.telegram_worker`) o lê do cofre.
+- Cada operação é um processo filho com prazo de 15 segundos e uma única
+  requisição HTTPS para `api.telegram.org`, sem redirecionamentos. Apenas
+  `getMe` (na conexão) e `sendMessage` existem; o Jarvis não lê mensagens, não
+  recebe comandos pelo Telegram e não usa webhooks.
+- O texto enviado passa a existir nos servidores do Telegram e no chat. O
+  resumo local pode conter títulos de tarefas e pendências.
+- A confirmação aguarda o resultado dentro da requisição (até 15 segundos) e
+  não pode ser cancelada depois de iniciada.
+- Nada é gravado no projeto: o estado "conectado" vale para a sessão e volta a
+  "não consultada" ao reiniciar, até uma consulta, conexão ou envio. Restaurar
+  um backup não traz a conexão; revisões pendentes são descartadas.
+
+## Limitações
+
+- Sem envio automático: alertas de monitoramento de páginas, lembretes e o
+  resumo matinal do 2.0 não são encaminhados. Não há autorização por período.
+- Um bot e um chat por projeto; sem grupos por nome, anexos, formatação ou
+  mensagens livres digitadas.
+- Sem diagnóstico detalhado do canal: a recusa informa as causas prováveis, mas
+  o Jarvis não repassa a resposta do Telegram.
+- Esquecer a conexão não revoga o token; faça isso no BotFather se necessário.
+
+## Evidências
+
+Testes sintéticos (`packages/core/tests/test_telegram.py`) usam cofre, HTTP e
+worker falsos e cobrem validação e mascaramento do token, armazenamento só no
+cofre, isolamento por projeto, texto fixado na revisão, uso único, expiração,
+descarte, limites, classificação de recusa/incerteza, host e métodos fixos, e o
+fluxo pela API sem token em respostas, histórico ou auditoria. O painel passou
+por checagem de tipos e build. **Nenhuma conexão ou envio real foi feito**: bot,
+cofre do sistema, rede e interface nativa não foram validados.
