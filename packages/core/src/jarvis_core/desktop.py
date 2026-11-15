@@ -1,4 +1,4 @@
-"""Reviewed opening of known folders, a download, sites and listed apps (Windows)."""
+"""Reviewed openings, screen capture and screen lock through one Windows worker."""
 
 import json
 import os
@@ -89,6 +89,7 @@ SITES = {
     "stack overflow": "https://stackoverflow.com",
 }
 
+CAPTURE_NAME = re.compile(r"captura_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:_\d{1,2})?\.png")
 _HOST = re.compile(r"(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}")
 
 
@@ -194,7 +195,12 @@ def latest_download(directory):
 
 
 def run_desktop_worker(value):
-    """Run one opening with a ten-second deadline; never retried here."""
+    """Run one operation with a short deadline; never retried here.
+
+    A capture reads every monitor and compresses a PNG, so it gets thirty
+    seconds instead of ten.
+    """
+    deadline = 30 if value.get("action") == "screenshot" else 10
     child = subprocess.Popen(
         [sys.executable, "-m", "jarvis_core.desktop_worker"],
         stdin=subprocess.PIPE,
@@ -203,7 +209,7 @@ def run_desktop_worker(value):
         creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )
     try:
-        output, _ = child.communicate(input=json.dumps(value).encode(), timeout=10)
+        output, _ = child.communicate(input=json.dumps(value).encode(), timeout=deadline)
         result = json.loads(output) if len(output) <= 4096 else None
     except (subprocess.TimeoutExpired, ValueError, OSError):
         # Silence, garbage or deadline may hide a window that did open.
@@ -223,7 +229,8 @@ class DesktopControl:
 
     The request names a folder key, a file name, an app key or an HTTPS
     address; the worker resolves the fixed target again. Windows only reports
-    that it accepted the request, so every receipt is ``dispatched``.
+    that it accepted an opening or a lock, so those receipts are ``dispatched``.
+    A capture is ``confirmed`` only after the new PNG is found in Pictures.
     """
 
     def __init__(
@@ -261,6 +268,8 @@ class DesktopControl:
     @staticmethod
     def _request(action, parameters):
         parameters = dict(parameters)
+        if action in {"screenshot", "lock_screen"} and not parameters:
+            return {"action": action}
         if action == "open_folder" and set(parameters) == {"folder"}:
             if parameters["folder"] in FOLDERS:
                 return {"action": action, "folder": parameters["folder"]}
@@ -281,6 +290,34 @@ class DesktopControl:
                 return {"action": action, "url": url}
         raise ValueError("Pedido de abertura inválido.")
 
+    def _capture_receipt(self, result):
+        name, size = result.get("file"), result.get("bytes")
+        try:
+            if not isinstance(name, str) or not CAPTURE_NAME.fullmatch(name):
+                raise ValueError("nome")
+            path = self.folder("imagens") / name
+            verified = (
+                type(size) is int
+                and size > 0
+                and not path.is_symlink()
+                and path.is_file()
+                and path.stat().st_size == size
+            )
+        except (ValueError, OSError):
+            verified = False
+        if not verified:
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "Captura executada, mas o arquivo não foi encontrado como esperado. "
+                "Confira a pasta Imagens antes de repetir.",
+                {"state_verified": False, "kind": "screenshot"},
+            )
+        return ExecutionReceipt(
+            EffectState.CONFIRMED,
+            f"Captura de tela salva na pasta Imagens como {name}.",
+            {"state_verified": True, "kind": "screenshot", "bytes": size},
+        )
+
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
         try:
@@ -296,18 +333,26 @@ class DesktopControl:
                 skipped,
             )
         try:
-            self._worker(request)
+            result = self._worker(request)
+            if request["action"] == "screenshot":
+                return self._capture_receipt(result)
         except DesktopError as exc:
             if not exc.applied:
                 return ExecutionReceipt(
                     EffectState.FAILED,
-                    "Alvo ausente, alterado ou não permitido; nada foi aberto.",
+                    "Alvo ausente, alterado, não permitido ou recusado pelo Windows; nada foi feito.",
                     skipped,
                 )
             return ExecutionReceipt(
                 EffectState.UNCERTAIN,
-                "Abertura interrompida; a janela pode ter sido aberta. Confira antes de "
+                "Operação interrompida; o efeito pode ter ocorrido. Confira antes de "
                 "repetir. Sem nova tentativa automática.",
+            )
+        if request["action"] == "lock_screen":
+            return ExecutionReceipt(
+                EffectState.DISPATCHED,
+                "Pedido de bloqueio aceito pelo Windows. O bloqueio não é verificado.",
+                {"state_verified": False, "kind": "lock_screen"},
             )
         return ExecutionReceipt(
             EffectState.DISPATCHED,

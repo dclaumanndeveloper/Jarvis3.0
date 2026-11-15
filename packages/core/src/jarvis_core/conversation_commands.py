@@ -46,6 +46,20 @@ class ConversationCommands:
         r"(?:pasta|site|aplicativo|app|programa|[úu]ltimo\s+download)\b",
         re.I,
     )
+    _SCREEN = (
+        (
+            re.compile(
+                r"(?:tire|tirar|faça|faca|fazer)\s+(?:uma?\s+)?(?:print|screenshot|captura)"
+                r"(?:\s+d[ae]\s+tela)?|(?:capture|capturar)\s+(?:a\s+)?tela|"
+                r"captura\s+de\s+tela|print\s+da\s+tela"
+            ),
+            "screenshot",
+        ),
+        (
+            re.compile(r"(?:bloqueie|bloquear|trave|travar)\s+(?:[ao]\s+)?(?:tela|computador|pc)"),
+            "lock_screen",
+        ),
+    )
     _MEDIA_READS = {"qual o volume", "qual é o volume", "qual e o volume", "volume atual"}
     _SESSION_READS = {
         "sessões de mídia",
@@ -100,7 +114,7 @@ class ConversationCommands:
         "retomar música; próxima faixa; faixa anterior; pausar música em spotify; "
         "alternar reprodução; tocar música nome da faixa. "
         "Abrir (Windows): abrir pasta downloads; abrir último download; abrir site github; "
-        "abrir site exemplo.com; abrir aplicativo calculadora. "
+        "abrir site exemplo.com; abrir aplicativo calculadora; tirar print; bloquear tela. "
         "Uma ação por mensagem, sempre revisar e confirmar. Datas relativas usam o fuso informado. "
         "Use títulos entre aspas se palavras como 'amanhã' fizerem parte do título."
     )
@@ -139,6 +153,7 @@ class ConversationCommands:
             or self._MEDIA.match(text)
             or self._DESKTOP.match(text)
             or self._known_target(text) is not None
+            or self._screen_action(text) is not None
             or query in self._READS
             or query in self._MEDIA_READS
             or query in self._SESSION_READS
@@ -323,9 +338,40 @@ class ConversationCommands:
         name = match[1].casefold().strip() if match else None
         return name if name in APPS or name in SITES or name in FOLDERS else None
 
+    @classmethod
+    def _screen_action(cls, text):
+        query = text.casefold().rstrip(".!? ")
+        return next((action for pattern, action in cls._SCREEN if pattern.fullmatch(query)), None)
+
     def _desktop(self, text):
         """Map one direct phrase to a fixed, already resolved thing to open."""
         desktop = self._require("desktop")
+        action = self._screen_action(text)
+        if action == "screenshot":
+            return self._seal(
+                "desktop",
+                "screenshot",
+                {},
+                {
+                    "operation": "Capturar a tela inteira e salvar como PNG",
+                    "folder": str(desktop.folder("imagens")),
+                    "file": "captura_AAAA-MM-DD_HH-MM-SS.png",
+                    "effect": "Tudo o que estiver visível em todos os monitores, inclusive esta "
+                    "janela, vai para o arquivo. Ele fica só neste computador, fora do projeto "
+                    "e do backup, e nenhum arquivo existente é substituído.",
+                },
+            )
+        if action == "lock_screen":
+            return self._seal(
+                "desktop",
+                "lock_screen",
+                {},
+                {
+                    "operation": "Bloquear a tela do Windows",
+                    "effect": "Será preciso sua senha ou PIN para voltar. Programas continuam "
+                    "abertos; nada é encerrado.",
+                },
+            )
         raw = text.rstrip(".!? ")
         query = raw.casefold()
         kind, name = None, self._known_target(text)
@@ -592,7 +638,11 @@ class ConversationCommands:
             )
         if self._MEDIA.match(text):
             return self._media(text)
-        if self._DESKTOP.match(text) or self._known_target(text) is not None:
+        if (
+            self._DESKTOP.match(text)
+            or self._known_target(text) is not None
+            or self._screen_action(text) is not None
+        ):
             return self._desktop(text)
         note = re.fullmatch(r"(?:anote|anotar)\b(?:\s+que\b)?\s*:?[\s]*(.*)", text, re.I | re.S)
         if note is None:

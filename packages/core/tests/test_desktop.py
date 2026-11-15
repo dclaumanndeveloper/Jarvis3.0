@@ -1,6 +1,10 @@
 import json
 import os
+import struct
+import subprocess
 import sys
+import time
+import zlib
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -27,12 +31,14 @@ class FakeShell:
     """Synthetic worker: nothing is opened on the machine running the tests."""
 
     def __init__(self):
-        self.calls, self.failure = [], None
+        self.calls, self.failure, self.capture = [], None, None
 
     def __call__(self, value):
         self.calls.append(dict(value))
         if self.failure is not None:
             raise DesktopError(self.failure)
+        if value["action"] == "screenshot" and self.capture is not None:
+            return self.capture()
         return {"ok": True}
 
 
@@ -200,6 +206,170 @@ class DesktopControlTests(DesktopCase):
                 safe_download(downloads, "atalho.pdf")
 
 
+class ScreenTests(DesktopCase):
+    def saved(self, name="captura_2030-01-02_03-04-05.png", content=b"png", size=None):
+        def capture():
+            if content is not None:
+                (self.home / "Pictures" / name).write_bytes(content)
+            return {"ok": True, "file": name, "bytes": len(content or b"") if size is None else size}
+
+        return capture
+
+    def test_capture_is_confirmed_only_when_the_new_file_is_found(self):
+        (self.home / "Pictures").mkdir()
+        request = proposal("desktop", "screenshot", {})
+        self.shell.capture = self.saved()
+        receipt = self.desktop(request)
+        self.assertEqual(receipt.state, EffectState.CONFIRMED)
+        self.assertIn("captura_2030-01-02_03-04-05.png", receipt.message)
+        self.assertEqual(receipt.evidence["bytes"], 3)
+        self.assertNotIn(str(self.home), json.dumps(dict(receipt.evidence)))
+        for capture in (
+            self.saved("captura_2030-01-02_03-04-06.png", None),
+            self.saved("captura_2030-01-02_03-04-07.png", b"png", 99),
+            self.saved("captura_2030-01-02_03-04-08.png", b""),
+            self.saved("..\\fora.png", None),
+            self.saved("relatorio.png"),
+            lambda: {"ok": True},
+        ):
+            self.shell.capture = capture
+            receipt = self.desktop(request)
+            self.assertEqual(receipt.state, EffectState.UNCERTAIN)
+            self.assertIs(receipt.evidence["state_verified"], False)
+        self.shell.failure = False
+        self.assertEqual(self.desktop(request).state, EffectState.FAILED)
+        self.shell.failure = True
+        self.assertEqual(self.desktop(request).state, EffectState.UNCERTAIN)
+        for parameters in ({"folder": "C:\\"}, {"path": "x.png"}, {"monitor": 1}):
+            receipt = self.desktop(proposal("desktop", "screenshot", parameters))
+            self.assertEqual(receipt.state, EffectState.FAILED)
+        self.assertEqual(len(self.shell.calls), 9)
+
+    def test_lock_is_dispatched_and_takes_no_parameters(self):
+        receipt = self.desktop(proposal("desktop", "lock_screen", {}))
+        self.assertEqual(receipt.state, EffectState.DISPATCHED)
+        self.assertIs(receipt.evidence["state_verified"], False)
+        self.shell.failure = False
+        self.assertEqual(
+            self.desktop(proposal("desktop", "lock_screen", {})).state, EffectState.FAILED
+        )
+        self.assertEqual(
+            self.desktop(proposal("desktop", "lock_screen", {"force": True})).state,
+            EffectState.FAILED,
+        )
+        self.assertEqual(len(self.shell.calls), 2)
+
+    def test_conversation_reviews_capture_and_lock_before_any_effect(self):
+        (self.home / "Pictures").mkdir()
+        self.shell.capture = self.saved()
+        for text in (
+            "tirar print",
+            "Jarvis, tire um print da tela.",
+            "fazer captura de tela",
+            "capturar a tela",
+            "captura de tela",
+            "tirar screenshot",
+        ):
+            self.assertTrue(self.commands.recognizes(text), text)
+            outcome = self.commands.prepare(text)
+            self.assertEqual(outcome["review"]["action"], "screenshot", text)
+        self.assertEqual(outcome["review"]["data"]["folder"], str(self.home / "Pictures"))
+        self.assertEqual(self.shell.calls, [])
+        self.assertEqual(self.apply(outcome).state, EffectState.CONFIRMED)
+        self.assertEqual(self.apply(outcome).state, EffectState.FAILED)
+        for text in ("bloquear tela", "bloqueie o computador", "travar o pc"):
+            outcome = self.commands.prepare(text)
+            self.assertEqual(outcome["review"]["action"], "lock_screen", text)
+        self.assertEqual(len(self.shell.calls), 1)
+        self.assertEqual(self.apply(outcome).state, EffectState.DISPATCHED)
+        self.assertEqual(self.shell.calls[-1], {"action": "lock_screen"})
+        for text in (
+            "bloquear o contato do João",
+            "tirar print e enviar por e-mail",
+            "como tirar print no Windows?",
+            "captura de tela do monitor 2",
+            "print",
+            "bloquear",
+        ):
+            self.assertFalse(self.commands.recognizes(text), text)
+        self.assertEqual(self.commands.prepare("não bloqueie a tela")["routing"], "query")
+
+    def test_capture_without_pictures_folder_only_clarifies(self):
+        outcome = self.commands.prepare("tirar print")
+        self.assertEqual(outcome["routing"], "clarification")
+        self.assertEqual(self.shell.calls, [])
+
+
+class CaptureEncodingTests(OfflineCase):
+    def decode(self, data):
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        offset, chunks = 8, {}
+        while offset < len(data):
+            length = struct.unpack(">I", data[offset : offset + 4])[0]
+            kind, body = data[offset + 4 : offset + 8], data[offset + 8 : offset + 8 + length]
+            self.assertEqual(
+                struct.unpack(">I", data[offset + 8 + length : offset + 12 + length])[0],
+                zlib.crc32(kind + body),
+            )
+            chunks[kind] = body
+            offset += length + 12
+        return chunks
+
+    def test_png_rows_are_rgb_from_top_down_bgra(self):
+        # 2x2: blue, green / red, white — as BGRA, alpha ignored.
+        bgra = bytes([255, 0, 0, 0, 0, 255, 0, 9, 0, 0, 255, 0, 255, 255, 255, 7])
+        chunks = self.decode(desktop_worker.encode_png(2, 2, bgra))
+        self.assertEqual(chunks[b"IHDR"], struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0))
+        self.assertEqual(
+            zlib.decompress(chunks[b"IDAT"]),
+            bytes([0, 0, 0, 255, 0, 255, 0]) + bytes([0, 255, 0, 0, 255, 255, 255]),
+        )
+        for width, height, data in ((0, 1, b""), (2, 2, b"x" * 15), (40000, 1, b""), (9000, 9000, b"")):
+            with self.assertRaises(ValueError):
+                desktop_worker.encode_png(width, height, data)
+
+    def test_capture_writes_a_new_file_and_never_replaces_one(self):
+        moment = time.struct_time((2030, 1, 2, 3, 4, 5, 2, 2, 0))
+
+        def pixels():
+            return 1, 1, bytes([1, 2, 3, 0])
+
+        first = desktop_worker.capture(self.root, pixels=pixels, clock=lambda: moment)
+        self.assertEqual(first["file"], "captura_2030-01-02_03-04-05.png")
+        self.assertEqual((self.root / first["file"]).stat().st_size, first["bytes"])
+        original = (self.root / first["file"]).read_bytes()
+        second = desktop_worker.capture(self.root, pixels=pixels, clock=lambda: moment)
+        self.assertEqual(second["file"], "captura_2030-01-02_03-04-05_2.png")
+        self.assertEqual((self.root / first["file"]).read_bytes(), original)
+        with self.assertRaises(ValueError):
+            desktop_worker.capture(self.root / "ausente", pixels=pixels, clock=lambda: moment)
+
+        def broken():
+            raise OSError("GDI")
+
+        with self.assertRaises(OSError):
+            desktop_worker.capture(self.root, pixels=broken, clock=lambda: moment)
+        self.assertEqual(len(list(self.root.glob("captura_*.png"))), 2)
+
+    def test_real_screen_copy_on_windows_ci_stays_in_a_temporary_folder(self):
+        if sys.platform != "win32" or not os.environ.get("CI"):
+            self.skipTest("Real screen capture runs only on the Windows CI runner.")
+        code = (
+            "import sys; from pathlib import Path; from jarvis_core import desktop_worker; "
+            "print(desktop_worker.capture(Path(sys.argv[1]))['file'])"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code, str(self.root)], capture_output=True, text=True, timeout=60
+        )
+        # A session without a desktop may refuse the copy; a native crash is never acceptable.
+        self.assertIn(result.returncode, (0, 1), result.stderr[-400:])
+        if result.returncode == 0:
+            chunks = self.decode((self.root / result.stdout.strip()).read_bytes())
+            width, height = struct.unpack(">II", chunks[b"IHDR"][:8])
+            self.assertGreater(width * height, 0)
+            self.assertEqual(len(zlib.decompress(chunks[b"IDAT"])), height * (width * 3 + 1))
+
+
 class DesktopWorkerTests(OfflineCase):
     def test_worker_rejects_anything_outside_the_fixed_targets(self):
         for value in (
@@ -226,14 +396,24 @@ class DesktopWorkerTests(OfflineCase):
 
     def test_child_process_reports_no_effect_for_refused_requests(self):
         # Never a valid opening here: on Windows this would show a real window.
-        for value in ({"action": "run", "command": "calc"}, {"action": "open_app", "app": "cmd"}):
+        for value in (
+            {"action": "run", "command": "calc"},
+            {"action": "open_app", "app": "cmd"},
+            {"action": "screenshot", "folder": "C:\\"},
+            {"action": "lock_screen", "force": True},
+        ):
             with self.assertRaises(DesktopError) as raised:
                 run_desktop_worker(value)
             self.assertIs(raised.exception.applied, False)
         if sys.platform != "win32":
-            with self.assertRaises(DesktopError) as raised:
-                run_desktop_worker({"action": "open_app", "app": "calculadora"})
-            self.assertIs(raised.exception.applied, False)
+            for value in (
+                {"action": "open_app", "app": "calculadora"},
+                {"action": "screenshot"},
+                {"action": "lock_screen"},
+            ):
+                with self.assertRaises(DesktopError) as raised:
+                    run_desktop_worker(value)
+                self.assertIs(raised.exception.applied, False)
 
 
 class DesktopConversationTests(DesktopCase):
