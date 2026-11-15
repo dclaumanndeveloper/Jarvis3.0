@@ -20,7 +20,7 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `lembre-me de beber água em 20 minutos` | Proposta de lembrete local |
 | `defina o volume para 40`, `silencie o som`, `pausar música`, `tocar música nome` | Proposta de [volume e mídia](MEDIA_CONTROL.md), somente Windows |
 | `qual o volume`, `sessões de mídia` | Consulta local, somente Windows |
-| `abrir pasta downloads`, `abrir site github`, `abrir aplicativo calculadora` | Proposta de [abrir no computador](DESKTOP_OPEN.md), somente Windows |
+| `abrir pasta downloads`, `abrir site github`, `tirar print`, `bloquear tela` | Proposta de [abrir, capturar ou bloquear](DESKTOP_OPEN.md), somente Windows |
 | `ajuda comandos` | Formatos disponíveis |
 
 Tarefas aceitam nome exato único ou ID/prefixo único de pelo menos seis

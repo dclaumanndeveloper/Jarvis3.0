@@ -1,8 +1,8 @@
-# Abrir pastas, sites e aplicativos por comando revisado
+# Abrir, capturar a tela e bloquear por comando revisado
 
 Em **Conversa**, texto digitado ou revisado após transcrição pode pedir para
 abrir uma pasta conhecida, o último download, um site ou um aplicativo de uma
-lista fechada, **somente no Windows**. É mais um recorte do controle do
+lista fechada, capturar a tela ou bloquear o computador, **somente no Windows**. É mais um recorte do controle do
 computador do Jarvis 2.0, ao lado de [volume e mídia](MEDIA_CONTROL.md).
 
 ## Pedidos aceitos
@@ -14,6 +14,8 @@ computador do Jarvis 2.0, ao lado de [volume e mídia](MEDIA_CONTROL.md).
 | `abrir site github`, `abrir site exemplo.com/guia` | Proposta com o endereço HTTPS exato |
 | `abrir aplicativo calculadora` | Proposta de abrir um aplicativo da lista |
 | `abrir youtube`, `abra o chrome`, `abrir downloads` | O mesmo, quando o nome é exatamente um item listado |
+| `tirar print`, `captura de tela`, `capturar a tela` | Proposta de salvar a tela inteira como PNG |
+| `bloquear tela`, `bloqueie o computador` | Proposta de bloquear a tela do Windows |
 
 - **Pastas:** documentos, downloads, imagens, músicas, vídeos e área de trabalho
   do perfil do usuário, respeitando o redirecionamento do Windows (OneDrive).
@@ -32,6 +34,22 @@ ou `aplicativo` só é comando quando o nome inteiro está em uma das listas;
 "abrir a porta" ou um caminho como `abrir C:\...` seguem para a conversa comum.
 Respostas de modelos, memória e documentos não geram ações.
 
+## Captura de tela e bloqueio
+
+A captura copia **todos os monitores** em um único PNG e o grava na pasta
+**Imagens** do usuário como `captura_AAAA-MM-DD_HH-MM-SS.png`. Nenhum arquivo
+existente é substituído; se o nome já existir, recebe um sufixo. A imagem inclui
+tudo o que estiver visível, inclusive a janela do Jarvis com o cartão. Ela fica
+só no computador: não entra no projeto, no backup, na memória nem é enviada a
+modelos. Não há escolha de monitor, janela, região, pasta ou formato, e o 2.0
+salvava na área de trabalho.
+
+O bloqueio pede ao Windows para bloquear a estação. Programas continuam abertos
+e nada é encerrado; a volta exige a senha ou o PIN do usuário.
+
+Pedidos com complemento, como "tirar print e enviar por e-mail" ou "bloquear o
+contato", não são comandos locais e seguem para a conversa comum.
+
 ## Confirmação e recibos
 
 Nada é aberto ao enviar a mensagem. O cartão mostra o caminho da pasta, o nome
@@ -39,8 +57,11 @@ do arquivo, o endereço ou o aplicativo, e **Confirmar somente este comando**
 autoriza uma única abertura, com as regras de validade, descarte, projeto e uso
 único dos comandos locais.
 
-- O recibo é sempre `dispatched`: o Windows aceitou o pedido, mas o Jarvis não
-  observa se a janela abriu nem o que ela mostra.
+- Aberturas e bloqueio são sempre `dispatched`: o Windows aceitou o pedido, mas
+  o Jarvis não observa se a janela abriu, o que ela mostra ou se a tela bloqueou.
+- A captura é `confirmed` somente depois que o novo arquivo é encontrado na
+  pasta Imagens com o tamanho gravado. Se o worker responder mas o arquivo não
+  estiver como esperado, o recibo é `uncertain`.
 - Alvo ausente, alterado ou recusado pelo Windows antes de abrir é `failed`.
 - Interrupção depois de iniciado é `uncertain`. Sem nova tentativa automática.
 
@@ -50,8 +71,10 @@ um download mais novo feito nesse intervalo não é aberto no lugar dele.
 
 ## Fronteiras
 
-Cada abertura roda em um processo filho do próprio Python do core
-(`jarvis_core.desktop_worker`), com prazo de dez segundos e sem shell. O pedido
+Cada operação roda em um processo filho do próprio Python do core
+(`jarvis_core.desktop_worker`), com prazo de dez segundos (trinta para a
+captura) e sem shell. Captura e bloqueio não aceitam parâmetro algum; a captura
+usa a cópia de tela do Windows (GDI) e grava o PNG com a biblioteca padrão. O pedido
 carrega apenas a chave da pasta, o nome do arquivo, a chave do aplicativo ou o
 endereço; o worker revalida e resolve o alvo de novo e usa somente a abertura
 padrão do Windows (`os.startfile`), sem linha de comando, argumentos ou verbo.
@@ -75,7 +98,7 @@ indisponível.
   e sem abrir arquivos ou pastas por caminho livre, como no 2.0.
 - Sem lista de aplicativos ou sites configurável pelo usuário.
 - `chrome` e `edge` dependem de estarem instalados e registrados no Windows.
-- Captura de tela, bloquear, desligar/reiniciar e lixeira continuam não migrados.
+- Desligar/reiniciar e esvaziar a lixeira continuam não migrados.
 
 ## Evidências
 
@@ -84,6 +107,10 @@ e uma pasta de perfil temporária, e cobrem reconhecimento ancorado, resolução
 de pastas com e sem redirecionamento, escolha e fixação do último download,
 recusa de executáveis, caminhos, esquemas e hosts não permitidos, uso único,
 descarte, capability desativada, plataforma não suportada, revalidação do
-worker e o fluxo pela API local. O processo filho só é exercitado com pedidos
-recusados, para não abrir janelas na CI. **Nenhuma abertura real no Windows foi
-validada**; valide no computador alvo antes de confiar.
+worker, a codificação do PNG, a gravação sem substituir arquivos, os recibos de
+captura e bloqueio e o fluxo pela API local. O processo filho só é exercitado
+com pedidos recusados, para não abrir janelas nem bloquear a CI. A cópia real
+da tela roda apenas no Windows da CI, para uma pasta temporária, e o teste
+aceita que a sessão sem área de trabalho recuse a cópia. **Nenhuma abertura,
+captura ou bloqueio foi validado em um computador real**; valide no computador
+alvo antes de confiar.
