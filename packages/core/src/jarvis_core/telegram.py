@@ -1,0 +1,240 @@
+"""Reviewed Telegram bot connection and one-off sends through a bounded worker."""
+
+import hashlib
+import json
+import secrets
+import subprocess
+import sys
+import time
+from copy import deepcopy
+
+from .capabilities import CapabilityState
+from .receipts import EffectState, ExecutionReceipt
+from .telegram_worker import CHAT, TOKEN, valid_text
+
+ACTIONS = ("connect", "disconnect", "send_test", "send_briefing")
+TEST_TEXT = "Mensagem de teste do Jarvis 3.0. Se você a recebeu, o envio revisado funciona."
+REASONS = {
+    "absent": "Conexão ausente neste projeto; conecte o bot antes de enviar. Nada foi enviado.",
+    "vault": "Cofre do sistema indisponível ou bloqueado; instale o extra telegram e "
+    "habilite o cofre. Nada foi enviado ou guardado.",
+    "rejected": "O Telegram recusou o pedido. Confira o token, o ID do chat e se você já "
+    "iniciou a conversa com o bot. Nada foi enviado ou guardado.",
+    "offline": "Sem conexão com api.telegram.org. Nada foi enviado ou guardado.",
+}
+
+
+class TelegramError(ValueError):
+    """Worker failed; ``applied`` tells whether a message or a vault change may exist."""
+
+    def __init__(self, applied, reason=None):
+        super().__init__("Telegram indisponível.")
+        self.applied, self.reason = applied, reason
+
+
+def run_telegram_worker(value):
+    """Run one operation with a fifteen-second deadline; never retried here."""
+    writes = value.get("action") != "probe"
+    child = subprocess.Popen(
+        [sys.executable, "-m", "jarvis_core.telegram_worker"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    )
+    try:
+        output, _ = child.communicate(input=json.dumps(value).encode(), timeout=15)
+        result = json.loads(output) if len(output) <= 4096 else None
+    except (subprocess.TimeoutExpired, ValueError, OSError):
+        # Silence, garbage or deadline after a write request may hide an effect.
+        raise TelegramError(writes) from None
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=2)
+    if not isinstance(result, dict) or result.get("ok") is not True or child.returncode:
+        applied = result.get("applied") if isinstance(result, dict) else None
+        reason = result.get("reason") if isinstance(result, dict) else None
+        raise TelegramError(
+            applied if isinstance(applied, bool) else writes,
+            reason if isinstance(reason, str) else None,
+        )
+    return result
+
+
+def _hash(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+class Telegram:
+    """Executor for capability ``telegram``; every action is one confirmed proposal.
+
+    Nothing touches the vault or the network at startup: the connection state
+    is unknown until an explicit check, connect or send in this session. The
+    token is sealed in RAM only between review and confirmation, then lives in
+    the OS vault and is read exclusively by the worker.
+    """
+
+    def __init__(self, workspace, capabilities, productivity, *, worker=run_telegram_worker):
+        if not workspace.is_absolute():
+            raise ValueError("Projeto deve ser absoluto.")
+        self.workspace, self.project_id = str(workspace), workspace.name
+        self.capabilities, self.productivity, self._worker = capabilities, productivity, worker
+        self._pending, self._connection, self._chat = {}, "unknown", ""
+
+    def _require(self):
+        if self.capabilities.status("telegram").state is not CapabilityState.READY:
+            raise ValueError("Telegram indisponível.")
+
+    def status(self):
+        return {"connection": self._connection, "chat": self._chat, "pending": len(self._pending)}
+
+    def _remember(self, result):
+        connected, chat = result.get("connected"), result.get("chat")
+        if type(connected) is not bool or not isinstance(chat, str) or len(chat) > 8:
+            raise TelegramError(True)
+        self._connection, self._chat = ("connected" if connected else "absent"), chat
+
+    def check(self):
+        """Explicit, read-only vault probe; no network and no secret returned."""
+        self._require()
+        try:
+            self._remember(self._worker({"workspace": self.workspace, "action": "probe"}))
+        except TelegramError as error:
+            self._connection, self._chat = "unknown", ""
+            raise ValueError(REASONS.get(error.reason, "Não foi possível consultar o cofre.")) from None
+        return self.status()
+
+    def _expire(self):
+        for key, item in list(self._pending.items()):
+            if item["expires"] <= time.monotonic():
+                self._pending.pop(key)
+
+    def prepare(self, action, payload):
+        self._require()
+        self._expire()
+        if action not in ACTIONS or not isinstance(payload, dict):
+            raise ValueError("Ação de Telegram inválida.")
+        if len(self._pending) >= 5:
+            raise ValueError("Limite de cinco revisões; descarte as anteriores.")
+        request, preview = {"workspace": self.workspace}, {"action": action}
+        if action == "connect":
+            token, chat_id = payload.get("token"), payload.get("chat_id")
+            if not isinstance(token, str) or not TOKEN.fullmatch(token.strip()):
+                raise ValueError("Token do bot inválido. Use o token completo do BotFather.")
+            if not isinstance(chat_id, str) or not CHAT.fullmatch(chat_id.strip()):
+                raise ValueError("ID do chat deve ser numérico.")
+            request.update(action="save", token=token.strip(), chat_id=chat_id.strip())
+            preview.update(
+                chat="…" + chat_id.strip()[-4:],
+                token="…" + token.strip()[-4:],
+                effect="Consulta o Telegram para validar o token e guarda token e chat no "
+                "cofre do sistema, somente para este projeto. Nenhuma mensagem é enviada.",
+            )
+        elif action == "disconnect":
+            request.update(action="forget")
+            preview.update(effect="Remove token e chat do cofre deste projeto. Não apaga mensagens.")
+        else:
+            text = TEST_TEXT
+            if action == "send_briefing":
+                text = self.productivity.read()["digest"] if self.productivity else None
+                if not isinstance(text, str) or not text.strip():
+                    raise ValueError("Resumo local vazio; nada a enviar.")
+                if len(text) > 4096:
+                    raise ValueError("Resumo excede 4096 caracteres; resolva pendências antes.")
+            if not valid_text(text):
+                raise ValueError("Texto inválido para envio.")
+            request.update(action="send", text=text)
+            preview.update(
+                text=text,
+                chat=self._chat or "chat guardado no cofre",
+                effect="O texto acima sai deste computador para o Telegram e fica no chat "
+                "configurado. Envio único, sem repetição automática.",
+            )
+        identifier = secrets.token_hex(16)
+        signature = _hash({"id": identifier, "request": request})
+        self._pending[identifier] = {
+            "request": request,
+            "action": action,
+            "hash": signature,
+            "expires": time.monotonic() + 300,
+        }
+        return {
+            "request_id": identifier,
+            "payload_hash": signature,
+            "expires_in": 300,
+            "preview": deepcopy(preview),
+        }
+
+    def _draft(self, parameters):
+        self._expire()
+        item = self._pending.get(parameters.get("request_id"))
+        if (
+            not item
+            or item["hash"] != parameters.get("payload_hash")
+            or item["hash"] != _hash({"id": parameters["request_id"], "request": item["request"]})
+        ):
+            raise ValueError("Revisão expirada, descartada ou alterada.")
+        return item
+
+    def summary(self, parameters):
+        labels = {
+            "connect": "validar o bot e guardar a conexão no cofre",
+            "disconnect": "esquecer a conexão guardada",
+            "send_test": "enviar a mensagem de teste",
+            "send_briefing": "enviar o resumo local revisado",
+        }
+        return (
+            f"Telegram revisado: {labels[self._draft(parameters)['action']]}. "
+            "Executar somente os dados vinculados à prévia; sem outros envios."
+        )
+
+    def discard(self):
+        """Drop every review; sealed tokens are released with them."""
+        self._pending.clear()
+
+    def __call__(self, proposal):
+        skipped = {"execution_skipped": True}
+        try:
+            if proposal.capability != "telegram" or proposal.action != "apply":
+                raise ValueError("Ação de Telegram inválida.")
+            self._require()
+            item = self._draft(proposal.parameters)
+            self._pending.pop(proposal.parameters["request_id"])
+        except (ValueError, TypeError, KeyError) as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+        action = item["action"]
+        try:
+            result = self._worker(item["request"])
+            if action in {"connect", "disconnect"}:
+                self._remember(result)
+                return ExecutionReceipt(
+                    EffectState.CONFIRMED,
+                    "Bot validado e conexão guardada no cofre do sistema."
+                    if action == "connect"
+                    else "Conexão removida do cofre deste projeto.",
+                    {"state_verified": True, "kind": action},
+                )
+            identifier = result.get("message_id")
+            if type(identifier) is not int or identifier <= 0:
+                raise TelegramError(True)
+            self._remember({"connected": True, "chat": result.get("chat")})
+        except TelegramError as error:
+            if not error.applied:
+                return ExecutionReceipt(
+                    EffectState.FAILED,
+                    REASONS.get(error.reason, "Telegram indisponível; nada foi enviado ou guardado."),
+                    skipped,
+                )
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "Operação interrompida; a mensagem pode ter sido entregue ou o cofre alterado. "
+                "Confira o chat e a conexão antes de repetir. Sem nova tentativa automática.",
+            )
+        finally:
+            item["request"].clear()
+        return ExecutionReceipt(
+            EffectState.CONFIRMED,
+            "Mensagem aceita pelo Telegram para o chat configurado.",
+            {"state_verified": True, "kind": action, "message_id": identifier},
+        )

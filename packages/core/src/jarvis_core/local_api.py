@@ -96,7 +96,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -124,6 +124,7 @@ class LocalApiServer:
         self._research = research
         self._page_monitors = page_monitors
         self._calendars = calendars
+        self._telegram = telegram
         self._commands = commands
         self._command_requests = {}
         self._host = host
@@ -369,6 +370,10 @@ class LocalApiServer:
                     if outer._page_monitors is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "page_monitors_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._page_monitors.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "page_monitors_project_changed"})
                     return self._json(HTTPStatus.OK, outer._page_monitors.status())
+                if route.path == "/v1/telegram":
+                    if outer._telegram is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "telegram_unavailable"})
+                    if parse_qs(route.query).get("project_id") != [outer._telegram.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "telegram_project_changed"})
+                    return self._json(HTTPStatus.OK, outer._telegram.status())
                 if route.path == "/v1/calendars":
                     if outer._calendars is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "calendars_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._calendars.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "calendar_project_changed"})
@@ -567,6 +572,34 @@ class LocalApiServer:
                         request = outer._runtime.request_approval(turn.id, ActionProposal(service.capability(parameters), "apply", parameters, summary))
                     except (OSError, ValueError, TypeError, KeyError, RuntimeError, RecursionError, sqlite3.Error):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_calendar_review", "message": "Revisão indisponível. Confira conta, Client ID desktop, permissões, datas/fuso, limite e validade da consulta. Nenhuma repetição automática."})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/telegram/preview", "/v1/telegram/proposals", "/v1/telegram/discard", "/v1/telegram/check"}:
+                    payload = self._body()
+                    if payload is None: return
+                    service = outer._telegram
+                    if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "telegram_unavailable"})
+                    if payload.get("project_id") != service.project_id: return self._json(HTTPStatus.CONFLICT, {"error": "telegram_project_changed"})
+                    try:
+                        if route.path.endswith("/discard"):
+                            service.discard()
+                            for identifier, request in list(outer._note_requests.items()):
+                                if request.proposal.capability == "telegram":
+                                    outer._note_requests.pop(identifier)
+                                    outer._runtime.cancel_request(request)
+                            return self._json(HTTPStatus.OK, {"message": "Revisões de Telegram descartadas. Mensagens já enviadas não são desfeitas."})
+                        if route.path.endswith("/check"):
+                            return self._json(HTTPStatus.OK, service.check())
+                        if route.path.endswith("/preview"):
+                            return self._json(HTTPStatus.OK, service.prepare(payload.get("action"), payload))
+                        if sum(request.proposal.capability == "telegram" for request in outer._note_requests.values()) >= 5: raise ValueError("Descarte aprovações anteriores.")
+                        parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
+                        summary = service.summary(parameters)
+                        turn = outer._runtime.receive("Operação de Telegram revisada")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("telegram", "apply", parameters, summary))
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error) as error:
+                        message = str(error)[:300] if isinstance(error, ValueError) and not isinstance(error, (KeyError, RuntimeError)) else ""
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_review", "message": message or "Revisão de Telegram indisponível. Confira token, ID numérico do chat, cofre e validade de cinco minutos."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/page-monitors/preview", "/v1/page-monitors/proposals", "/v1/page-monitors/reference", "/v1/page-monitors/discard"}:
@@ -1096,6 +1129,10 @@ class LocalApiServer:
                 payload = self._body(); path = payload.get("path") if isinstance(payload, dict) else None
                 if outer._backups is None or not isinstance(path, str): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 if outer._calendars: outer._calendars.reset()
+                if outer._telegram:
+                    outer._telegram.discard()
+                    for identifier, request in list(outer._note_requests.items()):
+                        if request.proposal.capability == "telegram": outer._note_requests.pop(identifier)
                 if outer._page_monitors: outer._page_monitors.schedules.recover()
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
