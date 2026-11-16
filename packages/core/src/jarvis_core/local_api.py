@@ -162,6 +162,11 @@ class LocalApiServer:
             if self._calendars is not None:
                 try: self._calendars.drain_audit(self._runtime.record_scheduled_effect)
                 except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
+            if self._telegram is not None:
+                try:
+                    self._telegram.auto.tick()
+                    self._telegram.drain_audit(self._runtime.record_scheduled_effect)
+                except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
             if self._page_monitors is not None:
                 self._page_monitors.schedules.tick()
                 try: self._page_monitors.drain_audit(self._runtime.record_scheduled_effect)
@@ -238,6 +243,10 @@ class LocalApiServer:
         if self._calendars is not None:
             self._calendars.close()
             self._calendars.drain_audit(self._runtime.record_scheduled_effect)
+        if self._telegram is not None:
+            self._telegram.close()
+            try: self._telegram.drain_audit(self._runtime.record_scheduled_effect)
+            except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
 
     def _expire_commands(self):
         if self._commands is None: return
@@ -649,7 +658,7 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_ai_review", "message": "Revisão de IA recusada. Confira campos, destino local/fixo, modelo e validade; nenhuma chave é retornada."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/telegram/preview", "/v1/telegram/proposals", "/v1/telegram/discard", "/v1/telegram/check"}:
+                if route.path in {"/v1/telegram/preview", "/v1/telegram/proposals", "/v1/telegram/discard", "/v1/telegram/check", "/v1/telegram/auto-stop"}:
                     payload = self._body()
                     if payload is None: return
                     service = outer._telegram
@@ -663,6 +672,8 @@ class LocalApiServer:
                                     outer._note_requests.pop(identifier)
                                     outer._runtime.cancel_request(request)
                             return self._json(HTTPStatus.OK, {"message": "Revisões de Telegram descartadas. Mensagens já enviadas não são desfeitas."})
+                        if route.path.endswith("/auto-stop"):
+                            return self._json(HTTPStatus.OK, service.auto_stop())
                         if route.path.endswith("/check"):
                             return self._json(HTTPStatus.OK, service.check())
                         if route.path.endswith("/preview"):
@@ -1211,7 +1222,7 @@ class LocalApiServer:
                     for identifier, request in list(outer._note_requests.items()):
                         if request.proposal.capability == "ai_providers": outer._note_requests.pop(identifier)
                 if outer._telegram:
-                    outer._telegram.discard()
+                    outer._telegram.reset()
                     for identifier, request in list(outer._note_requests.items()):
                         if request.proposal.capability == "telegram": outer._note_requests.pop(identifier)
                 if outer._page_monitors: outer._page_monitors.schedules.recover()
