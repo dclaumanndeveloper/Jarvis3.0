@@ -137,7 +137,8 @@ class Telegram:
         else:
             text = TEST_TEXT
             if action == "send_briefing":
-                text = self.productivity.read()["digest"] if self.productivity else None
+                # ``snapshot`` builds the local briefing; ``read`` only returns the raw stored file.
+                text = self.productivity.snapshot()["digest"] if self.productivity else None
                 if not isinstance(text, str) or not text.strip():
                     raise ValueError("Resumo local vazio; nada a enviar.")
                 if len(text) > 4096:

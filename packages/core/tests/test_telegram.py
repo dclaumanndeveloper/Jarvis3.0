@@ -8,9 +8,11 @@ from urllib.request import Request, urlopen
 from jarvis_core import telegram_worker
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from jarvis_core.local_api import LocalApiServer
+from jarvis_core.productivity import ProductivityHub
 from jarvis_core.receipts import EffectState
 from jarvis_core.runtime import CoreRuntime
 from jarvis_core.storage import SQLiteRuntimeStore
+from jarvis_core.tasks import LocalTaskExecutor
 from jarvis_core.telegram import TEST_TEXT, Telegram, TelegramError, run_telegram_worker
 from regression_helpers import OfflineCase, proposal
 
@@ -55,10 +57,12 @@ class FakeBot:
 
 
 class FakeProductivity:
+    """Mirrors only the real ``snapshot`` contract; ``read`` is the raw file and has no digest."""
+
     def __init__(self, digest="Resumo local: 2 pendências abertas."):
         self.digest = digest
 
-    def read(self):
+    def snapshot(self):
         return {"digest": self.digest}
 
 
@@ -126,6 +130,24 @@ class TelegramServiceTests(TelegramCase):
         )
         self.assertEqual(self.telegram.status()["connection"], "absent")
         self.assertEqual(len(self.bot.calls), 4)
+
+    def test_briefing_comes_from_the_real_productivity_hub(self):
+        hub = ProductivityHub(self.root, LocalTaskExecutor(self.root / "tasks"))
+        self.assertNotIn("digest", hub.read())
+        telegram = Telegram(self.root, self.registry, hub, worker=self.bot)
+        review = telegram.prepare("send_briefing", {})
+        self.assertTrue(review["preview"]["text"].startswith("Resumo do projeto"))
+        self.assertIn("Caixa de entrada: 0 pendência(s).", review["preview"]["text"])
+        self.bot.connected = True
+        receipt = telegram(
+            proposal(
+                "telegram",
+                "apply",
+                {key: review[key] for key in ("request_id", "payload_hash")},
+            )
+        )
+        self.assertEqual(receipt.state, EffectState.CONFIRMED)
+        self.assertEqual(self.bot.calls[-1]["text"], review["preview"]["text"])
 
     def test_refusals_fail_without_effect_and_interruptions_are_uncertain(self):
         review = self.telegram.prepare("send_test", {})
