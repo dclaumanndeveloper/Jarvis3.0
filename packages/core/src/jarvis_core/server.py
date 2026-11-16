@@ -43,6 +43,7 @@ from .external_calendars import ExternalCalendars
 from .conversation_commands import ConversationCommands
 from .media import UNSUPPORTED, MediaControl
 from .telegram import Telegram
+from .system_info import SystemInfo
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
 
 
@@ -76,7 +77,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     settings = Settings.from_environ(os.environ, home=Path.home())
     projects = ProjectCatalog(settings.data_dir)
     workspace = projects.workspace(projects.active().id)
-    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "meetings", "productivity", "health", "apple_health", "mcp", "plans", "planner", "semantic", "media"))
+    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "meetings", "productivity", "health", "apple_health", "mcp", "plans", "planner", "semantic", "media", "system_info"))
     capabilities.publish(CapabilityStatus("semantic", CapabilityState.READY, "Configuração de busca semântica local: desativada inicialmente, seleção e geração de vetores confirmadas."))
     capabilities.publish(CapabilityStatus("planner", CapabilityState.READY, "Rascunhos por IA local, com objetivo/schemas explicitamente selecionados; sem execução autônoma."))
     capabilities.publish(CapabilityStatus("plans", CapabilityState.READY, "Planos MCP por etapa, sempre com revisão humana."))
@@ -158,7 +159,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     else:
         capabilities.publish(CapabilityStatus("desktop", CapabilityState.DISABLED, DESKTOP_UNSUPPORTED))
     runtime.register_executor("desktop", desktop)
-    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop)
+    capabilities.publish(CapabilityStatus("system_info", CapabilityState.READY, "Diagnóstico local somente leitura sob consulta; nada é medido ao iniciar."))
+    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop, system=SystemInfo())
     capabilities.publish(CapabilityStatus("commands", CapabilityState.READY, "Comandos locais na conversa: revisão e confirmação, sem seleção de ações por IA."))
     runtime.register_executor("commands", commands)
     server = LocalApiServer(
