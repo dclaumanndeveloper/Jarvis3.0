@@ -1,0 +1,123 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { confirmNote, type NoteProposal, type NoteReceipt } from "./core";
+
+type Profile = { id: string; name: string; provider: string; model: string; url: string };
+type Config = { profiles: Profile[]; default_id: string; project_id: string };
+type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: string; profile?: Profile | null; endpoint?: string; text?: string; system?: string; effect?: string; key?: string; max_output_tokens?: number } };
+const names: Record<string, string> = { ollama: "Ollama", llama_cpp: "llama.cpp", openai: "OpenAI", nvidia: "NVIDIA NIM" };
+const urls: Record<string, string> = { ollama: "http://127.0.0.1:11434", llama_cpp: "http://127.0.0.1:8080", openai: "https://api.openai.com/v1/chat/completions", nvidia: "https://integrate.api.nvidia.com/v1/chat/completions" };
+const cloud = (provider: string) => provider === "openai" || provider === "nvidia";
+
+function useProviders(projectId: string, onFinished?: (receipt: NoteReceipt, action: string) => Promise<void>, onBusyChange?: (busy: boolean) => void) {
+  const [config, setConfig] = useState<Config | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
+  const [approval, setApproval] = useState<NoteProposal | null>(null);
+  const [busy, setBusy] = useState(false), [settled, setSettled] = useState(false), [notice, setNotice] = useState("");
+  const [deadline, setDeadline] = useState(0), [now, setNow] = useState(Date.now());
+  const active = useRef(false), working = useRef(false), pending = useRef<Review | null>(null);
+  const api = useCallback(<T,>(action: string, parameters: Record<string, unknown> = {}) => invoke<T>("ai_providers", { action, parameters: { ...parameters, project_id: projectId } }), [projectId]);
+  const load = useCallback(async () => { const value = await api<Config>("read"); if (active.current) setConfig(value); }, [api]);
+  useEffect(() => {
+    active.current = true;
+    void load().catch(() => { if (active.current) setNotice("Não foi possível carregar provedores. O modo local atual continua disponível."); });
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => { active.current = false; clearInterval(timer); onBusyChange?.(false); if (pending.current) void api("discard", { request_id: pending.current.request_id }).catch(() => {}); };
+  }, [api, load, onBusyChange]);
+  async function work(operation: () => Promise<void>) {
+    if (working.current) return;
+    working.current = true; setBusy(true); onBusyChange?.(true);
+    try { await operation(); }
+    catch { if (active.current) setNotice("Operação indisponível. Confira projeto, perfil, modelo e cofre antes de preparar outra revisão."); }
+    finally { working.current = false; if (active.current) { setBusy(false); onBusyChange?.(false); } }
+  }
+  async function prepare(action: string, parameters: Record<string, unknown> = {}) {
+    await work(async () => {
+      if (pending.current) await api("discard", { request_id: pending.current.request_id });
+      pending.current = null; if (active.current) { setReview(null); setApproval(null); }
+      const value = await api<Review>("preview", { ...parameters, action });
+      if (!active.current) { void api("discard", { request_id: value.request_id }).catch(() => {}); return; }
+      pending.current = value; setReview(value); setApproval(null); setSettled(false); setNotice(""); setDeadline(Date.now() + value.expires_in * 1000); setNow(Date.now());
+    });
+  }
+  async function propose() {
+    if (!review || settled || Date.now() >= deadline) return;
+    await work(async () => { const result = await api<NoteProposal>("propose", { request_id: review.request_id, payload_hash: review.payload_hash }); if (active.current) setApproval(result); });
+  }
+  async function confirm() {
+    if (!approval || settled || Date.now() >= deadline) return;
+    await work(async () => {
+      setSettled(true);
+      let receipt: NoteReceipt;
+      try { receipt = await confirmNote(approval.approval_id); }
+      catch { if (active.current) setNotice("Resposta perdida. A operação pode ter ocorrido ou gerado cobrança. Confira histórico e provedor; não há nova tentativa automática."); return; }
+      if (!active.current) return;
+      setNotice(receipt.message);
+      if (receipt.state === "confirmed") {
+        pending.current = null; setReview(null); setApproval(null);
+        await load(); await onFinished?.(receipt, review?.preview.action ?? "");
+      }
+    });
+  }
+  async function discard() {
+    await work(async () => {
+      if (pending.current) await api("discard", { request_id: pending.current.request_id });
+      if (active.current) { pending.current = null; setReview(null); setApproval(null); setNotice("Revisão fechada; nenhuma operação é repetida. Operações iniciadas não são desfeitas."); }
+    });
+  }
+  return { config, review, approval, busy, settled, notice, expired: !!review && now >= deadline, prepare, propose, confirm, discard };
+}
+
+function ReviewCard({ flow }: { flow: ReturnType<typeof useProviders> }) {
+  if (!flow.review) return <p role="status">{flow.notice}</p>;
+  const preview = flow.review.preview;
+  const labels: Record<string, string> = { save: "Salvar perfil", remove: "Remover perfil", default: "Escolher padrão", test: "Testar conexão por geração", chat: "Enviar mensagem" };
+  return <aside className="proposal" aria-label="Revisão do provedor de IA"><h3>Confira destino e dados desta operação</h3>
+    <p><strong>{labels[preview.action] ?? "Operação de IA"}</strong> · {preview.profile?.name ?? "Modo local atual"}</p>
+    {preview.profile && <p>{names[preview.profile.provider]} · {preview.profile.model}</p>}
+    <p>Destino: {preview.endpoint}</p><p>{preview.effect}</p>
+    {preview.key && <p>Chave: {preview.key}</p>}
+    {preview.text && <><strong>Texto exato a enviar</strong><pre className="note-content">{preview.text}</pre></>}
+    {preview.system && <details><summary>Instrução de texto enviada junto à mensagem</summary><p>{preview.system}</p><p>Limite de saída: {preview.max_output_tokens} tokens. A cobrança depende do provedor e modelo.</p></details>}
+    <p>Esta prévia fica congelada. Alterar o rascunho não altera o envio. Validade de cinco minutos; sair da tela descarta a revisão.</p>
+    {flow.expired && <p role="alert">Revisão expirada; feche e prepare outra.</p>}
+    <div className="row-actions">{!flow.approval ? <button disabled={flow.busy || flow.settled || flow.expired} onClick={() => void flow.propose()}>Preparar confirmação de IA</button> : <button disabled={flow.busy || flow.settled || flow.expired} onClick={() => void flow.confirm()}>Confirmar somente esta operação de IA</button>}
+      <button className="secondary" disabled={flow.busy} onClick={() => void flow.discard()}>Fechar revisão sem repetir</button></div><p role="status">{flow.busy ? "Processando; não repita…" : flow.notice}</p>
+  </aside>;
+}
+
+export function AIProviders({ projectId, onBusyChange }: { projectId: string; onBusyChange: (busy: boolean) => void }) {
+  const blank = { id: "", name: "", provider: "ollama", model: "", url: urls.ollama };
+  const [form, setForm] = useState<Profile>(blank), [key, setKey] = useState("");
+  const flow = useProviders(projectId, async (_receipt, action) => { if (action === "save") { setForm(blank); setKey(""); } }, onBusyChange);
+  const locked = flow.busy || !!flow.review;
+  return <section><h2>Provedores de IA</h2><p>Perfis deste projeto. A seleção padrão só muda a conversa. Pesquisa, reuniões e memória continuam no fluxo local atual.</p>
+    <ul className="audit">{flow.config?.profiles.map(p => <li key={p.id}><strong>{p.name} · {names[p.provider]} · {p.model}{flow.config?.default_id === p.id ? " · padrão" : ""}</strong><small>{p.url}</small>
+      <div className="row-actions"><button className="secondary" disabled={locked} onClick={() => { setForm(p); setKey(""); }}>Editar perfil {p.name}</button><button className="secondary" disabled={locked} onClick={() => void flow.prepare("test", { profile_id: p.id })}>Revisar teste {p.name}</button><button className="secondary" disabled={locked} onClick={() => void flow.prepare("default", { profile_id: p.id })}>Usar {p.name} como padrão</button><button className="danger" disabled={locked} onClick={() => void flow.prepare("remove", { profile_id: p.id })}>Remover perfil {p.name}</button></div></li>)}</ul>
+    {flow.config?.profiles.length === 0 && <p>Nenhum perfil cadastrado. O modo local atual continua disponível.</p>}
+    <button className="secondary" disabled={locked} onClick={() => void flow.prepare("default", { profile_id: "" })}>Usar modo local atual como padrão</button>
+    <details><summary>{form.id ? "Editar configuração do perfil" : "Cadastrar perfil"}</summary><form onSubmit={event => { event.preventDefault(); void flow.prepare("save", { profile_id: form.id, name: form.name, provider: form.provider, model: form.model, url: form.url, key }).finally(() => setKey("")); }}>
+      <label>Nome do perfil<input value={form.name} maxLength={60} required disabled={locked} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
+      <label>Provedor<select value={form.provider} disabled={locked || !!form.id} onChange={e => { setForm({ ...form, provider: e.target.value, url: urls[e.target.value] }); setKey(""); }}>{Object.entries(names).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <label>Modelo exato<input value={form.model} maxLength={120} required disabled={locked} onChange={e => setForm({ ...form, model: e.target.value })} /></label>
+      <label>Endereço do servidor<input value={form.url} maxLength={200} required disabled={locked || cloud(form.provider)} onChange={e => setForm({ ...form, url: e.target.value })} /></label>
+      {cloud(form.provider) && <label>Chave de API — somente no cofre<input type="password" autoComplete="off" value={key} maxLength={512} disabled={locked} onChange={e => setKey(e.target.value)} placeholder="Em edição, deixe vazio para manter a chave" /></label>}
+      <p>Salvar não consulta o provedor. Testar envia uma frase fixa após confirmação e pode gerar cobrança. O cofre só é aberto durante uma operação confirmada.</p>
+      <div className="row-actions"><button disabled={locked || !flow.config}>Revisar cadastro do perfil</button><button type="button" className="secondary" disabled={locked} onClick={() => { setForm(blank); setKey(""); }}>Novo perfil</button></div>
+    </form></details><ReviewCard flow={flow} />
+  </section>;
+}
+
+export function ProviderChat({ projectId, draft, onDraftChange, disabled, children, onFinished, onBusyChange }: { projectId: string; draft: string; onDraftChange: (text: string) => void; disabled: boolean; children: ReactNode; onFinished: () => Promise<void>; onBusyChange: (busy: boolean) => void }) {
+  const flow = useProviders(projectId, async () => { onDraftChange(""); await onFinished(); }, onBusyChange);
+  const [choice, setSelected] = useState<string | null>(null);
+  const selected = choice ?? flow.config?.default_id ?? "";
+  const target = flow.config?.profiles.find(p => p.id === selected);
+  return <div className="provider-chat"><label>Destino da conversa<select value={selected} disabled={disabled || flow.busy || !!flow.review} onChange={e => setSelected(e.target.value)}><option value="">Modo local atual · comandos e Ollama configurado</option>{flow.config?.profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {names[p.provider]} · {p.model}</option>)}</select></label>
+    {target ? <form className="composer" onSubmit={e => { e.preventDefault(); if (!disabled) void flow.prepare("chat", { profile_id: target.id, text: draft.trim() }); }}>
+      <p>{cloud(target.provider) ? "Cloud: a mensagem sairá deste computador somente após revisão e confirmação. Pode gerar cobrança." : "Perfil local explícito: revisão antes de cada geração, sem fallback."} Neste modo não são enviados histórico, contexto de memória, anexos ou ferramentas; comandos são tratados apenas como texto.</p>
+      <textarea aria-label="Mensagem para o provedor selecionado" maxLength={4000} value={draft} disabled={disabled || flow.busy || !!flow.review} onChange={e => onDraftChange(e.target.value)} placeholder="Escreva a mensagem que deseja revisar" />
+      <button disabled={disabled || flow.busy || !!flow.review || !draft.trim()}>Revisar envio ao modelo</button>
+    </form> : children}<ReviewCard flow={flow} />
+  </div>;
+}
