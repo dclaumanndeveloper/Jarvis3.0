@@ -45,9 +45,18 @@ resposta completa é identificada por provedor/modelo e salva no histórico do
 projeto; teste de conexão não salva uma conversa. Contexto selecionado no fluxo
 de memória não é consumido nem enviado por esse caminho.
 
-Sair da tela descarta a revisão ainda não executada. Durante uma operação os
-controles de navegação/troca de projeto ficam bloqueados. Após confirmar não há
-cancelamento remoto: o worker tem limite total de 35 segundos; fechar o app ou
+Sair da tela descarta a revisão ainda não executada. Operações de cofre e geração
+rodam como um job por projeto: confirmar retorna `dispatched`; somente o recibo
+final confirma o efeito. A API e os ticks de lembretes permanecem disponíveis;
+o worker não grava perfil, histórico ou auditoria. O loop da API recolhe os
+resultados e grava esses dados. Troca de projeto e backup/restauração são
+recusados enquanto o job está em andamento.
+
+Na interface os controles de navegação/troca de projeto ficam bloqueados durante
+o acompanhamento. **Cancelar operação de IA** interrompe o processo local, mas
+não desfaz uma requisição já enviada ao provedor: o resultado pode ser incerto.
+O worker tem limite de 35 segundos, com até dois segundos para finalizar o
+processo; fechar o app ou
 perder a resposta pode deixar envio/cobrança incertos. Nessa situação confira
 histórico e provedor antes de preparar outro envio. Não há retry automático.
 Uma recusa de geração não prova que o texto ficou neste computador: a
@@ -94,6 +103,28 @@ antigo sem o JSON remove os perfis do arquivo, mas não apaga chaves órfãs do
 cofre. Restaurar perfis não restaura autorização de envio. Chaves existentes
 no mesmo projeto/perfil podem continuar utilizáveis após nova confirmação;
 outro projeto não compartilha o cofre.
+
+## Reverter esta entrega sem perder histórico
+
+O código anterior não aceita o tipo persistido `cloud_ai`. Antes de reverter o
+commit, pare o desktop **e o core Python**. Na raiz desta versão, execute:
+
+```sh
+python scripts/downgrade_ai_history.py --data-dir DIRETORIO_ABSOLUTO_DE_DADOS
+python scripts/downgrade_ai_history.py --data-dir DIRETORIO_ABSOLUTO_DE_DADOS --apply
+```
+
+O primeiro comando só conta mensagens cloud. O segundo cria cópias SQLite
+consistentes e um manifesto em `maintenance-backups/`, com acesso restrito, e
+troca somente o tipo dessas mensagens para `deterministic`. IDs e todo o texto,
+incluindo o provedor/modelo, são preservados. A versão antiga passa a mostrar
+um rótulo genérico; não muda a origem real das respostas. Só reverta após o
+comando terminar com sucesso e uma nova consulta contar zero mensagens cloud.
+Executar novamente é seguro; se falhar, preserve os backups e não reverta.
+
+O arquivo de perfis ficará inativo na versão antiga; as chaves continuam no
+cofre até remoção explícita. ZIPs desta entrega incluem campos que o restaurador
+antigo não reconhece: mantenha-os para restauração em uma versão que os suporte.
 
 Pesquisa, visão, reuniões, embeddings e planos continuam usando seus adaptadores
 locais atuais. Não há paridade completa de provedores/cognição do 2.0.

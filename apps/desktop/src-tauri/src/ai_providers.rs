@@ -16,6 +16,8 @@ pub async fn ai_providers(
     let client = state.core.lock().map_err(|_| "Core indisponível.")?.clone().ok_or("Core ausente.")?;
     let request = match action.as_str() {
         "read" => client.client.get(endpoint(&client, "/v1/ai-providers")?).query(&[("project_id", project_id)]),
+        "status" => client.client.get(endpoint(&client, "/v1/ai-providers/job")?).query(&[("project_id", project_id)]),
+        "cancel" => client.client.post(endpoint(&client, "/v1/ai-providers/cancel")?).json(&parameters),
         "preview" => client.client.post(endpoint(&client, "/v1/ai-providers/preview")?).json(&parameters),
         "discard" => client.client.post(endpoint(&client, "/v1/ai-providers/discard")?).json(&parameters),
         _ => return Err("Operação de IA inválida.".into()),

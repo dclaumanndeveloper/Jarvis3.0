@@ -162,6 +162,8 @@ struct NoteProposal {
 struct NoteReceipt {
     state: String,
     message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    job_id: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]

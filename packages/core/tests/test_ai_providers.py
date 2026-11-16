@@ -2,10 +2,14 @@
 
 import io
 import json
+import sqlite3
 import subprocess
 import zipfile
+from contextlib import closing
 from copy import deepcopy
 from dataclasses import asdict
+from pathlib import Path
+from threading import Event, current_thread
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -19,6 +23,8 @@ from jarvis_core.local_api import LocalApiServer
 from jarvis_core.runtime import CoreRuntime
 from jarvis_core.storage import SQLiteRuntimeStore
 from regression_helpers import OfflineCase, proposal
+
+from scripts.downgrade_ai_history import downgrade
 
 SECRET = "sk-synthetic-" + "A" * 32
 
@@ -48,7 +54,7 @@ class ProviderCase(OfflineCase):
         self.vault, self.calls, self.generations = Vault(), [], []
         self.failure = None
 
-        def worker(request):
+        def worker(request, *, cancel=None):
             self.calls.append(deepcopy(request))
             if self.failure is not None:
                 raise WorkerError(self.failure)
@@ -63,6 +69,7 @@ class ProviderCase(OfflineCase):
                 raise WorkerError(False) from None
 
         self.ai = AIProviders(self.root, self.registry, self.runtime, worker=worker)
+        self.addCleanup(self.ai.close)
         self.runtime.register_executor("ai_providers", self.ai)
 
     def prepare(self, action, **payload):
@@ -71,7 +78,19 @@ class ProviderCase(OfflineCase):
 
     def apply(self, action, **payload):
         _, parameters = self.prepare(action, **payload)
-        return self.ai(proposal("ai_providers", "apply", parameters))
+        return self.execute(parameters)
+
+    def execute(self, parameters):
+        receipt = self.ai(proposal("ai_providers", "apply", parameters))
+        if receipt.state == "dispatched":
+            self.ai._thread.join(2)
+            self.assertFalse(self.ai._thread.is_alive())
+            if hasattr(self, "server"):
+                self.request("/v1/ai-providers/job", settle=False)
+            else:
+                self.ai.drain_audit(self.runtime.record_scheduled_effect)
+            return self.ai._last_receipt
+        return receipt
 
     def add(self, provider="openai"):
         result = self.apply(
@@ -87,6 +106,34 @@ class ProviderCase(OfflineCase):
 
 
 class ProviderTests(ProviderCase):
+    def test_non_string_default_ids_never_corrupt_the_saved_profiles(self):
+        self.add()
+        original = self.ai.path.read_bytes()
+        for identifier in (None, False, 0, [], {}):
+            with self.assertRaises(ValueError):
+                self.ai.prepare("default", {"profile_id": identifier})
+        self.assertEqual(self.ai.path.read_bytes(), original)
+        self.assertEqual(len(self.ai.snapshot()["profiles"]), 1)
+
+    def test_downgrade_preserves_all_history_text_and_backs_up_cloud_tags(self):
+        identifier = self.add()
+        self.apply("chat", profile_id=identifier, text="Texto preservado na reversão")
+        messages = self.runtime.recent_messages()
+        self.assertEqual(downgrade(self.root)["cloud_messages"], 1)
+        self.assertEqual(self.runtime.recent_messages(), messages)
+        result = downgrade(self.root, apply=True)
+        after = self.runtime.recent_messages()
+        self.assertEqual([m.content for m in after], [m.content for m in messages])
+        self.assertEqual(after[-1].kind, "deterministic")
+        with closing(sqlite3.connect(next(Path(result["backup"]).glob("*.sqlite3")))) as database:
+            self.assertEqual(
+                database.execute("SELECT count(*) FROM messages WHERE kind='cloud_ai'").fetchone()[
+                    0
+                ],
+                1,
+            )
+        self.assertEqual(downgrade(self.root, apply=True)["cloud_messages"], 0)
+
     def test_missing_key_does_not_persist_profile_or_fallback_to_plaintext(self):
         receipt = self.apply(
             "save", name="Cloud", provider="openai", model="test", url=CLOUD["openai"], key=""
@@ -136,11 +183,11 @@ class ProviderTests(ProviderCase):
         self.assertEqual(review["preview"]["system"], SYSTEM)
         self.assertEqual(review["preview"]["endpoint"], CLOUD["openai"])
         self.assertEqual(self.generations, [])
-        receipt = self.ai(proposal("ai_providers", "apply", parameters))
+        receipt = self.execute(parameters)
         self.assertEqual(receipt.state, "confirmed")
         self.assertEqual(self.generations[0][1], review["preview"]["text"])
         self.assertEqual(self.runtime.recent_messages()[-1].kind, "cloud_ai")
-        self.assertEqual(self.ai(proposal("ai_providers", "apply", parameters)).state, "failed")
+        self.assertEqual(self.execute(parameters).state, "failed")
         self.assertEqual(len(self.generations), 1)
         everything = json.dumps(
             [asdict(m) for m in self.runtime.recent_messages()]
@@ -165,16 +212,16 @@ class ProviderTests(ProviderCase):
         identifier = self.add()
         review, parameters = self.prepare("chat", profile_id=identifier, text="teste")
         self.ai._pending[review["request_id"]]["expires"] = 0
-        self.assertEqual(self.ai(proposal("ai_providers", "apply", parameters)).state, "failed")
+        self.assertEqual(self.execute(parameters).state, "failed")
         review, parameters = self.prepare("chat", profile_id=identifier, text="teste")
         self.ai.discard(review["request_id"])
-        self.assertEqual(self.ai(proposal("ai_providers", "apply", parameters)).state, "failed")
+        self.assertEqual(self.execute(parameters).state, "failed")
         review, parameters = self.prepare("chat", profile_id=identifier, text="teste")
         self.ai._pending[review["request_id"]]["request"]["text"] = "alterado"
-        self.assertEqual(self.ai(proposal("ai_providers", "apply", parameters)).state, "failed")
+        self.assertEqual(self.execute(parameters).state, "failed")
         _, parameters = self.prepare("chat", profile_id=identifier, text="teste")
         self.apply("default", profile_id=identifier)
-        self.assertEqual(self.ai(proposal("ai_providers", "apply", parameters)).state, "failed")
+        self.assertEqual(self.execute(parameters).state, "failed")
         self.assertEqual(self.generations, [])
 
     def test_failed_and_uncertain_workers_never_fallback_or_retry(self):
@@ -183,8 +230,8 @@ class ProviderTests(ProviderCase):
             self.failure = applied
             before = len(self.calls)
             _, parameters = self.prepare("chat", profile_id=identifier, text="texto")
-            self.assertEqual(self.ai(proposal("ai_providers", "apply", parameters)).state, expected)
-            self.assertEqual(self.ai(proposal("ai_providers", "apply", parameters)).state, "failed")
+            self.assertEqual(self.execute(parameters).state, expected)
+            self.assertEqual(self.execute(parameters).state, "failed")
             self.assertEqual(len(self.calls), before + 1)
         self.assertEqual(self.runtime.recent_messages(), ())
 
@@ -242,7 +289,10 @@ class ProviderTests(ProviderCase):
 
 class ProtocolTests(OfflineCase):
     def test_timeout_kills_worker_and_does_not_retry_the_request(self):
-        with patch("jarvis_core.ai_providers.subprocess.Popen") as popen:
+        with (
+            patch("jarvis_core.ai_providers.subprocess.Popen") as popen,
+            patch("jarvis_core.ai_providers.time.monotonic", side_effect=[0, 36]),
+        ):
             child = popen.return_value
             child.poll.return_value = None
             child.communicate.side_effect = subprocess.TimeoutExpired("synthetic", 35)
@@ -371,6 +421,81 @@ class ProtocolTests(OfflineCase):
 class ProviderAPITests(ProviderCase):
     allow_loopback = True
 
+    def start_slow_job(self):
+        identifier = self.add()
+        entered, release = Event(), Event()
+        self.addCleanup(release.set)
+
+        def worker(request, *, cancel):
+            entered.set()
+            while not release.wait(0.02):
+                if cancel.is_set():
+                    raise WorkerError(True)
+            return {"ok": True, "text": "Resposta concluída no worker"}
+
+        self.ai._worker = worker
+        _, review = self.request(
+            "/v1/ai-providers/preview",
+            {"action": "chat", "profile_id": identifier, "text": "texto"},
+        )
+        _, approval = self.request(
+            "/v1/ai-providers/proposals", {k: review[k] for k in ("request_id", "payload_hash")}
+        )
+        status, receipt = self.request(
+            f"/v1/note-proposals/{approval['approval_id']}/confirm",
+            {"token": approval["token"]},
+            settle=False,
+        )
+        self.assertEqual((status, receipt["state"]), (200, "dispatched"))
+        self.assertTrue(entered.wait(2))
+        return approval, receipt, release
+
+    def test_health_and_scheduler_stay_responsive_and_runtime_writes_stay_on_api_thread(self):
+        original = self.runtime.process_local_reply
+
+        def record(*args, **kwargs):
+            self.assertIs(current_thread(), self.server._thread)
+            return original(*args, **kwargs)
+
+        with patch.object(self.runtime, "process_local_reply", side_effect=record):
+            _, _, release = self.start_slow_job()
+            ticks = Event()
+            original_tick = self.server._server.scheduler_tick
+
+            def tick():
+                ticks.set()
+                original_tick()
+
+            self.server._server.scheduler_tick = tick
+            self.assertEqual(self.request("/v1/health")[0], 200)
+            self.assertTrue(ticks.wait(2))
+            self.assertEqual(self.runtime.recent_messages(), ())
+            release.set()
+            self.ai._thread.join(2)
+            _, state = self.request("/v1/ai-providers/job")
+            self.assertEqual(state["job"]["receipt"]["state"], "confirmed")
+            self.assertEqual(self.runtime.recent_messages()[-1].kind, "cloud_ai")
+
+    def test_cancel_is_scoped_and_busy_job_blocks_project_change_and_restore(self):
+        approval, dispatched, _ = self.start_slow_job()
+        self.request("/v1/ai-providers/cancel", {"job_id": "wrong-id"})
+        self.assertTrue(self.ai.busy)
+        self.assertEqual(self.request("/v1/projects/activate", {"project_id": "other"})[0], 409)
+        self.assertEqual(self.request("/v1/backups/restore", {"path": "unused"})[0], 409)
+        self.request("/v1/ai-providers/cancel", {"job_id": dispatched["job_id"]})
+        self.ai._thread.join(2)
+        _, state = self.request("/v1/ai-providers/job")
+        self.assertFalse(state["busy"])
+        self.assertEqual(state["job"]["receipt"]["state"], "uncertain")
+        self.assertEqual(self.runtime.recent_messages(), ())
+        self.assertNotEqual(
+            self.request(
+                f"/v1/note-proposals/{approval['approval_id']}/confirm",
+                {"token": approval["token"]},
+            )[0],
+            200,
+        )
+
     def setUp(self):
         super().setUp()
         self.server = LocalApiServer(
@@ -379,7 +504,7 @@ class ProviderAPITests(ProviderCase):
         self.server.start()
         self.addCleanup(self.server.stop)
 
-    def request(self, path, payload=None, project=None):
+    def request(self, path, payload=None, project=None, settle=True):
         project = self.root.name if project is None else project
         request = Request(
             self.server.url + path + ("" if payload is not None else f"?project_id={project}"),
@@ -393,10 +518,16 @@ class ProviderAPITests(ProviderCase):
         )
         try:
             with urlopen(request, timeout=3) as response:
-                return response.status, json.load(response)
+                status, value = response.status, json.load(response)
         except HTTPError as error:
             with error:
                 return error.code, json.load(error)
+        if settle and value.get("state") == "dispatched":
+            self.ai._thread.join(2)
+            _, job = self.request("/v1/ai-providers/job", settle=False)
+            self.assertIsNotNone(job["job"]["receipt"])
+            return status, job["job"]["receipt"]
+        return status, value
 
     def test_review_approval_confirmation_history_and_secret_boundaries(self):
         status, review = self.request(

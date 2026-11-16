@@ -1,37 +1,74 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal, type NoteReceipt } from "./core";
 
 type Profile = { id: string; name: string; provider: string; model: string; url: string };
 type Config = { profiles: Profile[]; default_id: string; project_id: string };
+type JobStatus = { busy: boolean; job: { id: string; action: string; state: string; receipt: NoteReceipt | null } | null };
 type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: string; profile?: Profile | null; endpoint?: string; text?: string; system?: string; effect?: string; key?: string; max_output_tokens?: number } };
 const names: Record<string, string> = { ollama: "Ollama", llama_cpp: "llama.cpp", openai: "OpenAI", nvidia: "NVIDIA NIM" };
 const urls: Record<string, string> = { ollama: "http://127.0.0.1:11434", llama_cpp: "http://127.0.0.1:8080", openai: "https://api.openai.com/v1/chat/completions", nvidia: "https://integrate.api.nvidia.com/v1/chat/completions" };
 const cloud = (provider: string) => provider === "openai" || provider === "nvidia";
 
-function useProviders(projectId: string, onFinished?: (receipt: NoteReceipt, action: string) => Promise<void>, onBusyChange?: (busy: boolean) => void) {
+function useProviders(projectId: string, onFinished?: (receipt: NoteReceipt, action: string, sent?: string) => Promise<void>, onBusyChange?: (busy: boolean) => void) {
   const [config, setConfig] = useState<Config | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [approval, setApproval] = useState<NoteProposal | null>(null);
   const [busy, setBusy] = useState(false), [settled, setSettled] = useState(false), [notice, setNotice] = useState("");
   const [deadline, setDeadline] = useState(0), [now, setNow] = useState(Date.now());
   const active = useRef(false), working = useRef(false), pending = useRef<Review | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const jobRef = useRef<string | null>(null);
+  const finish = useRef<(receipt: NoteReceipt) => Promise<void>>(async () => {});
   const api = useCallback(<T,>(action: string, parameters: Record<string, unknown> = {}) => invoke<T>("ai_providers", { action, parameters: { ...parameters, project_id: projectId } }), [projectId]);
   const load = useCallback(async () => { const value = await api<Config>("read"); if (active.current) setConfig(value); }, [api]);
   useEffect(() => {
     active.current = true;
     void load().catch(() => { if (active.current) setNotice("Não foi possível carregar provedores. O modo local atual continua disponível."); });
+    void api<JobStatus>("status").then(value => { if (active.current && value.busy && value.job) { jobRef.current = value.job.id; setJobId(value.job.id); setSettled(true); } }).catch(() => {});
     const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => { active.current = false; clearInterval(timer); onBusyChange?.(false); if (pending.current) void api("discard", { request_id: pending.current.request_id }).catch(() => {}); };
+    return () => { active.current = false; clearInterval(timer); onBusyChange?.(false); if (jobRef.current) void api("cancel", { job_id: jobRef.current }).catch(() => {}); if (pending.current) void api("discard", { request_id: pending.current.request_id }).catch(() => {}); };
   }, [api, load, onBusyChange]);
+  useEffect(() => { onBusyChange?.(busy || !!jobId); }, [busy, jobId, onBusyChange]);
+  finish.current = async receipt => {
+    if (!active.current) return;
+    const previous = pending.current;
+    setNotice(receipt.message); setSettled(true);
+    if (receipt.state === "confirmed") {
+      pending.current = null; setReview(null); setApproval(null);
+      try { await onFinished?.(receipt, previous?.preview.action ?? "", previous?.preview.text); await load(); }
+      catch { if (active.current) setNotice("Operação confirmada, mas o painel não pôde ser atualizado. Confira o histórico antes de repetir."); }
+    }
+  };
+  useEffect(() => {
+    if (!jobId) return;
+    let stopped = false, polling = false;
+    async function poll() {
+      if (polling) return;
+      polling = true;
+      try {
+        const value = await api<JobStatus>("status");
+        if (stopped || !active.current || jobRef.current !== jobId) return;
+        if (value.job?.id !== jobId) { setNotice("Operação não encontrada; confira histórico e provedor antes de repetir."); jobRef.current = null; setJobId(null); return; }
+        if (!value.busy && value.job.receipt) {
+          jobRef.current = null; setBusy(true); setJobId(null);
+          try { await finish.current(value.job.receipt); } finally { if (active.current) setBusy(false); }
+        }
+      } catch { if (active.current && !stopped) setNotice("Acompanhamento indisponível; tente cancelar ou feche o aplicativo. O pedido pode ter chegado ao provedor. Não repita o envio."); }
+      finally { polling = false; }
+    }
+    void poll(); const timer = setInterval(() => void poll(), 500);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [api, jobId]);
   async function work(operation: () => Promise<void>) {
     if (working.current) return;
-    working.current = true; setBusy(true); onBusyChange?.(true);
+    working.current = true; setBusy(true);
     try { await operation(); }
     catch { if (active.current) setNotice("Operação indisponível. Confira projeto, perfil, modelo e cofre antes de preparar outra revisão."); }
-    finally { working.current = false; if (active.current) { setBusy(false); onBusyChange?.(false); } }
+    finally { working.current = false; if (active.current) setBusy(false); }
   }
   async function prepare(action: string, parameters: Record<string, unknown> = {}) {
+    if (jobRef.current) return;
     await work(async () => {
       if (pending.current) await api("discard", { request_id: pending.current.request_id });
       pending.current = null; if (active.current) { setReview(null); setApproval(null); }
@@ -53,11 +90,8 @@ function useProviders(projectId: string, onFinished?: (receipt: NoteReceipt, act
       catch { if (active.current) setNotice("Resposta perdida. A operação pode ter ocorrido ou gerado cobrança. Confira histórico e provedor; não há nova tentativa automática."); return; }
       if (!active.current) return;
       setNotice(receipt.message);
-      if (receipt.state === "confirmed") {
-        pending.current = null; setReview(null); setApproval(null);
-        try { await onFinished?.(receipt, review?.preview.action ?? ""); await load(); }
-        catch { if (active.current) setNotice("Operação confirmada, mas o painel não pôde ser atualizado. Confira o histórico antes de repetir."); }
-      }
+      if (receipt.state === "dispatched" && receipt.job_id) { jobRef.current = receipt.job_id; setJobId(receipt.job_id); }
+      else await finish.current(receipt);
     });
   }
   async function discard() {
@@ -66,14 +100,17 @@ function useProviders(projectId: string, onFinished?: (receipt: NoteReceipt, act
       if (active.current) { pending.current = null; setReview(null); setApproval(null); setNotice("Revisão fechada; nenhuma operação é repetida. Operações iniciadas não são desfeitas."); }
     });
   }
-  return { config, review, approval, busy, settled, notice, expired: !!review && now >= deadline, prepare, propose, confirm, discard };
+  async function cancel() { if (jobRef.current) await work(async () => { await api("cancel", { job_id: jobRef.current }); if (active.current) setNotice("Cancelamento solicitado; isso não desfaz envio ou cobrança já iniciados. Aguarde o recibo final."); }); }
+  return { config, review, approval, busy: busy || !!jobId, requestBusy: busy, jobId, settled, notice, expired: !!review && now >= deadline, prepare, propose, confirm, discard, cancel };
 }
 
 function ReviewCard({ flow }: { flow: ReturnType<typeof useProviders> }) {
-  if (!flow.review) return <p role="status">{flow.notice}</p>;
+  const jobControl = flow.jobId && <div role="group" aria-label="Operação de IA em andamento"><p>Operação em andamento; nenhuma confirmação de efeito ainda.</p><button className="secondary" disabled={flow.requestBusy} onClick={() => void flow.cancel()}>Cancelar operação de IA</button></div>;
+  if (!flow.review) return <>{jobControl}<p role="status">{flow.notice}</p></>;
   const preview = flow.review.preview;
   const labels: Record<string, string> = { save: "Salvar perfil", remove: "Remover perfil", default: "Escolher padrão", test: "Testar conexão por geração", chat: "Enviar mensagem" };
   return <aside className="proposal" aria-label="Revisão do provedor de IA"><h3>Confira destino e dados desta operação</h3>
+    {jobControl}
     <p><strong>{labels[preview.action] ?? "Operação de IA"}</strong> · {preview.profile?.name ?? "Modo local atual"}</p>
     {preview.profile && <p>{names[preview.profile.provider]} · {preview.profile.model}</p>}
     <p>Destino: {preview.endpoint}</p><p>{preview.effect}</p>
@@ -109,8 +146,8 @@ export function AIProviders({ projectId, onBusyChange }: { projectId: string; on
   </section>;
 }
 
-export function ProviderChat({ projectId, draft, onDraftChange, disabled, children, onFinished, onBusyChange }: { projectId: string; draft: string; onDraftChange: (text: string) => void; disabled: boolean; children: ReactNode; onFinished: () => Promise<void>; onBusyChange: (busy: boolean) => void }) {
-  const flow = useProviders(projectId, async () => { onDraftChange(""); await onFinished(); }, onBusyChange);
+export function ProviderChat({ projectId, draft, onDraftChange, disabled, children, onFinished, onBusyChange }: { projectId: string; draft: string; onDraftChange: Dispatch<SetStateAction<string>>; disabled: boolean; children: ReactNode; onFinished: () => Promise<void>; onBusyChange: (busy: boolean) => void }) {
+  const flow = useProviders(projectId, async (_receipt, action, sent) => { if (action === "chat" && sent !== undefined) onDraftChange(current => current.trim() === sent ? "" : current); await onFinished(); }, onBusyChange);
   const [choice, setSelected] = useState<string | null>(null);
   const selected = choice ?? flow.config?.default_id ?? "";
   const target = flow.config?.profiles.find(p => p.id === selected);

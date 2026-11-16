@@ -8,6 +8,8 @@ import subprocess
 import sys
 import time
 from copy import deepcopy
+from queue import Empty, Queue
+from threading import Event, Thread
 
 from .ai_protocol import CLOUD, KEY, LABELS, SYSTEM, TEST_TEXT, endpoint, profile, text
 from .capabilities import CapabilityState, CapabilityStatus
@@ -20,7 +22,9 @@ class WorkerError(ValueError):
         self.applied = applied
 
 
-def run_worker(value):
+def run_worker(value, *, cancel=None):
+    if cancel is not None and cancel.is_set():
+        raise WorkerError(False)
     try:
         child = subprocess.Popen(
             [sys.executable, "-m", "jarvis_core.ai_worker"],
@@ -32,7 +36,19 @@ def run_worker(value):
     except OSError:
         raise WorkerError(False) from None
     try:
-        output, _ = child.communicate(json.dumps(value).encode(), timeout=35)
+        deadline = time.monotonic() + 35
+        data = json.dumps(value).encode()
+        while True:
+            if cancel is not None and cancel.is_set():
+                raise WorkerError(True)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise WorkerError(True)
+            try:
+                output, _ = child.communicate(data, timeout=min(0.1, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                data = None
         result = json.loads(output) if len(output) <= 100000 else None
     except (subprocess.TimeoutExpired, ValueError, OSError):
         raise WorkerError(True) from None
@@ -57,6 +73,11 @@ class AIProviders:
         self.path = workspace / "ai-providers.json"
         self.capabilities, self.runtime, self._worker = capabilities, runtime, worker
         self._pending = {}
+        self._queue = Queue(maxsize=1)
+        self._thread = None
+        self._cancel = Event()
+        self._job = None
+        self._last_receipt = None
         self.publish()
 
     def _read(self):
@@ -134,6 +155,8 @@ class AIProviders:
 
     def prepare(self, action, payload):
         self._expire()
+        if self.busy:
+            raise ValueError("Aguarde ou cancele a operação de IA em andamento.")
         if action not in {"save", "remove", "default", "test", "chat"} or not isinstance(
             payload, dict
         ):
@@ -142,6 +165,8 @@ class AIProviders:
             raise ValueError("Descarte revisões anteriores (limite de cinco).")
         config = self._read()
         identifier = payload.get("profile_id", "")
+        if not isinstance(identifier, str):
+            raise ValueError("Identificador de perfil deve ser texto; vazio representa modo local.")
         selected = next((p for p in config["profiles"] if p["id"] == identifier), None)
         request, preview = {"action": action}, {"action": action}
         if action == "save":
@@ -245,6 +270,8 @@ class AIProviders:
 
     def __call__(self, proposal):
         try:
+            if self.busy:
+                raise ValueError("Operação em andamento.")
             if proposal.capability != "ai_providers" or proposal.action != "apply":
                 raise ValueError("Operação inválida.")
             item = self._draft(proposal.parameters)
@@ -256,19 +283,121 @@ class AIProviders:
                 "Revisão de IA indisponível; prepare outra.",
                 {"execution_skipped": True},
             )
-        applied = False
+        selected, action = request["profile"], request["action"]
+        if action in {"test", "chat"} or (
+            action in {"save", "remove"} and selected["provider"] in CLOUD
+        ):
+            return self._start_job(request, item["base"], proposal.id)
+        return self._finish(request)
+
+    @property
+    def busy(self):
+        return self._job is not None and self._job["state"] in {"running", "cancelling"}
+
+    def status(self):
+        return {"busy": self.busy, "job": deepcopy(self._job)}
+
+    def cancel(self, identifier):
+        if self.busy and self._job["id"] == identifier:
+            self._cancel.set()
+            self._job["state"] = "cancelling"
+        return self.status()
+
+    def close(self):
+        self._cancel.set()
+        if self._thread is not None:
+            self._thread.join(3)
+        self.discard()
+
+    def _start_job(self, request, base, proposal_id):
+        identifier, cancel = secrets.token_hex(16), Event()
+        self._cancel = cancel
+        self._job = {
+            "id": identifier,
+            "action": request["action"],
+            "state": "running",
+            "receipt": None,
+        }
+        selected, action = request["profile"], request["action"]
+        work = {
+            "workspace": self.workspace,
+            "profile": selected,
+            "action": "generate"
+            if action in {"chat", "test"}
+            else "save"
+            if action == "save"
+            else "forget",
+        }
+        if action in {"chat", "test"}:
+            work["text"] = request["text"]
+        if action == "save":
+            work["key"] = request["key"]
+
+        def execute():
+            try:
+                result = self._worker(work, cancel=cancel)
+            except WorkerError as error:
+                result = error
+            except Exception:
+                result = WorkerError(True)
+            finally:
+                work.clear()
+            self._queue.put((request, result, base, proposal_id))
+
+        self._thread = Thread(target=execute, name="jarvis-ai-provider", daemon=True)
+        try:
+            self._thread.start()
+        except Exception:
+            request.clear()
+            work.clear()
+            self._job["state"] = "completed"
+            return self._error(False)
+        return ExecutionReceipt(
+            EffectState.DISPATCHED,
+            "Operação de IA iniciada; aguarde o recibo final. "
+            "Isso não confirma geração ou gravação.",
+            {"job_id": identifier, "kind": action, "proposal_id": proposal_id},
+        )
+
+    def drain_audit(self, callback):
+        """Called only by the API loop: the worker never writes profiles or runtime."""
+        try:
+            request, result, base, proposal_id = self._queue.get_nowait()
+        except Empty:
+            return
+        try:
+            if isinstance(result, WorkerError):
+                receipt = self._error(result.applied)
+            elif self._cancel.is_set() or signature(self._read()) != base:
+                receipt = self._error(True)
+            else:
+                receipt = self._finish(request, result)
+        except Exception:
+            receipt = self._error(True)
+        finally:
+            request.clear()
+        receipt = ExecutionReceipt(
+            receipt.state,
+            receipt.message,
+            {**receipt.evidence, "job_id": self._job["id"], "proposal_id": proposal_id},
+        )
+        try:
+            callback("Resultado da operação de IA revisada", receipt)
+        except Exception:
+            receipt = self._error(True)
+        self._last_receipt = receipt
+        self._job.update(
+            state="completed", receipt={"state": receipt.state, "message": receipt.message}
+        )
+
+    def _finish(self, request, output=None):
+        applied = output is not None
         try:
             config, selected, action = self._read(), request["profile"], request["action"]
             if action in {"save", "remove"}:
                 if selected["provider"] in CLOUD:
-                    self._worker(
-                        {
-                            "workspace": self.workspace,
-                            "profile": selected,
-                            "action": "save" if action == "save" else "forget",
-                            **({"key": request["key"]} if action == "save" else {}),
-                        }
-                    )
+                    if output is None:
+                        raise WorkerError(False)
                     applied = True
                 config["profiles"] = [p for p in config["profiles"] if p["id"] != selected["id"]]
                 if action == "save":
@@ -279,14 +408,8 @@ class AIProviders:
             elif action == "default":
                 self._save({**config, "default_id": request["default_id"]})
             else:
-                output = self._worker(
-                    {
-                        "workspace": self.workspace,
-                        "profile": selected,
-                        "action": "generate",
-                        "text": request["text"],
-                    }
-                )
+                if output is None:
+                    raise WorkerError(False)
                 applied = True
                 answer = output.get("text")
                 if not isinstance(answer, str) or not answer.strip() or len(answer) > 9500:
@@ -322,6 +445,10 @@ class AIProviders:
             applied = True
         finally:
             request.clear()
+        return self._error(applied)
+
+    @staticmethod
+    def _error(applied):
         return ExecutionReceipt(
             EffectState.UNCERTAIN if applied else EffectState.FAILED,
             "Resultado indisponível; a operação pode ter ocorrido ou gerado cobrança. "

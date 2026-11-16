@@ -6,13 +6,22 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const id = 'a'.repeat(32);
     const config = { project_id: 'personal', profiles: [{ id, name: 'Cloud teste', provider: 'openai', model: 'test-model', url: 'https://api.openai.com/v1/chat/completions' }], default_id: location.search.includes('default') ? id : '' };
-    let review, messages = [];
+    let review, messages = [], job = null;
     window.aiCalls = [];
     Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => { throw Error('No hardware'); } } });
     window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
       window.aiCalls.push({ command, args });
       if (command === 'ai_providers') {
         const p = args.parameters;
+        if (args.action === 'cancel') { if (job?.id === p.job_id) job = { ...job, state: 'completed', receipt: { state: 'uncertain', message: 'Cancelada; pode ter chegado ao provedor. Não repita automaticamente.' } }; return { busy: false, job }; }
+        if (args.action === 'status') {
+          if (job?.state === 'running' && !location.search.includes('hold')) {
+            if (review.action === 'save') config.profiles.push({ id: 'b'.repeat(32), name: review.name, model: review.model, url: review.url, provider: review.provider });
+            if (review.action === 'chat') messages = [{ id: 'user1', turn_id: 't1', role: 'user', kind: 'deterministic', content: review.text }, { id: 'assistant1', turn_id: 't1', role: 'assistant', kind: 'cloud_ai', content: 'Resposta cloud fictícia' }];
+            job = { ...job, state: 'completed', receipt: { state: 'confirmed', message: 'Operação fictícia confirmada.' } };
+          }
+          return { busy: job?.state === 'running', job };
+        }
         if (args.action === 'read') {
           if (location.search.includes('refresh_failed') && window.aiCalls.some(c => c.command === 'confirm_note')) throw Error('Synthetic refresh failure after confirmed operation');
           return structuredClone(config);
@@ -29,9 +38,8 @@ test.beforeEach(async ({ page }) => {
       }
       if (command === 'confirm_note') {
         if (location.search.includes('lost')) throw Error('Synthetic lost response');
-        if (review.action === 'save') config.profiles.push({ id: 'b'.repeat(32), name: review.name, model: review.model, url: review.url, provider: review.provider });
-        if (review.action === 'chat') messages = [{ id: 'user1', turn_id: 't1', role: 'user', kind: 'deterministic', content: review.text }, { id: 'assistant1', turn_id: 't1', role: 'assistant', kind: 'cloud_ai', content: 'Resposta cloud fictícia' }];
-        return { state: 'confirmed', message: 'Operação fictícia confirmada.', evidence: { state_verified: true, kind: review.action } };
+        job = { id: 'synthetic-job', action: review.action, state: 'running', receipt: null };
+        return { state: 'dispatched', job_id: job.id, message: 'Operação iniciada; aguarde o recibo final.' };
       }
       const responses = {
         core_health: { status: 'ok', capabilities: [] }, conversation_history: messages,
@@ -112,4 +120,25 @@ test('a saved cloud default never submits automatically or uses the legacy send'
   await expect(page.getByRole('combobox', { name: 'Destino da conversa', exact: true })).toHaveValue(id);
   await expect(page.getByRole('button', { name: 'Enviar mensagem', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => window.aiCalls.filter(c => c.command === 'confirm_note' || c.command === 'submit_turn').length)).toBe(0);
+});
+
+test('an in-flight generation can be cancelled without retrying it', async ({ page }) => {
+  await prepareChat(page, '?hold');
+  await page.getByRole('button', { name: 'Confirmar somente esta operação de IA', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Projeto ativo', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Cancelar operação de IA', exact: true }).click();
+  await expect(page.getByText(/Cancelada; pode ter chegado/)).toBeVisible();
+  expect(await page.evaluate(() => window.aiCalls.filter(c => c.command === 'confirm_note').length)).toBe(1);
+});
+
+test('a new voice draft survives completion of the reviewed message', async ({ page }) => {
+  await page.goto('/tests/e2e/providerDraft.html');
+  await page.getByRole('combobox', { name: 'Destino da conversa', exact: true }).selectOption(id);
+  await page.getByRole('button', { name: 'Revisar envio ao modelo', exact: true }).click();
+  await page.getByRole('button', { name: 'Simular nova transcrição', exact: true }).click();
+  await page.getByRole('button', { name: 'Preparar confirmação de IA', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar somente esta operação de IA', exact: true }).click();
+  const draft = page.getByRole('textbox', { name: 'Mensagem para o provedor selecionado', exact: true });
+  await expect(draft).toBeEnabled();
+  await expect(draft).toHaveValue('Nova mensagem ditada e ainda não enviada');
 });

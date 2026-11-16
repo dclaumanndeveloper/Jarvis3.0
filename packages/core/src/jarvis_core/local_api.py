@@ -157,6 +157,8 @@ class LocalApiServer:
         def tick():
             self._expire_commands()
             self._expire_ai_reviews()
+            if self._ai_providers is not None:
+                self._ai_providers.drain_audit(self._runtime.record_scheduled_effect)
             if self._calendars is not None:
                 try: self._calendars.drain_audit(self._runtime.record_scheduled_effect)
                 except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
@@ -224,7 +226,8 @@ class LocalApiServer:
         if self._commands is not None:
             self._commands.discard_all()
         if self._ai_providers is not None:
-            self._ai_providers.discard()
+            self._ai_providers.close()
+            self._ai_providers.drain_audit(self._runtime.record_scheduled_effect)
             self._expire_ai_reviews()
         if self._research is not None:
             self._research.close()
@@ -391,6 +394,12 @@ class LocalApiServer:
                     if outer._page_monitors is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "page_monitors_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._page_monitors.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "page_monitors_project_changed"})
                     return self._json(HTTPStatus.OK, outer._page_monitors.status())
+                if route.path == "/v1/ai-providers/job":
+                    service = outer._ai_providers
+                    if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "ai_providers_unavailable"})
+                    if parse_qs(route.query).get("project_id") != [service.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "ai_project_changed"})
+                    service.drain_audit(outer._runtime.record_scheduled_effect)
+                    return self._json(HTTPStatus.OK, service.status())
                 if route.path == "/v1/ai-providers":
                     if outer._ai_providers is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "ai_providers_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._ai_providers.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "ai_project_changed"})
@@ -512,6 +521,8 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
                     return self._json(HTTPStatus.CREATED, {"id": project.id, "name": project.name})
                 if route.path == "/v1/projects/activate":
+                    if outer._ai_providers and outer._ai_providers.busy:
+                        return self._json(HTTPStatus.CONFLICT, {"error": "ai_job_in_progress"})
                     if outer._projects is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "projects_unavailable"})
                     payload = self._body()
@@ -522,6 +533,8 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
                     return self._json(HTTPStatus.OK, {"id": project.id, "name": project.name})
                 if route.path == "/v1/backups":
+                    if outer._ai_providers and outer._ai_providers.busy:
+                        return self._json(HTTPStatus.CONFLICT, {"error": "ai_job_in_progress"})
                     if outer._backups is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "backups_unavailable"})
                     if outer._apple_health and outer._apple_health.status()["busy"]:
@@ -602,7 +615,7 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_calendar_review", "message": "Revisão indisponível. Confira conta, Client ID desktop, permissões, datas/fuso, limite e validade da consulta. Nenhuma repetição automática."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/ai-providers/preview", "/v1/ai-providers/proposals", "/v1/ai-providers/discard"}:
+                if route.path in {"/v1/ai-providers/preview", "/v1/ai-providers/proposals", "/v1/ai-providers/discard", "/v1/ai-providers/cancel"}:
                     payload = self._body()
                     if payload is None: return
                     service = outer._ai_providers
@@ -610,6 +623,10 @@ class LocalApiServer:
                     if payload.get("project_id") != service.project_id: return self._json(HTTPStatus.CONFLICT, {"error": "ai_project_changed"})
                     try:
                         outer._expire_ai_reviews()
+                        if route.path.endswith("/cancel"):
+                            identifier = payload.get("job_id")
+                            if not isinstance(identifier, str): raise ValueError("Job inválido.")
+                            return self._json(HTTPStatus.OK, service.cancel(identifier))
                         if route.path.endswith("/discard"):
                             identifier_to_discard = payload.get("request_id")
                             if identifier_to_discard is not None and not isinstance(identifier_to_discard, str):
@@ -1163,6 +1180,8 @@ class LocalApiServer:
                 return self._json(HTTPStatus.OK, value)
 
             def _backup_restore(self) -> None:
+                if outer._ai_providers and outer._ai_providers.busy:
+                    return self._json(HTTPStatus.CONFLICT, {"error": "ai_job_in_progress"})
                 if outer._calendars and outer._calendars.status()["busy"]:
                     return self._json(HTTPStatus.CONFLICT, {"error": "calendar_job_in_progress"})
                 if outer._page_monitors and outer._page_monitors.status()["busy"]:
@@ -1250,7 +1269,7 @@ class LocalApiServer:
                 except (ValueError, RuntimeError, MemoryError, OSError, sqlite3.Error):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
                 outer._note_requests.pop(approval_id, None)
-                return self._json(HTTPStatus.OK, {"id": receipt.id, "state": receipt.state, "message": receipt.message})
+                return self._json(HTTPStatus.OK, {"id": receipt.id, "state": receipt.state, "message": receipt.message, "job_id": receipt.evidence.get("job_id")})
 
             def _create_delete_proposal(self) -> None:
                 payload = self._body()
