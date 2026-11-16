@@ -21,6 +21,8 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `defina o volume para 40`, `silencie o som`, `pausar música`, `tocar música nome` | Proposta de [volume e mídia](MEDIA_CONTROL.md), somente Windows |
 | `qual o volume`, `sessões de mídia` | Consulta local, somente Windows |
 | `abrir pasta downloads`, `abrir site github`, `tirar print`, `bloquear tela` | Proposta de [abrir, capturar ou bloquear](DESKTOP_OPEN.md), somente Windows |
+| `uso de cpu`, `uso de memória`, `espaço em disco`, `informações do sistema` | Consulta local somente leitura ([diagnóstico](SYSTEM_UTILITIES.md)) |
+| `criar timer 5 minutos`, `temporizador de 2 horas` | Proposta de lembrete da agenda `Temporizador de N unidade` ([temporizador](SYSTEM_UTILITIES.md)) |
 | `ajuda comandos` | Formatos disponíveis |
 
 Tarefas aceitam nome exato único ou ID/prefixo único de pelo menos seis

@@ -29,6 +29,8 @@ Teclas de mídia e a busca são apenas entregues ao sistema, sem efeito verifica
 Também no Windows, [abrir pastas, sites e aplicativos](docs/DESKTOP_OPEN.md) de listas
 fechadas, capturar a tela para a pasta Imagens e bloquear o computador seguem a
 mesma revisão; aberturas e bloqueio são entregues ao sistema, não verificados.
+Em **Conversa**, consultas de [diagnóstico local](docs/SYSTEM_UTILITIES.md) (CPU, memória, disco,
+resumo do sistema) são somente leitura, e `criar timer 5 minutos` vira um lembrete revisado da agenda.
 Em **Pesquisa**, [pesquisa web com fontes](docs/WEB_RESEARCH.md) é opt-in:
 SearXNG configurável e leitura de URLs HTTPS públicas, cada envio revisado e
 confirmado, resultados em RAM e cancelamento. Fontes já lidas podem ser

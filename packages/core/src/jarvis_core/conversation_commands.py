@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from .capabilities import CapabilityState
 from .desktop import APPS, FOLDERS, SITES, site_url
 from .receipts import EffectState, ExecutionReceipt
+from .system_info import format_report
 from .turns import ActionProposal
 
 
@@ -61,6 +62,32 @@ class ConversationCommands:
         ),
     )
     _MEDIA_READS = {"qual o volume", "qual é o volume", "qual e o volume", "volume atual"}
+    _SYSTEM_READS = {
+        "uso de cpu": "cpu",
+        "uso da cpu": "cpu",
+        "uso do processador": "cpu",
+        "uso de memória": "memory",
+        "uso de memoria": "memory",
+        "uso da memória": "memory",
+        "uso da memoria": "memory",
+        "memória ram": "memory",
+        "memoria ram": "memory",
+        "espaço em disco": "disk",
+        "espaco em disco": "disk",
+        "espaço livre em disco": "disk",
+        "espaco livre em disco": "disk",
+        "informações do sistema": "system",
+        "informacoes do sistema": "system",
+        "status do sistema": "system",
+    }
+    # Timer shortcut: rewritten to the reviewed agenda reminder, never a new effect.
+    _TIMER = re.compile(
+        r"(?:(?:crie|criar|inicie|iniciar|coloque|colocar|defina|definir)\s+(?:um\s+)?"
+        r"(?:timer|temporizador|cron[ôo]metro)\s+(?:(?:de|para|em)\s+)?|"
+        r"(?:timer|temporizador)\s+(?:de\s+)?)"
+        r"(\d+)\s+(segundos?|minutos?|horas?)",
+        re.I,
+    )
     _SESSION_READS = {
         "sessões de mídia",
         "sessoes de midia",
@@ -113,6 +140,8 @@ class ConversationCommands:
         "diminua o volume em 5; silencie o som; ative o som; sessões de mídia; pausar música; "
         "retomar música; próxima faixa; faixa anterior; pausar música em spotify; "
         "alternar reprodução; tocar música nome da faixa. "
+        "Diagnóstico local: uso de cpu; uso de memória; espaço em disco; informações do sistema. "
+        "Temporizador (lembrete da agenda): criar timer 5 minutos. "
         "Abrir (Windows): abrir pasta downloads; abrir último download; abrir site github; "
         "abrir site exemplo.com; abrir aplicativo calculadora; tirar print; bloquear tela. "
         "Uma ação por mensagem, sempre revisar e confirmar. Datas relativas usam o fuso informado. "
@@ -130,10 +159,11 @@ class ConversationCommands:
         clock=time.time,
         media=None,
         desktop=None,
+        system=None,
     ):
         self.project_id = workspace.name
         self.capabilities, self.notes, self.tasks, self.agenda = capabilities, notes, tasks, agenda
-        self.media, self.desktop = media, desktop
+        self.media, self.desktop, self.system = media, desktop, system
         self.clock, self._pending = clock, {}
 
     @staticmethod
@@ -156,6 +186,8 @@ class ConversationCommands:
             or self._screen_action(text) is not None
             or query in self._READS
             or query in self._MEDIA_READS
+            or query in self._SYSTEM_READS
+            or self._TIMER.fullmatch(query) is not None
             or query in self._SESSION_READS
             or query in {"ajuda comandos", "comandos locais", "sim", "confirmo", "pode executar"}
             or re.match(
@@ -170,6 +202,7 @@ class ConversationCommands:
             "agenda": self.agenda,
             "media": self.media,
             "desktop": self.desktop,
+            "system_info": self.system,
         }[capability]
         if (
             service is None
@@ -594,6 +627,9 @@ class ConversationCommands:
                 f"Consulta local, sem alterações: volume do sistema em {state['volume']}%, "
                 + ("som silenciado." if state["muted"] else "som ativo.")
             )
+        if query in self._SYSTEM_READS:
+            kind = self._SYSTEM_READS[query]
+            return format_report(kind, self._require("system_info").report(kind))
         if query in self._SESSION_READS:
             listing = self._require("media").sessions()
             rows = [
@@ -703,6 +739,12 @@ class ConversationCommands:
             return self._seal(capability, action, parameters, display, binding=binding)
         reminder = re.fullmatch(r"(?:lembre[- ]me|me lembre)(?: de)?\s+(.+)", text, re.I | re.S)
         command = "criar compromisso " + reminder[1] if reminder else text
+        timer = self._TIMER.fullmatch(query)
+        if timer:
+            amount = int(timer[1])
+            unit = timer[2].casefold().rstrip("s")
+            unit = unit if amount == 1 else unit + "s"
+            command = f"criar compromisso Temporizador de {amount} {unit} em {amount} {unit}"
         for original, canonical in {
             "criar": "criar",
             "cancelar": "cancelar",
