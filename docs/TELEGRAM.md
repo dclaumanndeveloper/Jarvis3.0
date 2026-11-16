@@ -35,6 +35,37 @@ confirmação, vai o texto revisado. A revisão vale cinco minutos, tem uso úni
 há no máximo cinco pendentes por projeto. Resumo vazio ou acima de 4096
 caracteres não é enviado nem cortado.
 
+## Envio automático de pendências novas
+
+Depois de conectar o bot, uma única autorização revisada permite que o Jarvis
+envie **sozinho**, a cada pendência nova da caixa de entrada, o título e o texto
+dela ao seu chat. É uma exceção deliberada à regra de uma confirmação por
+mensagem, pedida pelo proprietário do projeto e limitada assim:
+
+- **Origens à escolha:** lembretes da agenda e itens manuais; alertas de
+  [monitoramento de páginas](PAGE_MONITORING.md); prazos de tarefas. Nada além
+  da caixa de entrada é lido.
+- **Só o que é novo:** pendências que já existem no momento da autorização
+  entram numa linha de base e nunca são enviadas, mesmo se adiadas e reabertas
+  depois. Cada pendência é reservada antes do envio e sai no máximo uma vez.
+- **Limites:** de 1 a 24 horas (escolha no painel), no máximo **24 mensagens** e
+  **30 segundos** entre elas. A caixa é lida a cada 15 segundos, só com o
+  Jarvis aberto e o projeto ativo.
+- **Só nesta sessão:** a autorização vive na memória. Nada é gravado no projeto
+  nem no backup; reiniciar o Jarvis, conectar ou esquecer o bot, ou restaurar um
+  backup a encerra. Sair do painel não a encerra.
+- **Parar a qualquer momento:** **Parar envio automático** revoga na hora, sem
+  confirmação. Uma mensagem já em envio termina e tem seu recibo.
+- **Falha encerra tudo:** recusa do Telegram, cofre indisponível, leitura
+  inválida da caixa por três vezes ou resultado incerto encerram a autorização.
+  Não há nova tentativa nem reenvio.
+- **Auditoria:** cada envio gera um recibo (`confirmed` com o identificador da
+  mensagem) e o encerramento gera outro com a contagem. Nenhum guarda o texto.
+
+Para autorizar é preciso que a conexão tenha sido confirmada na sessão (conectar
+o bot ou **Consultar conexão no cofre**). Enquanto uma mensagem automática está
+sendo enviada, ações manuais do Telegram esperam alguns segundos.
+
 ## Recibos
 
 - **Enviado:** `confirmed` quando o Telegram responde com o identificador da
@@ -70,8 +101,10 @@ caracteres não é enviado nem cortado.
 
 ## Limitações
 
-- Sem envio automático: alertas de monitoramento de páginas, lembretes e o
-  resumo matinal do 2.0 não são encaminhados. Não há autorização por período.
+- O envio automático cobre só pendências novas da caixa de entrada. Não há
+  resumo matinal agendado, nem autorização que sobreviva a um reinício, nem
+  envio com o aplicativo fechado.
+- Alertas de conexão ou erro do próprio Jarvis não são encaminhados.
 - Um bot e um chat por projeto; sem grupos por nome, anexos, formatação ou
   mensagens livres digitadas.
 - Sem diagnóstico detalhado do canal: a recusa informa as causas prováveis, mas
@@ -84,6 +117,13 @@ Testes sintéticos (`packages/core/tests/test_telegram.py`) usam cofre, HTTP e
 worker falsos e cobrem validação e mascaramento do token, armazenamento só no
 cofre, isolamento por projeto, texto fixado na revisão, uso único, expiração,
 descarte, limites, classificação de recusa/incerteza, host e métodos fixos, e o
-fluxo pela API sem token em respostas, histórico ou auditoria. O painel passou
-por checagem de tipos e build. **Nenhuma conexão ou envio real foi feito**: bot,
+fluxo pela API sem token em respostas, histórico ou auditoria. O envio
+automático (`packages/core/tests/test_telegram_auto.py`) é testado com relógio,
+caixa e remetente falsos: validação de duração e origens, linha de base, envio
+único por pendência, filtro por origem e visibilidade, espaçamento e limite de
+24 mensagens, expiração, parada, recusa e resultado incerto sem nova tentativa,
+parada durante um envio, encerramento por troca de conexão ou restauração, e um
+caso com o `ProductivityHub` real e outro pela API local com o agendador do
+core, conferindo que texto e token não chegam à auditoria. O painel passou por
+checagem de tipos e build. **Nenhuma conexão ou envio real foi feito**: bot,
 cofre do sistema, rede e interface nativa não foram validados.

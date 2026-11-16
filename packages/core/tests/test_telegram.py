@@ -112,7 +112,12 @@ class TelegramServiceTests(TelegramCase):
         self.assertNotIn(TOKEN, json.dumps(dict(receipt.evidence)) + receipt.message)
         self.assertEqual(self.bot.calls[-1]["token"], TOKEN)
         self.assertEqual(self.apply(review).state, EffectState.FAILED)
-        self.assertEqual(self.telegram.status(), {"connection": "connected", "chat": "…4321", "pending": 0})
+        status = self.telegram.status()
+        self.assertEqual(
+            (status["connection"], status["chat"], status["pending"]), ("connected", "…4321", 0)
+        )
+        self.assertEqual(status["auto"]["state"], "idle")
+        self.assertFalse(status["auto"]["armed"])
         review = self.telegram.prepare("send_briefing", {})
         self.assertEqual(review["preview"]["text"], self.productivity.digest)
         # The reviewed text is what goes out, even if the local summary changes meanwhile.
