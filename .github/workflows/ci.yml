@@ -53,6 +53,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Install Chromium for synthetic browser tests
+        if: matrix.scope == 'frontend'
+        working-directory: apps/desktop
+        run: npx --no-install playwright install --with-deps chromium
       - name: Prepare assets for tauri-build
         if: matrix.scope == 'rust'
         # cargo check does not run beforeBuildCommand. It needs frontendDist to exist.
@@ -71,6 +75,16 @@ jobs:
           else
             echo 'Setup failed before verification; this job is not validated.' >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Preserve verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: evidence-${{ matrix.scope }}-${{ matrix.os }}
+          path: .artifacts/
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: warn
 
   agentic-gate:
     name: Agentic gate

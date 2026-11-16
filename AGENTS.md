@@ -42,6 +42,8 @@ se impedirem uma verificação, registre a limitação, não invente aprovação
 
 ## Processo de mudança
 
+- Crie uma branch nova por entrega; não reutilize branch de PR já mergeado.
+- Claude usa `CLAUDE.md` apenas como ponte para este contrato canônico.
 - Mudanças pequenas, autocontidas e rastreáveis em branch/PR; sem commits diretos
   em main. Não refatore arquivos inteiros em uma entrega funcional sem necessidade.
 - Não gere lockfiles à mão. Python: `uv lock`; frontend: npm; Rust: Cargo.
@@ -60,6 +62,15 @@ se impedirem uma verificação, registre a limitação, não invente aprovação
   execução funcional; TypeScript/Vite não valida Rust; cargo check não valida GUI.
 - CI Linux/Windows e `Agentic gate` precisam passar antes de merge. Não ignore
   falha, não use bypass administrativo e não reduza gates para produzir verde.
+- Registre e resolva comentários de revisão antes de merge. Não exija aprovação
+  de outra conta quando o usuário autorizou merge pelos agentes.
+- Execute `python scripts/merge_readiness.py NUMERO_DO_PR` imediatamente antes
+  do merge e use `--match-head-commit` com o SHA verificado. O script apenas lê;
+  não substitui o ruleset do GitHub nem concede autorização de merge.
+- Após merge, acompanhe a CI de main no SHA mergeado até sucesso antes de declarar
+  a entrega concluída. Apague somente a branch criada nesta entrega, local e remota.
+- Comandos executados fora das versões fixadas não comprovam o contrato. O resumo
+  da CI e seus artefatos são evidência; checkboxes antigos de PR não substituem CI.
 - Só publique/mergeie com autoridade do usuário. Se testes estiverem proibidos,
   não chame uma entrega de validada por testes nem contorne um gate que os exige.
 - Feche com resumo, link do PR, evidências e pendências reais; nunca prometa

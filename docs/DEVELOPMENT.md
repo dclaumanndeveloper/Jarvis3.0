@@ -79,10 +79,14 @@ Quando autorizado, habilite explicitamente as suítes existentes:
 python scripts/dev.py check --tests
 ```
 
-Isso acrescenta unittest do core, testes Node de módulos do frontend e, no
-escopo Rust, `cargo test --locked voice_` (preferências e workers de voz com
-processos simulados: concorrência, cancelamento, timeout, saída e limpeza).
-Não é uma suíte Rust geral nem E2E de GUI/modelo/hardware. Não use `--tests` se o
+Isso acrescenta unittest do core, testes Node e Playwright/Chromium do frontend
+e, no escopo Rust, `cargo test --locked --all-targets`. O navegador usa IPC
+simulado e dados fictícios: inicialização, confirmação, descarte e resposta
+incerta. Não valida o binário Tauri, modelos, contas ou hardware reais.
+Instale o navegador uma vez dentro de `apps/desktop`:
+`npx --no-install playwright install chromium`. Em Linux, bibliotecas do sistema
+podem exigir instalação pelo administrador (`playwright install-deps chromium`).
+Não use `--tests` se o
 usuário proibiu sua execução. O script não altera essa preferência silenciosamente.
 Relatórios por comando/escopo em `.artifacts/` listam os subprocessos e seus
 resultados; não são dados pessoais nem devem ser commitados. Erros retornam
@@ -123,6 +127,10 @@ habilitados explicitamente na CI. Jobs têm timeout e permissão somente leitura
 não usam dados pessoais, secrets de provedores nem `pull_request_target`.
 Actions estão fixadas por SHA. O job final **Agentic gate** só passa se todos os
 seis jobs passarem; falhas/cancelamentos não são sucesso.
+Cada job publica o relatório JSON e, para frontend, relatório e diagnósticos de
+navegador em artefatos `evidence-<scope>-<os>`, retidos por sete dias. O resumo
+do run e esses artefatos são a evidência automática; checkboxes de PR podem
+ficar antigos e não substituem o estado do SHA atual.
 
 **Atenção: workflow não equivale a proteção do branch.** Um administrador precisa
 ativar em Settings → Rules → Rulesets, para `main`:
@@ -131,6 +139,26 @@ ativar em Settings → Rules → Rulesets, para `main`:
 2. exigir status check **Agentic gate**, com branch atualizado antes do merge;
 3. bloquear force push e exclusão de main;
 4. não conceder bypass automático aos agentes.
+
+Mantenha **Required approvals = 0**, conforme autorização do proprietário para
+merge pelos agentes; habilite **Require conversation resolution before merging**
+no ruleset. Em Settings → General → Pull Requests, habilite **Automatically
+delete head branches**. A integração usada nesta entrega recebeu HTTP 403 ao
+tentar aplicar essas duas opções: elas continuam pendentes de um administrador.
+O workflow versionado não concede essa permissão nem comprova que foram ativadas.
+
+Use uma branch nova por entrega. Antes do merge confira todos os jobs no SHA
+atual e resolva os comentários. Depois do merge confira também a execução de
+main no SHA mergeado; só então declare concluído. Apague a branch criada na
+entrega, local e remotamente, verificando eventual exclusão automática. Preserve
+branches de outros trabalhos. `CLAUDE.md` referencia `AGENTS.md`, sem duplicar
+instruções; builds e testes diretos via npm também rejeitam versões divergentes.
+Com `gh` autenticado, execute `python scripts/merge_readiness.py NUMERO_DO_PR`:
+ele recusa CI incompleta, PR desatualizado e comentários não resolvidos, sem
+exigir aprovação de outro usuário. O comando é somente leitura e falha fechado
+se não conseguir verificar todos os resultados. Use o SHA retornado em
+`gh pr merge NUMERO_DO_PR --squash --match-head-commit SHA`. Ainda é necessário
+ativar a regra de resolução no servidor para aplicá-la a outros clientes.
 
 A matriz passou no PR #69. Após ativação pelo proprietário em 7 de novembro de
 2026, a API confirmou o ruleset `check` **Active**, aplicado à branch padrão,
