@@ -1,4 +1,4 @@
-"""Reviewed Telegram bot connection and one-off sends through a bounded worker."""
+"""Reviewed Telegram bot connection, one-off sends and a period-bound send grant."""
 
 import hashlib
 import json
@@ -10,9 +10,15 @@ from copy import deepcopy
 
 from .capabilities import CapabilityState
 from .receipts import EffectState, ExecutionReceipt
+from .telegram_auto import MAX_MESSAGES, MIN_SPACING, TelegramAuto, validate
 from .telegram_worker import CHAT, TOKEN, valid_text
 
-ACTIONS = ("connect", "disconnect", "send_test", "send_briefing")
+ACTIONS = ("connect", "disconnect", "send_test", "send_briefing", "authorize")
+KIND_LABELS = {
+    "manual": "lembretes da agenda e itens manuais",
+    "page_monitor": "alertas de monitoramento de páginas",
+    "task": "prazos de tarefas",
+}
 TEST_TEXT = "Mensagem de teste do Jarvis 3.0. Se você a recebeu, o envio revisado funciona."
 REASONS = {
     "absent": "Conexão ausente neste projeto; conecte o bot antes de enviar. Nada foi enviado.",
@@ -75,19 +81,43 @@ class Telegram:
     the OS vault and is read exclusively by the worker.
     """
 
-    def __init__(self, workspace, capabilities, productivity, *, worker=run_telegram_worker):
+    def __init__(
+        self,
+        workspace,
+        capabilities,
+        productivity,
+        *,
+        worker=run_telegram_worker,
+        clock=time.time,
+        auto_poll=None,
+        auto_spacing=None,
+    ):
         if not workspace.is_absolute():
             raise ValueError("Projeto deve ser absoluto.")
         self.workspace, self.project_id = str(workspace), workspace.name
         self.capabilities, self.productivity, self._worker = capabilities, productivity, worker
         self._pending, self._connection, self._chat = {}, "unknown", ""
+        options = {}
+        if auto_poll is not None:
+            options["poll"] = auto_poll
+        if auto_spacing is not None:
+            options["spacing"] = auto_spacing
+        self.auto = TelegramAuto(productivity, self._send_text, clock=clock, **options)
+
+    def _send_text(self, text):
+        return self._worker({"workspace": self.workspace, "action": "send", "text": text})
 
     def _require(self):
         if self.capabilities.status("telegram").state is not CapabilityState.READY:
             raise ValueError("Telegram indisponível.")
 
     def status(self):
-        return {"connection": self._connection, "chat": self._chat, "pending": len(self._pending)}
+        return {
+            "connection": self._connection,
+            "chat": self._chat,
+            "pending": len(self._pending),
+            "auto": self.auto.status(),
+        }
 
     def _remember(self, result):
         connected, chat = result.get("connected"), result.get("chat")
@@ -98,6 +128,8 @@ class Telegram:
     def check(self):
         """Explicit, read-only vault probe; no network and no secret returned."""
         self._require()
+        if self.auto.busy:
+            raise ValueError("Envio automático em andamento; aguarde alguns segundos.")
         try:
             self._remember(self._worker({"workspace": self.workspace, "action": "probe"}))
         except TelegramError as error:
@@ -130,6 +162,30 @@ class Telegram:
                 token="…" + token.strip()[-4:],
                 effect="Consulta o Telegram para validar o token e guarda token e chat no "
                 "cofre do sistema, somente para este projeto. Nenhuma mensagem é enviada.",
+            )
+        elif action == "authorize":
+            if self._connection != "connected":
+                raise ValueError(
+                    "Conecte o bot ou consulte a conexão guardada antes de autorizar o envio automático."
+                )
+            hours, kinds = validate(payload.get("hours"), payload.get("kinds"))
+            request.update(action="auto", hours=hours, kinds=list(kinds))
+            preview.update(
+                hours=hours,
+                kinds=list(kinds),
+                chat=self._chat,
+                effect="Por até {} h a partir da confirmação, o título e o texto de cada pendência "
+                "NOVA de {} serão enviados sozinhos ao chat acima, no máximo {} mensagens e com "
+                "{} s entre elas. Pendências que já existem agora nunca são enviadas. A "
+                "autorização vale só nesta sessão: reiniciar o Jarvis, trocar a conexão ou "
+                "restaurar um backup a encerra, e você pode pará-la a qualquer momento. Cada envio "
+                "tem recibo e auditoria, sem o texto. Recusa ou resultado incerto encerra tudo, "
+                "sem nova tentativa.".format(
+                    hours,
+                    ", ".join(KIND_LABELS[kind] for kind in kinds),
+                    MAX_MESSAGES,
+                    int(MIN_SPACING),
+                ),
             )
         elif action == "disconnect":
             request.update(action="forget")
@@ -184,6 +240,7 @@ class Telegram:
             "disconnect": "esquecer a conexão guardada",
             "send_test": "enviar a mensagem de teste",
             "send_briefing": "enviar o resumo local revisado",
+            "authorize": "autorizar o envio automático de pendências novas, nos limites revisados",
         }
         return (
             f"Telegram revisado: {labels[self._draft(parameters)['action']]}. "
@@ -193,6 +250,42 @@ class Telegram:
     def discard(self):
         """Drop every review; sealed tokens are released with them."""
         self._pending.clear()
+
+    def auto_stop(self):
+        """Revoke the send grant at once; revoking permission needs no confirmation."""
+        self._require()
+        self.auto.stop()
+        return self.status()
+
+    def reset(self):
+        """Restore/switch: drop reviews and end any grant that referred to the old data."""
+        self.discard()
+        self.auto.stop("dados do projeto restaurados")
+
+    def close(self):
+        self.discard()
+        self.auto.close()
+
+    def drain_audit(self, record):
+        self.auto.drain_audit(record)
+
+    def _authorize(self, item, skipped):
+        request = item["request"]
+        try:
+            if self._connection != "connected":
+                raise ValueError("Conexão do bot não confirmada nesta sessão. Nada foi autorizado.")
+            grant = self.auto.arm(request["hours"], request["kinds"])
+        except ValueError as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+        finally:
+            request.clear()
+        return ExecutionReceipt(
+            EffectState.CONFIRMED,
+            f"Envio automático autorizado por até {grant['hours']} h para pendências novas de: "
+            + ", ".join(KIND_LABELS[kind] for kind in grant["kinds"])
+            + ". Vale só nesta sessão; nenhuma mensagem foi enviada agora.",
+            {"state_verified": True, "kind": "authorize", "hours": grant["hours"]},
+        )
 
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
@@ -205,10 +298,20 @@ class Telegram:
         except (ValueError, TypeError, KeyError) as error:
             return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
         action = item["action"]
+        if action == "authorize":
+            return self._authorize(item, skipped)
+        if self.auto.busy:
+            item["request"].clear()
+            return ExecutionReceipt(
+                EffectState.FAILED,
+                "Envio automático em andamento; aguarde alguns segundos. Nada foi feito.",
+                skipped,
+            )
         try:
             result = self._worker(item["request"])
             if action in {"connect", "disconnect"}:
                 self._remember(result)
+                self.auto.stop("conexão do bot alterada")
                 return ExecutionReceipt(
                     EffectState.CONFIRMED,
                     "Bot validado e conexão guardada no cofre do sistema."

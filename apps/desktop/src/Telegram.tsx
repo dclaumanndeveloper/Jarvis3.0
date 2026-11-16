@@ -2,15 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal } from "./core";
 
-type Action = "connect" | "disconnect" | "send_test" | "send_briefing";
-type Status = { connection: "unknown" | "connected" | "absent"; chat: string; pending: number };
-type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: Action; chat?: string; token?: string; text?: string; effect: string } };
-const actions: Record<Action, string> = { connect: "Conectar bot", disconnect: "Esquecer conexão", send_test: "Enviar mensagem de teste", send_briefing: "Enviar resumo local" };
+type Action = "connect" | "disconnect" | "send_test" | "send_briefing" | "authorize";
+type Kind = "manual" | "page_monitor" | "task";
+type Auto = { state: string; armed: boolean; until: number; remaining: number; sent: number; kinds: Kind[] };
+type Status = { connection: "unknown" | "connected" | "absent"; chat: string; pending: number; auto: Auto };
+type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: Action; chat?: string; token?: string; text?: string; hours?: number; kinds?: Kind[]; effect: string } };
+const actions: Record<Action, string> = { connect: "Conectar bot", disconnect: "Esquecer conexão", send_test: "Enviar mensagem de teste", send_briefing: "Enviar resumo local", authorize: "Autorizar envio automático" };
+const kindLabels: Record<Kind, string> = { manual: "Lembretes da agenda e itens manuais", page_monitor: "Alertas de monitoramento de páginas", task: "Prazos de tarefas" };
+const autoStates: Record<string, string> = { idle: "Sem autorização", armed: "Autorizado", stopped: "Parado", expired: "Período concluído", exhausted: "Limite de mensagens atingido", uncertain: "Encerrado por resultado incerto" };
 const connections = { unknown: "Não consultada nesta sessão", connected: "Conexão guardada no cofre", absent: "Sem conexão guardada" };
 
 export function Telegram({ projectId }: { projectId: string }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [token, setToken] = useState(""), [chatId, setChatId] = useState("");
+  const [hours, setHours] = useState(24), [kinds, setKinds] = useState<Kind[]>([]);
   const [review, setReview] = useState<Review | null>(null), [approval, setApproval] = useState<NoteProposal | null>(null);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [notice, setNotice] = useState("");
   const [deadline, setDeadline] = useState(0), [now, setNow] = useState(Date.now);
@@ -22,8 +27,9 @@ export function Telegram({ projectId }: { projectId: string }) {
   }
   useEffect(() => {
     mounted.current = true; void refresh();
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => { mounted.current = false; clearInterval(timer); void api("discard").catch(() => {}); };
+    const timer = setInterval(() => { setNow(Date.now()); void refresh(); }, 5000);
+    const clock = setInterval(() => setNow(Date.now()), 1000);
+    return () => { mounted.current = false; clearInterval(timer); clearInterval(clock); void api("discard").catch(() => {}); };
   }, [projectId]);
   async function run(task: () => Promise<void>) {
     if (locked.current) return;
@@ -57,9 +63,20 @@ export function Telegram({ projectId }: { projectId: string }) {
       <fieldset disabled={blocked}><legend>Bot e chat</legend><label>Token do bot<input type="password" value={token} maxLength={80} autoComplete="new-password" onChange={event => setToken(event.target.value)} /></label><label>ID numérico do chat<input value={chatId} maxLength={21} inputMode="numeric" autoComplete="off" onChange={event => setChatId(event.target.value)} /></label>
         <button disabled={!token.trim() || !chatId.trim()} onClick={() => void prepare("connect", { token, chat_id: chatId })}>Revisar conexão do bot</button></fieldset>
     </details>
+    <details><summary>Envio automático de pendências novas</summary>
+      <p>Uma única autorização, só nesta sessão, envia sozinha ao seu chat o título e o texto das pendências novas da caixa de entrada. Pendências que já existem agora nunca são enviadas. Máximo de 24 mensagens, 30 segundos entre elas e até 24 horas. Reiniciar o Jarvis, trocar a conexão ou restaurar um backup encerra a autorização, e você pode parar a qualquer momento. Resumo matinal não faz parte deste recorte.</p>
+      <p role="status">{status ? `${autoStates[status.auto.state] ?? status.auto.state}${status.auto.armed ? ` · até ${new Date(status.auto.until * 1000).toLocaleString()} · ${status.auto.sent} enviada(s), ${status.auto.remaining} restante(s)` : ""}` : "Consultando…"}</p>
+      <fieldset disabled={blocked || !!status?.auto.armed || status?.connection !== "connected"}><legend>Origens e duração</legend>
+        {(Object.keys(kindLabels) as Kind[]).map(kind => <label className="toggle" key={kind}><input type="checkbox" checked={kinds.includes(kind)} onChange={event => setKinds(event.target.checked ? [...kinds, kind] : kinds.filter(value => value !== kind))} />{kindLabels[kind]}</label>)}
+        <label>Duração<select value={hours} onChange={event => setHours(Number(event.target.value))}>{[1, 4, 12, 24].map(value => <option key={value} value={value}>{value} hora{value > 1 ? "s" : ""}</option>)}</select></label>
+        <button disabled={!kinds.length} onClick={() => void prepare("authorize", { hours, kinds })}>Revisar autorização</button></fieldset>
+      {status?.connection !== "connected" && <p>Conecte o bot ou consulte a conexão guardada para liberar esta autorização.</p>}
+      {status?.auto.armed && <button className="danger" disabled={busy} onClick={() => void run(async () => { const next = await api<Status>("auto_stop"); if (mounted.current) { setStatus(next); setNotice("Envio automático parado. Mensagens já enviadas não são desfeitas."); } })}>Parar envio automático</button>}
+    </details>
     {review && <div className="proposal" aria-label="Revisão do Telegram"><h3>{actions[review.preview.action]}</h3>
       {review.preview.chat && <p>Chat: {review.preview.chat}{review.preview.token ? ` · token ${review.preview.token}` : ""}</p>}
       {review.preview.text && <pre className="note-content">{review.preview.text}</pre>}
+      {review.preview.kinds && <p>Origens: {review.preview.kinds.map(kind => kindLabels[kind]).join("; ")} · duração {review.preview.hours} h</p>}
       <p>{review.preview.effect}</p>
       <p>{expired ? "Revisão expirada. Descarte e prepare outra." : `Validade aproximada: ${Math.max(0, Math.ceil((deadline - now) / 1000))} segundos.`}</p>
       {!approval && <button disabled={busy || expired || uncertain} onClick={() => void run(async () => { const next = await api<NoteProposal>("propose", { request_id: review.request_id, payload_hash: review.payload_hash }); if (mounted.current) setApproval(next); })}>Preparar confirmação</button>}
