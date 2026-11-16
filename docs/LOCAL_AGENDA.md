@@ -22,6 +22,8 @@ determinístico, sem IA. Exemplos:
 
 - `minha agenda` / `listar compromissos` (somente consulta);
 - `criar compromisso beber água em 2 minutos` (também segundos/horas);
+- `criar timer 5 minutos` (atalho: vira `criar compromisso Temporizador de 5 minutos em 5 minutos`,
+  com a mesma revisão e os mesmos limites; ver [utilitários](SYSTEM_UTILITIES.md));
 - `criar compromisso revisar agenda toda segunda às 09:00`;
 - `criar compromisso revisar agenda todo dia às 09:00` / `dias úteis às 09:00`;
 - `criar compromisso reunião para 2030-02-01 às 14:00`;
