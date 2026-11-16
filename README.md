@@ -89,6 +89,8 @@ limites documentados. Veja o estado verificado em
   cálculos restritos;
 - IA opcional com Ollama em loopback, sem ferramentas ou acesso automático a
   arquivos, rede ou automações;
+- perfis de IA por projeto para Ollama/llama.cpp/OpenAI/NVIDIA NIM, com escolha
+  explícita na conversa, revisão por envio e chave cloud somente no cofre;
 - notas, tarefas locais, prazos, agenda por data, alertas e rotinas simples,
   sempre com proposta e confirmação antes da escrita;
 - memória local textual de notas, tarefas e conversas: busca, seleção,
@@ -138,9 +140,15 @@ cd apps\desktop
 npm run tauri dev
 ```
 
-## Recursos opcionais locais
+## Recursos opcionais
 
 ### IA local — Ollama
+
+Para vários modelos/destinos, veja [Provedores de IA](docs/AI_PROVIDERS.md):
+**Sistema → Provedores de IA** cadastra perfis por projeto de Ollama, servidor
+llama.cpp, OpenAI ou NVIDIA NIM. Na **Conversa**, selecione o destino e revise
+cada envio. Cloud exige chave no cofre e confirmação; não há fallback automático.
+Pesquisa, reuniões e memória continuam no fluxo local descrito abaixo.
 
 Instale o [Ollama](https://ollama.com/), baixe um modelo e inicie o serviço:
 

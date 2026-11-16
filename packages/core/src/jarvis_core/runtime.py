@@ -86,10 +86,10 @@ class CoreRuntime:
     def recent_messages(self, limit: int = 100) -> tuple[ConversationMessage, ...]:
         return self._store.recent_messages(limit)
 
-    def process_local_reply(self, text: str, content: str) -> ConversationResult:
-        """Record a native router reply without invoking any model."""
+    def process_local_reply(self, text: str, content: str, *, kind: str = "deterministic") -> ConversationResult:
+        """Record supplied text without invoking a model or the command router."""
         turn = self.receive(text)
-        response = ConversationMessage(turn.id, ConversationRole.ASSISTANT, content)
+        response = ConversationMessage(turn.id, ConversationRole.ASSISTANT, content, kind)
         responded = Turn(turn.text, TurnStatus.RESPONDED, turn.id)
         self._store.complete_conversation(responded, (ConversationMessage(turn.id, ConversationRole.USER, turn.text), response))
         self._turns[turn.id] = responded

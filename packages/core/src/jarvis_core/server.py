@@ -20,6 +20,7 @@ from .tasks import LocalTaskExecutor
 from .backups import LocalBackupService
 from .routines import LocalRoutineExecutor
 from .ollama import OllamaClient, OllamaError
+from .ai_providers import AIProviders
 from .conversation import DeterministicResponder, LocalAIResponder
 from .memory import LocalMemoryIndex
 from .projects import ProjectCatalog
@@ -94,6 +95,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime = CoreRuntime(capabilities, store=SQLiteRuntimeStore(workspace / "runtime.sqlite3"), responder=responder)
     local_ai = LocalAISettings(settings, runtime, capabilities)
     local_ai.apply()
+    capabilities.publish(CapabilityStatus("ai_providers", CapabilityState.READY, "Perfis por projeto; configuração e cada geração exigem revisão. Nenhum provedor cloud é consultado ao iniciar."))
+    ai_providers = AIProviders(workspace, capabilities, runtime)
+    runtime.register_executor("ai_providers", ai_providers)
     runtime.register_executor("meetings", Meetings(workspace / "meetings", local_ai))
     notes = LocalNoteExecutor(workspace / "notes")
     tasks = LocalTaskExecutor(workspace / "tasks")
@@ -178,6 +182,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         page_monitors=page_monitors,
         calendars=calendars,
         telegram=telegram,
+        ai_providers=ai_providers,
         commands=commands,
     )
     server.start()
