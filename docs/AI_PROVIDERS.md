@@ -50,6 +50,9 @@ controles de navegação/troca de projeto ficam bloqueados. Após confirmar não
 cancelamento remoto: o worker tem limite total de 35 segundos; fechar o app ou
 perder a resposta pode deixar envio/cobrança incertos. Nessa situação confira
 histórico e provedor antes de preparar outro envio. Não há retry automático.
+Uma recusa de geração não prova que o texto ficou neste computador: a
+requisição pode ter chegado ao provedor antes da recusa. Se o recibo confirma
+a operação e só a atualização do painel falha, a UI preserva a confirmação.
 
 ## Protocolos e fronteiras
 

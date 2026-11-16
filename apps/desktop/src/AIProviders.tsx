@@ -55,7 +55,8 @@ function useProviders(projectId: string, onFinished?: (receipt: NoteReceipt, act
       setNotice(receipt.message);
       if (receipt.state === "confirmed") {
         pending.current = null; setReview(null); setApproval(null);
-        await load(); await onFinished?.(receipt, review?.preview.action ?? "");
+        try { await onFinished?.(receipt, review?.preview.action ?? ""); await load(); }
+        catch { if (active.current) setNotice("Operação confirmada, mas o painel não pôde ser atualizado. Confira o histórico antes de repetir."); }
       }
     });
   }

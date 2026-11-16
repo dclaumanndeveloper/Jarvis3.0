@@ -13,7 +13,10 @@ test.beforeEach(async ({ page }) => {
       window.aiCalls.push({ command, args });
       if (command === 'ai_providers') {
         const p = args.parameters;
-        if (args.action === 'read') return structuredClone(config);
+        if (args.action === 'read') {
+          if (location.search.includes('refresh_failed') && window.aiCalls.some(c => c.command === 'confirm_note')) throw Error('Synthetic refresh failure after confirmed operation');
+          return structuredClone(config);
+        }
         if (args.action === 'discard') return { message: 'discarded' };
         if (args.action === 'preview') {
           review = { ...p };
@@ -90,6 +93,15 @@ test('lost cloud response blocks a second confirmation', async ({ page }) => {
   await confirm.click();
   await expect(confirm).toBeDisabled();
   await expect(page.getByText(/Resposta perdida\. A operação pode ter ocorrido/)).toBeVisible();
+  expect(await page.evaluate(() => window.aiCalls.filter(c => c.command === 'confirm_note').length)).toBe(1);
+});
+
+test('a confirmed send remains confirmed when refreshing the panel fails', async ({ page }) => {
+  await prepareChat(page, '?refresh_failed');
+  await page.getByRole('button', { name: 'Confirmar somente esta operação de IA', exact: true }).click();
+  await expect(page.getByText('Resposta cloud fictícia', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Operação confirmada, mas o painel não pôde ser atualizado/)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Mensagem para o provedor selecionado', exact: true })).toHaveValue('');
   expect(await page.evaluate(() => window.aiCalls.filter(c => c.command === 'confirm_note').length)).toBe(1);
 });
 
