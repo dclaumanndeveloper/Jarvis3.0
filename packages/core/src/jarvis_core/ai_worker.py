@@ -1,0 +1,182 @@
+"""One bounded vault or inference operation. No tools, retries or fallback."""
+
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+from threading import Timer
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+from .ai_protocol import CLOUD, KEY, SYSTEM, endpoint, profile, text
+
+_STATE = {"applied": False}
+
+
+class Refused(ValueError):
+    pass
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise OSError("Redirecionamento recusado.")
+
+
+def service(workspace, value):
+    if not isinstance(workspace, str) or not Path(workspace).is_absolute():
+        raise Refused("Projeto inválido.")
+    return (
+        "Jarvis3.AI."
+        + hashlib.sha256(str(Path(workspace).resolve()).encode()).hexdigest()
+        + "."
+        + value["provider"]
+        + "."
+        + value["id"]
+    )
+
+
+def backend():
+    from .calendar_auth import CalendarVault
+
+    try:
+        return CalendarVault.backend()
+    except Exception:
+        raise Refused(
+            "Cofre do sistema indisponível. Instale o extra ai e habilite o cofre; "
+            "não há arquivo de chaves."
+        ) from None
+
+
+def infer(value, prompt, key="", *, opener=None):
+    value, prompt = profile(value), text(prompt)
+    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]
+    payload = {"model": value["model"], "messages": messages, "stream": False}
+    if value["provider"] == "ollama":
+        # Refuse Ollama remote aliases using the server's own metadata before sending text.
+        from .ollama import OllamaClient
+
+        OllamaClient(value["url"], value["model"], timeout_s=5).text_identity()
+        payload["options"] = {"num_predict": 1024}
+        payload["keep_alive"] = 0
+    else:
+        payload["max_completion_tokens" if value["provider"] == "openai" else "max_tokens"] = 1024
+        if value["provider"] == "openai":
+            payload["store"] = False
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if value["provider"] in CLOUD:
+        if not isinstance(key, str) or not KEY.fullmatch(key):
+            raise Refused("Chave ausente ou inválida no cofre deste perfil.")
+        headers["Authorization"] = "Bearer " + key
+    request = Request(
+        endpoint(value), data=json.dumps(payload).encode(), headers=headers, method="POST"
+    )
+    _STATE["applied"] = True
+    try:
+        with (opener or build_opener(ProxyHandler({}), NoRedirect())).open(
+            request, timeout=15
+        ) as response:
+            raw = response.read(65537)
+    except HTTPError as error:
+        with error:
+            if error.code in {400, 401, 403, 404, 422}:
+                _STATE["applied"] = False
+                raise Refused(
+                    "Provedor recusou o pedido. Confira chave, modelo e compatibilidade; "
+                    "sem fallback."
+                ) from None
+        raise OSError("Provedor") from None
+    data = json.loads(raw) if len(raw) <= 65536 else None
+    if value["provider"] == "ollama":
+        message = data.get("message") if isinstance(data, dict) else None
+        finished = (
+            isinstance(data, dict)
+            and data.get("done") is True
+            and data.get("done_reason") == "stop"
+        )
+    else:
+        choices = data.get("choices") if isinstance(data, dict) else None
+        choice = (
+            choices[0]
+            if isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict)
+            else {}
+        )
+        message, finished = choice.get("message"), choice.get("finish_reason") == "stop"
+    content = message.get("content") if isinstance(message, dict) else None
+    if (
+        not finished
+        or not isinstance(content, str)
+        or not content.strip()
+        or len(content) > 9500
+        or message.get("tool_calls")
+        or message.get("function_call")
+        or message.get("refusal")
+        or message.get("role") != "assistant"
+    ):
+        raise OSError("Resposta incompleta, com ferramentas ou incompatível.")
+    return content.strip().replace(key, "[chave removida]") if key else content.strip()
+
+
+def operate(request, *, vault=None, http=infer):
+    _STATE["applied"] = False
+    if not isinstance(request, dict) or request.get("action") not in {"save", "forget", "generate"}:
+        raise Refused("Operação inválida.")
+    action = request["action"]
+    expected = {"workspace", "profile", "action"} | (
+        {"key"} if action == "save" else {"text"} if action == "generate" else set()
+    )
+    if set(request) != expected:
+        raise Refused("Pedido inválido.")
+    value = profile(request["profile"])
+    name = service(request["workspace"], value)
+    cloud = value["provider"] in CLOUD
+    if action == "generate":
+        prompt = text(request["text"])
+        key = (vault or backend()).get_password(name, "api-key") if cloud else ""
+        if cloud and (not isinstance(key, str) or not KEY.fullmatch(key)):
+            raise Refused(
+                "Chave ausente no cofre deste perfil. Cadastre-a em Sistema → Provedores de IA."
+            )
+        return {"ok": True, "text": http(value, prompt, key)}
+    if not cloud:
+        raise Refused("Este provedor local não usa chave.")
+    vault = vault or backend()
+    if action == "save":
+        key = request["key"] or vault.get_password(name, "api-key")
+        if not isinstance(key, str) or not KEY.fullmatch(key):
+            raise Refused("Informe uma chave válida para cadastrar este perfil cloud.")
+        _STATE["applied"] = True
+        vault.set_password(name, "api-key", key)
+        if vault.get_password(name, "api-key") != key:
+            raise OSError("Cofre")
+    else:
+        if vault.get_password(name, "api-key") is not None:
+            _STATE["applied"] = True
+            vault.delete_password(name, "api-key")
+        if vault.get_password(name, "api-key") is not None:
+            raise OSError("Cofre")
+    return {"ok": True}
+
+
+def main():
+    Timer(40, lambda: os._exit(124)).start()
+    try:
+        raw = sys.stdin.buffer.read(65537)
+        if len(raw) > 65536:
+            raise Refused("Pedido excessivo.")
+        result = operate(json.loads(raw))
+    except Refused as error:
+        result = {"ok": False, "applied": False, "message": str(error)}
+    except Exception:
+        result = {
+            "ok": False,
+            "applied": _STATE["applied"],
+            "message": "Operação de IA interrompida; não repita automaticamente.",
+        }
+    sys.stdout.write(json.dumps(result))
+    sys.stdout.flush()
+    os._exit(0 if result["ok"] else 1)
+
+
+if __name__ == "__main__":
+    main()

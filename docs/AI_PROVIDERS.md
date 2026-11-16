@@ -1,0 +1,138 @@
+# Provedores e destino da conversa
+
+Em **Sistema → Provedores de IA**, cadastre até oito perfis por projeto. Cada
+perfil tem nome, provedor, identificador exato do modelo e destino. Esta fase
+oferece Ollama e llama.cpp locais, OpenAI e NVIDIA NIM hospedada. Não há escolha
+por IA, balanceamento, fallback ou troca de provedor após uma falha.
+
+## Configurar e testar
+
+1. Abra **Cadastrar perfil**, informe nome, modelo e provedor. Cloud tem destino
+   HTTPS fixo; os locais aceitam somente HTTP em `127.0.0.1` ou `[::1]`, sem
+   caminho, credenciais, query ou fragmento.
+2. Para cloud, informe a chave no campo protegido. Revise o cadastro, prepare a
+   confirmação e confirme. A chave é liberada do campo após preparar a revisão,
+   fica em RAM por até cinco minutos e só vai ao cofre durante a confirmação.
+   Em edição, chave vazia mantém a existente. Para trocar provedor, crie outro
+   perfil. Salvar não valida a chave pela rede.
+3. **Revisar teste** mostra a frase fixa de teste e o destino. Só confirmar faz
+   uma geração real; pode haver cobrança. Não lista modelos nem envia histórico.
+4. **Usar como padrão** altera somente a seleção inicial da conversa. Não ativa
+   serviços, não inicia modelos e não autoriza uma requisição futura.
+
+O cofre é o nativo do sistema: Credenciais do Windows, Keychain ou Secret
+Service. O extra `ai` (`uv sync --locked --extra ai`) fornece keyring; o setup
+de desenvolvimento instala todos os extras. Sem cofre não existe arquivo de
+chaves nem fallback em texto claro. A chave é separada por projeto, provedor e
+perfil; cada perfil cloud exige sua própria chave. Remover o perfil remove a
+chave do cofre, mas não a revoga no provedor.
+
+## Conversar
+
+Na tela **Conversa**, **Destino da conversa** permite escolher um perfil ou o
+**Modo local atual**, que preserva comandos locais, contexto revisado e Ollama
+já configurado. Um perfil explícito recebe somente a mensagem atual e a
+instrução de texto mostrada na revisão. Sem histórico, memória, arquivos,
+imagens, schemas de ferramentas ou comandos do computador. Mesmo “excluir
+tarefa” é apenas texto para o modelo nesse modo; o resultado não passa pelo
+roteador de comandos nem autoriza efeitos.
+
+Selecione o perfil, escreva até 4.000 caracteres, **Revisar envio ao modelo**,
+**Preparar confirmação de IA** e **Confirmar somente esta operação de IA**.
+Destino, modelo e texto ficam congelados por cinco minutos. A geração tem até
+1.024 tokens de saída e precisa terminar completamente, sem ferramentas. A
+resposta completa é identificada por provedor/modelo e salva no histórico do
+projeto; teste de conexão não salva uma conversa. Contexto selecionado no fluxo
+de memória não é consumido nem enviado por esse caminho.
+
+Sair da tela descarta a revisão ainda não executada. Operações de cofre e geração
+rodam como um job por projeto: confirmar retorna `dispatched`; somente o recibo
+final confirma o efeito. A API e os ticks de lembretes permanecem disponíveis;
+o worker não grava perfil, histórico ou auditoria. O loop da API recolhe os
+resultados e grava esses dados. Troca de projeto e backup/restauração são
+recusados enquanto o job está em andamento.
+
+Na interface os controles de navegação/troca de projeto ficam bloqueados durante
+o acompanhamento. **Cancelar operação de IA** interrompe o processo local, mas
+não desfaz uma requisição já enviada ao provedor: o resultado pode ser incerto.
+O worker tem limite de 35 segundos, com até dois segundos para finalizar o
+processo; fechar o app ou
+perder a resposta pode deixar envio/cobrança incertos. Nessa situação confira
+histórico e provedor antes de preparar outro envio. Não há retry automático.
+Uma recusa de geração não prova que o texto ficou neste computador: a
+requisição pode ter chegado ao provedor antes da recusa. Se o recibo confirma
+a operação e só a atualização do painel falha, a UI preserva a confirmação.
+
+## Protocolos e fronteiras
+
+- OpenAI: destino fixo `https://api.openai.com/v1/chat/completions`, Bearer no
+  cabeçalho, `max_completion_tokens=1024`, `stream=false`, `store=false`.
+  Isso não é garantia de retenção zero: a política da conta/provedor se aplica.
+- NVIDIA NIM: destino fixo `https://integrate.api.nvidia.com/v1/chat/completions`,
+  Bearer e `max_tokens=1024`. Não é adaptador para servidor NIM próprio.
+- llama.cpp: servidor já iniciado pelo usuário, sem autenticação nesta fase,
+  em loopback, `/v1/chat/completions`, `max_tokens=1024`. Não instala GGUF nem
+  inicia um executável. Configure o nome/alias servido pelo servidor.
+- Ollama: `/api/chat`, geração limitada; antes de enviar texto, verifica digest,
+  capability de texto e ausência de metadados remotos/cloud. Não baixa modelos.
+
+Worker isolado, sem ferramentas, com stdin privado, stderr descartado, saída
+limitada, um pedido de geração, sem proxies do ambiente nem redirecionamentos.
+Ollama faz duas consultas locais de metadados antes da geração. Modelos que
+usam outro protocolo, exigem autenticação local, não retornam texto completo
+ou terminam por limite são recusados sem fallback. Esta fase não oferece
+Anthropic, Gemini, Azure, perfis genéricos de URL cloud ou Responses API.
+
+O core inicia sem consultar cloud/cofre. A capability cloud fica desativada sem
+perfil, degradada enquanto a conexão não foi consultada e pronta após uma
+geração revisada bem-sucedida na sessão; “pronta” não autoriza o próximo envio.
+API `ai_providers` só expõe operações nomeadas e vinculadas ao projeto; o token
+de aprovação fica no Rust. Respostas são dados, nunca comandos executáveis.
+
+## Persistência, backup e limites de paridade
+
+`ai-providers.json` tem versão 1 e guarda somente perfis e seleção padrão no
+workspace. Escrita atômica, máximo de 64 KiB e oito perfis; arquivo inválido é
+preservado e não impede iniciar o restante do core. Chaves nunca entram nesse
+arquivo, auditoria, propostas persistidas ou backup. Prévia em RAM referencia o
+hash exato da configuração; alterações, descarte, reinício ou restauração pela
+API invalidam revisões anteriores.
+
+ZIP inclui o JSON e o histórico atual, sem chaves/cofre. Restaurar um backup
+antigo sem o JSON remove os perfis do arquivo, mas não apaga chaves órfãs do
+cofre. Restaurar perfis não restaura autorização de envio. Chaves existentes
+no mesmo projeto/perfil podem continuar utilizáveis após nova confirmação;
+outro projeto não compartilha o cofre.
+
+## Reverter esta entrega sem perder histórico
+
+O código anterior não aceita o tipo persistido `cloud_ai`. Antes de reverter o
+commit, pare o desktop **e o core Python**. Na raiz desta versão, execute:
+
+```sh
+python scripts/downgrade_ai_history.py --data-dir DIRETORIO_ABSOLUTO_DE_DADOS
+python scripts/downgrade_ai_history.py --data-dir DIRETORIO_ABSOLUTO_DE_DADOS --apply
+```
+
+O primeiro comando só conta mensagens cloud. O segundo cria cópias SQLite
+consistentes e um manifesto em `maintenance-backups/`, com acesso restrito, e
+troca somente o tipo dessas mensagens para `deterministic`. IDs e todo o texto,
+incluindo o provedor/modelo, são preservados. A versão antiga passa a mostrar
+um rótulo genérico; não muda a origem real das respostas. Só reverta após o
+comando terminar com sucesso e uma nova consulta contar zero mensagens cloud.
+Executar novamente é seguro; se falhar, preserve os backups e não reverta.
+
+O arquivo de perfis ficará inativo na versão antiga; as chaves continuam no
+cofre até remoção explícita. ZIPs desta entrega incluem campos que o restaurador
+antigo não reconhece: mantenha-os para restauração em uma versão que os suporte.
+
+Pesquisa, visão, reuniões, embeddings e planos continuam usando seus adaptadores
+locais atuais. Não há paridade completa de provedores/cognição do 2.0.
+Testes usam HTTP/cofre/modelos fictícios e IPC simulado no navegador. Cofre
+nativo, credenciais, cobrança e inferência reais não foram validados nesta
+entrega e não são acionados pelos testes.
+
+Referências oficiais consultadas:
+[OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/),
+[NVIDIA NIM](https://docs.api.nvidia.com/nim/reference/mistralai-mixtral-8x22b-instruct-infer),
+[llama.cpp server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server).

@@ -28,7 +28,7 @@ class ConversationMessage:
     def __post_init__(self) -> None:
         if not isinstance(self.turn_id, str) or not self.turn_id or not isinstance(self.content, str) or not self.content.strip():
             raise ValueError("Mensagem de conversa inválida.")
-        if len(self.content) > 10_000 or self.kind not in {"deterministic", "local_ai", "local_ai_context"}:
+        if len(self.content) > 10_000 or self.kind not in {"deterministic", "local_ai", "local_ai_context", "cloud_ai"}:
             raise ValueError("Mensagem de conversa excede o contrato local.")
 
 
