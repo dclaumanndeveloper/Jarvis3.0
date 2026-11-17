@@ -23,6 +23,7 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `abrir pasta downloads`, `abrir site github`, `tirar print`, `bloquear tela` | Proposta de [abrir, capturar ou bloquear](DESKTOP_OPEN.md), somente Windows |
 | `uso de cpu`, `uso de memória`, `espaço em disco`, `informações do sistema` | Consulta local somente leitura ([diagnóstico](SYSTEM_UTILITIES.md)) |
 | `criar timer 5 minutos`, `temporizador de 2 horas` | Proposta de lembrete da agenda `Temporizador de N unidade` ([temporizador](SYSTEM_UTILITIES.md)) |
+| `desfazer`, `desfazer a última ação` | Proposta para reverter a última ação confirmada reversível ([Desfazer](#desfazer)) |
 | `ajuda comandos` | Formatos disponíveis |
 
 Tarefas aceitam nome exato único ou ID/prefixo único de pelo menos seis
@@ -38,6 +39,39 @@ ações. Para alterar o pedido, descarte e envie uma nova mensagem. Consultas e
 prévias permanecem no histórico mesmo após descarte; isso não equivale a criar
 uma nota ou tarefa. Consulte a política de histórico/backup antes de enviar
 conteúdo sensível.
+
+## Desfazer
+
+`desfazer`, `desfaz isso` ou `desfazer a última ação` não desfaz nada sozinho:
+prepara uma **nova proposta revisada**, com o mesmo cartão, confirmação de uso
+único, recibo e auditoria dos demais comandos. `sim` não confirma.
+
+| Última ação confirmada | A proposta de desfazer |
+| --- | --- |
+| Criar nota | Excluir essa nota, se o conteúdo não mudou |
+| Criar tarefa | Excluir essa tarefa, se ela não mudou desde a criação |
+| Criar lembrete ou compromisso | Cancelar esse compromisso, se ainda estiver ativo |
+| Definir, aumentar ou diminuir o volume | Restaurar o volume visto ao preparar o comando |
+| Silenciar ou reativar o som | Voltar ao estado visto ao preparar o comando |
+
+Regras:
+
+- Vale só a **última** ação confirmada, **nesta sessão** e por até **15 minutos**.
+  A lista fica só na memória: reiniciar, trocar de projeto ou restaurar um backup
+  a apaga. Não há "refazer": desfazer não é, ele mesmo, desfazível.
+- Uma ação mais nova substitui a anterior. Se a última não for reversível
+  (teclas de mídia, abrir, captura de tela, bloqueio, Telegram, concluir ou
+  excluir tarefa, ou um resultado `uncertain`), não há o que desfazer; o Jarvis
+  não volta à ação anterior. Um comando que falha sem efeito não conta.
+- Nota e tarefa só são excluídas se estiverem **exatamente como foram criadas**;
+  se mudaram ou já sumiram, o pedido é recusado e nada é alterado. O alvo é
+  conferido de novo na confirmação.
+- O volume restaurado é o visto ao **preparar** o comando original; se ele mudou
+  por outro meio entre a revisão e a confirmação, o valor antigo é o que volta.
+- Descartar o cartão de desfazer não apaga a entrada: dá para pedir de novo
+  dentro dos 15 minutos.
+- Ações feitas pelos painéis (Notas, Tarefas, Agenda, Telegram) não entram: só
+  comandos da conversa são registrados.
 
 ## Datas e limites
 

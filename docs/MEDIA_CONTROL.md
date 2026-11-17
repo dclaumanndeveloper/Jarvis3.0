@@ -62,7 +62,9 @@ seu navegador; o cartão mostra o texto exato antes disso.
 
 ## Confirmação e recibos
 
-Nada é alterado ao enviar a mensagem. O cartão **Confirmar somente este comando**
+Nada é alterado ao enviar a mensagem. Preparar a revisão de volume ou de silenciar faz apenas uma
+**leitura** do estado atual do dispositivo, para que o [desfazer](CONVERSATION_COMMANDS.md#desfazer) saiba
+o que restaurar; se a leitura falhar, a revisão ainda é preparada, sem essa possibilidade. O cartão **Confirmar somente este comando**
 autoriza uma única ação, com as mesmas regras de validade (cinco minutos),
 descarte, projeto e uso único dos comandos locais. `sim` não confirma.
 
