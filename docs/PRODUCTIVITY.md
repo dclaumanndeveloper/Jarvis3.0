@@ -40,4 +40,4 @@ O briefing determinístico usa tarefas, objetivo e próximo passo do caderno,
 mais até dez pendências visíveis. Atualiza enquanto a tela está aberta, ou
 pelo botão Atualizar. **Ouvir resumo** envia até 2.000 caracteres ao Piper local
 somente após o clique. Não há IA, envio externo, execução ou fala automática.
-Clima, cotações e agendamento matinal do Jarvis 2.0 permanecem pendentes.
+O envio agendado ao [Telegram](TELEGRAM.md#resumo-do-dia-agendado) é opcional, uma vez por autorização limitada. Clima, cotações e recorrência diária sem renovação do Jarvis 2.0 permanecem pendentes.
