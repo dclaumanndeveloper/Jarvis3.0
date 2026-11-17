@@ -10,12 +10,13 @@ to lock the workstation.
 import json
 import os
 import struct
+import subprocess
 import sys
 import time
 import zlib
 from pathlib import Path
 
-from .desktop import APPS, CLOSABLE, FOLDERS, safe_download, site_url, user_folder
+from .desktop import APPS, CLOSABLE, FOLDERS, POWER_DELAYS, safe_download, site_url, user_folder
 
 _STATE = {"applied": False}
 
@@ -215,6 +216,31 @@ def _post_close(hwnd):
     return bool(ctypes.WinDLL("user32").PostMessageW(hwnd, 0x0010, 0, 0))  # WM_CLOSE
 
 
+def power(action, *, run=subprocess.run, system_root=None):
+    """Schedule or abort a Windows shutdown/restart with the fixed System32 tool.
+
+    No shell and no text from the request: the delay and the flags are constants. A
+    non-zero exit means Windows refused (for example one is already scheduled, or none
+    is pending to abort), so nothing changed; a timeout may have scheduled it.
+    """
+    if action not in POWER_DELAYS:
+        raise ValueError("Pedido inválido.")
+    root = Path(system_root or os.environ.get("SystemRoot", r"C:\Windows"))
+    tool = root / "System32" / "shutdown.exe"
+    if not tool.is_file():
+        raise OSError("shutdown.exe")
+    flags = {"shutdown": ["/s"], "restart": ["/r"], "cancel_shutdown": ["/a"]}[action]
+    command = [str(tool), *flags]
+    if action != "cancel_shutdown":
+        command += ["/t", str(POWER_DELAYS[action])]
+    _STATE["applied"] = True
+    result = run(command, shell=False, capture_output=True, timeout=10, check=False)
+    if result.returncode != 0:
+        _STATE["applied"] = False
+        raise OSError("shutdown")
+    return {"ok": True}
+
+
 def _query_trash():
     import ctypes
     from ctypes import wintypes
@@ -270,6 +296,12 @@ def close_app(image, *, windows=_windows, post=_post_close, sleep=time.sleep, po
 def operate(value):
     if sys.platform != "win32":
         raise OSError("Windows")
+    if (
+        isinstance(value, dict)
+        and set(value) == {"action"}
+        and value["action"] in POWER_DELAYS
+    ):
+        return power(value["action"])
     if value == {"action": "trash_status"}:
         return {"ok": True, **_query_trash()}
     if (

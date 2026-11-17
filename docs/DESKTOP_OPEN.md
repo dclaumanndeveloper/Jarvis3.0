@@ -18,6 +18,8 @@ computador do Jarvis 2.0, ao lado de [volume e mídia](MEDIA_CONTROL.md).
 | `bloquear tela`, `bloqueie o computador` | Proposta de bloquear a tela do Windows |
 | `fechar aplicativo chrome`, `feche o app bloco de notas` | Proposta de pedir o fechamento das janelas do aplicativo |
 | `esvaziar a lixeira`, `limpar lixeira` | Proposta de apagar em definitivo o conteúdo da Lixeira, com a contagem atual |
+| `desligar o computador`, `reiniciar o pc` | Proposta de desligar ou reiniciar o Windows com prazo de 60 segundos |
+| `cancelar desligamento` | Proposta de abortar um desligamento ou reinício pendente |
 
 - **Pastas:** documentos, downloads, imagens, músicas, vídeos e área de trabalho
   do perfil do usuário, respeitando o redirecionamento do Windows (OneDrive).
@@ -83,6 +85,27 @@ confirmação, progresso nem som), porque a revisão do Jarvis é a confirmaçã
   proposta.
 - **Escopo:** a Lixeira do usuário atual em todas as unidades; nada de arquivos
   fora dela e nenhum caminho vindo do pedido.
+
+## Desligar e reiniciar
+
+`desligar o computador` e `reiniciar o computador` (também `pc`, `notebook`,
+`laptop`) preparam uma proposta que, ao ser confirmada, agenda a operação no
+Windows com **prazo de 60 segundos**: o Windows mostra o próprio aviso e, no fim
+do prazo, encerra todos os programas. Trabalho não salvo pode ser perdido. O 2.0
+usava 10 segundos e não tinha como interromper.
+
+- **Cancelar:** `cancelar desligamento` (ou `cancelar reinício`) é uma proposta
+  comum: revise e confirme antes do prazo. O Windows informa se havia algo
+  pendente; sem pendência, nada muda e o recibo é uma falha sem efeito.
+- **Sem forçar, sem parâmetros:** o worker roda só o `shutdown.exe` fixo de
+  System32, sem shell, com `/s` ou `/r` e `/t 60`, ou `/a` para cancelar. Nada do
+  pedido vira argumento; não há `/f`, hibernar nem suspender.
+- **Recibo:** `dispatched` para desligar e reiniciar (o Jarvis não observa o
+  resultado), `confirmed` para cancelar (o código de saída do Windows confirma o
+  aborto), `failed` sem efeito se o Windows recusar (por exemplo, já há um
+  agendado), `uncertain` em interrupção, sem nova tentativa.
+- **Sem reaproveitar autorização:** cada pedido é uma confirmação de uso único.
+  Um plano agendado pode citar o comando, mas só como lembrete.
 
 ## Confirmação e recibos
 
