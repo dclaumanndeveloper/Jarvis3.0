@@ -122,7 +122,8 @@ cancelamento e retomada manual, preservação nos backups e auditoria.
 O Jarvis 3.0 ainda **não** substitui o 2.0 em IA cloud/GGUF, wake word,
 Vosk/VAD, calendários externos, plugins, navegador/pesquisa, modo Desenvolvedor,
 visão/câmera ou múltiplas telas. [Perfis](docs/PROFILES.md) permitem criar pastas
-de dados separadas, escolher a da próxima abertura e exportá-las em ZIP, sem excluir ainda. Memória possui
+de dados separadas, escolher a da próxima abertura, exportá-las em ZIP e excluí-las junto com
+as credenciais do cofre. Memória possui
 [busca semântica opt-in](docs/SEMANTIC_MEMORY.md), ainda sem grafo. MCP, planos,
 reuniões e saúde possuem recortes locais documentados, não paridade integral.
 Tarefas, agenda, projetos e

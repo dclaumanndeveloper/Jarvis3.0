@@ -189,6 +189,38 @@ pub async fn profiles(
                 if skipped > 0 { format!(" ({skipped} sem pasta, ignorado(s))") } else { String::new() }
             ))
         }
+        "delete" => {
+            let id = parameter(&parameters, "id")?.to_string();
+            let confirm = parameter(&parameters, "confirm")?.to_string();
+            // Refusals and the typed-name check come first: nothing is touched until they pass.
+            let target = catalog::check_deletable(&active.base, &id, &active.id)?;
+            if confirm != target.name {
+                return Err("Digite o nome exato do perfil para confirmar a exclusão.".into());
+            }
+            let request = serde_json::json!({
+                "base": active.base.to_string_lossy(),
+                "id": id,
+            });
+            // Secrets first. If the vault cannot be cleaned, nothing else is removed.
+            let purge = tauri::async_runtime::spawn_blocking(move || {
+                run_worker("jarvis_core.profile_purge", &request, 60)
+            })
+            .await
+            .map_err(|_| "Exclusão interrompida.".to_string())??;
+            if purge.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
+                return Err(failure(&purge));
+            }
+            let secrets = purge
+                .get("secrets")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(0);
+            catalog::begin_delete(&active.base, &id, &active.id)?;
+            catalog::finish_delete(&active.base, &id)?;
+            answer(&format!(
+                "Perfil “{}” excluído: {secrets} segredo(s) removido(s) do cofre e a pasta de dados apagada.",
+                target.name
+            ))
+        }
         _ => Err("Ação de perfil inválida.".into()),
     }
 }
