@@ -28,6 +28,11 @@
 .research-synthesis .memory-entry > span { min-width: 0; }
 .research-synthesis small, .research-synthesis blockquote { overflow-wrap: anywhere; }
 .research-synthesis blockquote { border-left: 2px solid #82e1ed; margin: 12px 0; padding-left: 12px; }
+.research-synthesis .table-scroll { overflow-x: auto; max-width: 100%; }
+.research-synthesis table { border-collapse: collapse; width: 100%; min-width: 480px; }
+.research-synthesis caption { text-align: left; padding-bottom: 6px; }
+.research-synthesis th, .research-synthesis td { border: 1px solid rgba(130, 225, 237, 0.25); padding: 8px 10px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.research-synthesis td blockquote { margin: 6px 0 0; font-size: 0.85em; }
 .research-synthesis a { color: #82e1ed; }
 .research-synthesis .synthesis-text { max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
 .conversation-layout > *, .conversation-panel > *, .command-zone input { min-width: 0; }

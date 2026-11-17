@@ -729,7 +729,7 @@ class LocalApiServer:
                                     outer._runtime.cancel_request(request)
                             return self._json(HTTPStatus.OK, {"message": "Pesquisa cancelada/descartada. Envio já realizado não pode ser desfeito."})
                         if route.path.endswith("/synthesis-preview"):
-                            return self._json(HTTPStatus.OK, outer._research.preview_synthesis(payload.get("source_ids"), payload.get("question")))
+                            return self._json(HTTPStatus.OK, outer._research.preview_synthesis(payload.get("source_ids"), payload.get("question"), payload.get("criteria")))
                         if route.path.endswith("/preview"):
                             return self._json(HTTPStatus.OK, outer._research.preview(payload.get("kind"), payload.get("value")))
                         from .web_research import digest

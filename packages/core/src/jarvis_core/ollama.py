@@ -114,6 +114,24 @@ class OllamaClient:
             raise OllamaError("Síntese incompleta, com ferramentas ou acima do limite.")
         return validate_response(json.loads(content), sources)
 
+    def compare_research(self, criteria: list, question: str, sources: list[dict]) -> dict:
+        """Raw structured comparison; the caller validates it against the sent texts."""
+        from .research_comparison import SCHEMA, SYSTEM
+        if not isinstance(question, str) or not question.strip() or len(question) > 1000 or not isinstance(criteria, list) or not 1 <= len(criteria) <= 4 or not isinstance(sources, list) or not 2 <= len(sources) <= 3:
+            raise OllamaError("Selecione duas ou três fontes, até quatro critérios e um objetivo de até 1.000 caracteres.")
+        if any(not isinstance(source.get("text"), str) or not 1 <= len(source["text"]) <= 6000 for source in sources):
+            raise OllamaError("Cada texto enviado deve ter até 6.000 caracteres.")
+        data = self._request("/api/chat", {
+            "model": self._model, "stream": False, "keep_alive": 0, "format": SCHEMA,
+            "messages": [{"role": "system", "content": SYSTEM + "\nEsquema JSON:\n" + json.dumps(SCHEMA)}, {"role": "user", "content": json.dumps({"objective": question, "criteria": criteria, "sources": sources}, ensure_ascii=False)}],
+            "options": {"temperature": 0, "num_predict": 2048, "num_ctx": 8192},
+        })
+        message = data.get("message") if isinstance(data, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(data, dict) or data.get("done") is not True or not isinstance(content, str) or not content.strip() or len(content) > 16000 or message.get("tool_calls"):
+            raise OllamaError("Comparação incompleta, com ferramentas ou acima do limite.")
+        return json.loads(content)
+
     def generate(self, text: str, *, context: str = "", json_mode: bool = False) -> str:
         if not text.strip() or len(text) > 4_000:
             raise OllamaError("Entrada local inválida.")

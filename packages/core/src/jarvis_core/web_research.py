@@ -15,6 +15,7 @@ from .capabilities import CapabilityState, CapabilityStatus
 from .local_ai_settings import LocalAISettings
 from .ollama import OllamaClient
 from .receipts import EffectState, ExecutionReceipt
+from .research_comparison import clean_criteria, validate_comparison
 from .research_synthesis import validate_response
 from .web_fetch import public_url
 
@@ -254,10 +255,12 @@ class WebResearch:
             raise ValueError("Fontes/modelo/configuração mudaram. Prepare nova revisão.")
         return item["value"]
 
-    def preview_synthesis(self, source_ids, question):
+    def preview_synthesis(self, source_ids, question, criteria=None):
+        if criteria is not None:
+            criteria = clean_criteria(criteria)
         if (
             not isinstance(source_ids, list)
-            or not 1 <= len(source_ids) <= 3
+            or not (2 if criteria is not None else 1) <= len(source_ids) <= 3
             or any(not isinstance(identifier, str) for identifier in source_ids)
             or len(set(source_ids)) != len(source_ids)
             or not isinstance(question, str)
@@ -265,7 +268,9 @@ class WebResearch:
             or len(question) > 1000
         ):
             raise ValueError(
-                "Selecione de uma a três fontes lidas e uma pergunta até 1.000 caracteres."
+                "Selecione de duas a três fontes lidas e um objetivo até 1.000 caracteres."
+                if criteria is not None
+                else "Selecione de uma a três fontes lidas e uma pergunta até 1.000 caracteres."
             )
         settings, config = self.settings(), self._ai()
         if not settings["enabled"] or not config["enabled"]:
@@ -297,6 +302,7 @@ class WebResearch:
             "kind": "synthesize",
             "sources": sources,
             "question": question.strip(),
+            "criteria": criteria,
             "config": config,
             "identity": identity,
             "settings": settings,
@@ -316,6 +322,7 @@ class WebResearch:
                 "kind": "synthesize",
                 "sources": deepcopy(sources),
                 "question": value["question"],
+                "criteria": deepcopy(criteria),
                 "destination": config["url"],
                 "identity": identity,
                 "expires_in": 300,
@@ -338,6 +345,13 @@ class WebResearch:
             if action == "synthesize":
                 if item["kind"] != "synthesize":
                     raise ValueError("Prévia de síntese ausente.")
+                if item.get("criteria") is not None:
+                    return (
+                        "Enviar somente o objetivo, os critérios e os textos selecionados/revisados "
+                        "ao Ollama local para uma tabela comparativa, sem ferramentas. Valores com "
+                        "citação literal não comprovam fatos nem preços vigentes; a recomendação é "
+                        "opinião. Não buscar outras fontes."
+                    )
                 return (
                     "Enviar somente a pergunta e os textos selecionados/revisados ao Ollama local, "
                     "sem ferramentas. Validar citações não comprova interpretação ou fatos. "
@@ -426,7 +440,10 @@ class WebResearch:
             synthesis = item["kind"] == "synthesize"
             if synthesis:
                 output = self.synthesis_worker(
-                    {key: item[key] for key in ("config", "identity", "question", "sources")},
+                    {
+                        key: item[key]
+                        for key in ("config", "identity", "question", "sources", "criteria")
+                    },
                     cancel,
                 )
             else:
@@ -446,7 +463,11 @@ class WebResearch:
                 if synthesis:
                     if self._ai() != item["config"]:
                         raise ValueError("Configuração mudou.")
-                    result = validate_response(output["result"], item["sources"])
+                    result = (
+                        validate_comparison(output["result"], item["sources"], item["criteria"])
+                        if item.get("criteria") is not None
+                        else validate_response(output["result"], item["sources"])
+                    )
                     self._synthesis = {
                         **result,
                         "sources": deepcopy(item["sources"]),
@@ -480,7 +501,10 @@ class WebResearch:
                         "Pesquisa externa: resultado recebido",
                         ExecutionReceipt(
                             EffectState.CONFIRMED,
-                            "Síntese recebida com referências e trechos validados; "
+                            "Comparação recebida com valores e citações literais validados; "
+                            "não comprova fatos."
+                            if item.get("criteria") is not None
+                            else "Síntese recebida com referências e trechos validados; "
                             "não comprova fatos."
                             if synthesis
                             else "Fonte retornou texto; sem ferramentas ou inferência.",
