@@ -49,6 +49,15 @@ APPS = {
     "edge": ("registered", "msedge.exe"),
 }
 
+# Graceful close only (WM_CLOSE to the visible top-level windows of one executable).
+# Packaged apps (Calculator, Camera, Settings) live inside ApplicationFrameHost and the
+# shell (explorer.exe) hosts the desktop and taskbar, so none of them can be closed here.
+CLOSABLE = {
+    "bloco de notas": "notepad.exe",
+    "chrome": "chrome.exe",
+    "edge": "msedge.exe",
+}
+
 SITES = {
     "google": "https://www.google.com",
     "youtube": "https://www.youtube.com",
@@ -275,6 +284,8 @@ class DesktopControl:
                 return {"action": action, "folder": parameters["folder"]}
         if action == "open_app" and set(parameters) == {"app"} and parameters["app"] in APPS:
             return {"action": action, "app": parameters["app"]}
+        if action == "close_app" and set(parameters) == {"app"} and parameters["app"] in CLOSABLE:
+            return {"action": action, "app": parameters["app"]}
         if action == "open_download" and set(parameters) == {"name"}:
             name = parameters["name"]
             if (
@@ -318,6 +329,35 @@ class DesktopControl:
             {"state_verified": True, "kind": "screenshot", "bytes": size},
         )
 
+    @staticmethod
+    def _close_receipt(app, result):
+        sent, left = result.get("windows"), result.get("remaining")
+        if type(sent) is not int or type(left) is not int or not 0 <= left <= sent <= 512:
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "Fechamento executado, mas o resultado não foi lido como esperado. "
+                "Confira o aplicativo antes de repetir.",
+                {"state_verified": False, "kind": "close_app"},
+            )
+        if sent == 0:
+            return ExecutionReceipt(
+                EffectState.FAILED,
+                f"Não há janela aberta de {app}; nada foi fechado.",
+                {"execution_skipped": True},
+            )
+        if left == 0:
+            return ExecutionReceipt(
+                EffectState.CONFIRMED,
+                f"{sent} janela(s) de {app} fechada(s); nenhuma restou.",
+                {"state_verified": True, "kind": "close_app", "windows": sent},
+            )
+        return ExecutionReceipt(
+            EffectState.DISPATCHED,
+            f"Pedido de fechamento enviado a {sent} janela(s) de {app}; {left} ainda aberta(s), "
+            "talvez aguardando você salvar ou decidir. Nada foi forçado.",
+            {"state_verified": False, "kind": "close_app", "windows": sent, "remaining": left},
+        )
+
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
         try:
@@ -348,6 +388,8 @@ class DesktopControl:
                 "Operação interrompida; o efeito pode ter ocorrido. Confira antes de "
                 "repetir. Sem nova tentativa automática.",
             )
+        if request["action"] == "close_app":
+            return self._close_receipt(request["app"], result)
         if request["action"] == "lock_screen":
             return ExecutionReceipt(
                 EffectState.DISPATCHED,

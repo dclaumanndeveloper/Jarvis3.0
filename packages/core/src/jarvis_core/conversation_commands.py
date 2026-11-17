@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .capabilities import CapabilityState
-from .desktop import APPS, FOLDERS, SITES, site_url
+from .desktop import APPS, CLOSABLE, FOLDERS, SITES, site_url
 from .receipts import EffectState, ExecutionReceipt
 from .system_info import format_report
 from .turns import ActionProposal
@@ -61,6 +61,10 @@ class ConversationCommands:
     _DESKTOP = re.compile(
         r"^(?:abra|abrir)\s+(?:[ao]\s+)?"
         r"(?:pasta|site|aplicativo|app|programa|[úu]ltimo\s+download)\b",
+        re.I,
+    )
+    _CLOSE = re.compile(
+        r"^(?:feche|fechar)\s+(?:[ao]\s+)?(?:aplicativo|app|programa)\s+(?:d[aeo]\s+)?([^\n]+?)[.!? ]*$",
         re.I,
     )
     _SCREEN = (
@@ -178,6 +182,8 @@ class ConversationCommands:
         "agende toda segunda às 09:00 abrir pasta downloads. "
         "Desfazer: desfazer a última ação (nota, tarefa, lembrete, volume ou som criados ou "
         "alterados por comando nesta sessão, em até 15 minutos), sempre com revisão. "
+        "Fechar (Windows): fechar aplicativo chrome; fechar aplicativo bloco de notas; "
+        "fechar aplicativo edge (pedido gracioso, nunca à força). "
         "Abrir (Windows): abrir pasta downloads; abrir último download; abrir site github; "
         "abrir site exemplo.com; abrir aplicativo calculadora; tirar print; bloquear tela. "
         "Uma ação por mensagem, sempre revisar e confirmar. Datas relativas usam o fuso informado. "
@@ -220,6 +226,7 @@ class ConversationCommands:
             or self._PLAN.match(text)
             or self._MEDIA.match(text)
             or self._DESKTOP.match(text)
+            or self._CLOSE.match(text)
             or self._known_target(text) is not None
             or self._screen_action(text) is not None
             or query in self._READS
@@ -449,6 +456,29 @@ class ConversationCommands:
                     "operation": "Bloquear a tela do Windows",
                     "effect": "Será preciso sua senha ou PIN para voltar. Programas continuam "
                     "abertos; nada é encerrado.",
+                },
+            )
+        closing = self._CLOSE.match(text)
+        if closing:
+            key = closing[1].strip().casefold()
+            if key not in CLOSABLE:
+                raise ValueError(
+                    "Aplicativo não pode ser fechado por comando. Disponíveis: "
+                    + ", ".join(sorted(CLOSABLE))
+                    + "."
+                )
+            return self._seal(
+                "desktop",
+                "close_app",
+                {"app": key},
+                {
+                    "operation": "Fechar aplicativo do Windows",
+                    "app": key,
+                    "target": CLOSABLE[key],
+                    "effect": "Pede para fechar todas as janelas desse aplicativo, inclusive as de "
+                    "outros monitores e abas do navegador. O aplicativo pode perguntar se deseja "
+                    "salvar; nada é forçado nem encerrado à força. Trabalho não salvo pode ser "
+                    "perdido se você descartá-lo ali.",
                 },
             )
         raw = text.rstrip(".!? ")
@@ -907,6 +937,7 @@ class ConversationCommands:
             return self._media(text)
         if (
             self._DESKTOP.match(text)
+            or self._CLOSE.match(text)
             or self._known_target(text) is not None
             or self._screen_action(text) is not None
         ):
