@@ -215,6 +215,41 @@ def _post_close(hwnd):
     return bool(ctypes.WinDLL("user32").PostMessageW(hwnd, 0x0010, 0, 0))  # WM_CLOSE
 
 
+def _query_trash():
+    import ctypes
+    from ctypes import wintypes
+
+    class Info(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("i64Size", ctypes.c_longlong),
+            ("i64NumItems", ctypes.c_longlong),
+        ]
+
+    info = Info(ctypes.sizeof(Info), 0, 0)
+    if ctypes.WinDLL("shell32").SHQueryRecycleBinW(None, ctypes.byref(info)) != 0:
+        raise OSError("SHQueryRecycleBin")
+    return {"items": int(info.i64NumItems), "bytes": int(info.i64Size)}
+
+
+def _empty_trash():
+    import ctypes
+
+    # NOCONFIRMATION | NOPROGRESSUI | NOSOUND: the review in Jarvis was the confirmation.
+    if ctypes.WinDLL("shell32").SHEmptyRecycleBinW(None, None, 0x7) != 0:
+        raise OSError("SHEmptyRecycleBin")
+
+
+def empty_trash(expected, *, query=_query_trash, empty=_empty_trash):
+    """Empty only if the bin still holds exactly what the review showed."""
+    before = query()
+    if before != expected:
+        raise ValueError("A lixeira mudou desde a revisão.")
+    _STATE["applied"] = True
+    empty()
+    return {"ok": True, "before": before, "after": query()}
+
+
 def close_app(image, *, windows=_windows, post=_post_close, sleep=time.sleep, polls=6):
     """Ask each window to close (never terminate) and count what is left."""
     handles = windows(image)
@@ -235,6 +270,17 @@ def close_app(image, *, windows=_windows, post=_post_close, sleep=time.sleep, po
 def operate(value):
     if sys.platform != "win32":
         raise OSError("Windows")
+    if value == {"action": "trash_status"}:
+        return {"ok": True, **_query_trash()}
+    if (
+        isinstance(value, dict)
+        and set(value) == {"action", "items", "bytes"}
+        and value.get("action") == "empty_trash"
+        and type(value["items"]) is int
+        and type(value["bytes"]) is int
+        and value["items"] > 0
+    ):
+        return empty_trash({"items": value["items"], "bytes": value["bytes"]})
     if (
         isinstance(value, dict)
         and set(value) == {"action", "app"}
