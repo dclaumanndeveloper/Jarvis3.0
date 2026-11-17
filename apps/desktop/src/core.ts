@@ -92,3 +92,4 @@ export const transcribeVoice = (audio: number[], jobId: string = crypto.randomUU
 export const cancelVoiceTranscription = (jobId: string) => invoke<void>("cancel_voice_transcription", { jobId });
 export const getSpeechStatus = () => invoke<{ ready: boolean; detail: string }>("speech_status");
 export const speakText = (text: string) => invoke<void>("speak_text", { text });
+export const setGlobalPushToTalk = (enabled: boolean) => invoke<void>("global_ptt", { enabled });
