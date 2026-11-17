@@ -80,6 +80,10 @@ class ConversationCommands:
             re.compile(r"(?:bloqueie|bloquear|trave|travar)\s+(?:[ao]\s+)?(?:tela|computador|pc)"),
             "lock_screen",
         ),
+        (
+            re.compile(r"(?:esvazie|esvaziar|limpe|limpar)\s+(?:a\s+)?lixeira"),
+            "empty_trash",
+        ),
     )
     _UNDO = frozenset(
         f"{verb}{rest}"
@@ -182,6 +186,7 @@ class ConversationCommands:
         "agende toda segunda às 09:00 abrir pasta downloads. "
         "Desfazer: desfazer a última ação (nota, tarefa, lembrete, volume ou som criados ou "
         "alterados por comando nesta sessão, em até 15 minutos), sempre com revisão. "
+        "Lixeira (Windows): esvaziar a lixeira (mostra a contagem; apaga em definitivo). "
         "Fechar (Windows): fechar aplicativo chrome; fechar aplicativo bloco de notas; "
         "fechar aplicativo edge (pedido gracioso, nunca à força). "
         "Abrir (Windows): abrir pasta downloads; abrir último download; abrir site github; "
@@ -429,6 +434,14 @@ class ConversationCommands:
         query = text.casefold().rstrip(".!? ")
         return next((action for pattern, action in cls._SCREEN if pattern.fullmatch(query)), None)
 
+    @staticmethod
+    def _size(value):
+        size = float(value)
+        for unit in ("B", "KB", "MB", "GB"):
+            if size < 1024 or unit == "GB":
+                return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+            size /= 1024
+
     def _desktop(self, text):
         """Map one direct phrase to a fixed, already resolved thing to open."""
         desktop = self._require("desktop")
@@ -456,6 +469,23 @@ class ConversationCommands:
                     "operation": "Bloquear a tela do Windows",
                     "effect": "Será preciso sua senha ou PIN para voltar. Programas continuam "
                     "abertos; nada é encerrado.",
+                },
+            )
+        if action == "empty_trash":
+            items, size = desktop.trash()
+            if items == 0:
+                return "A lixeira já está vazia. Nada foi feito."
+            return self._seal(
+                "desktop",
+                "empty_trash",
+                {"items": items, "bytes": size},
+                {
+                    "operation": "Esvaziar a Lixeira do Windows",
+                    "items": items,
+                    "size": self._size(size),
+                    "effect": f"Apaga em definitivo {items} item(ns) ({self._size(size)}) da "
+                    "lixeira, sem nova pergunta do Windows. Isso não pode ser desfeito. Se o "
+                    "conteúdo mudar até a confirmação, nada é apagado e o pedido deve ser refeito.",
                 },
             )
         closing = self._CLOSE.match(text)
