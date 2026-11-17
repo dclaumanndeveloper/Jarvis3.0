@@ -25,6 +25,14 @@ const MAX_FILE: u64 = 64 * 1024;
 pub struct Profile {
     pub id: String,
     pub name: String,
+    /// Set once a deletion has started: the profile can no longer be chosen or opened,
+    /// and repeating the deletion finishes it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pending_delete: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -49,6 +57,7 @@ impl Default for Catalog {
 pub struct Entry {
     pub id: String,
     pub name: String,
+    pub pending_delete: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -131,7 +140,7 @@ fn validate(catalog: &Catalog) -> Result<(), String> {
         && !catalog
             .profiles
             .iter()
-            .any(|profile| profile.id == catalog.next)
+            .any(|profile| profile.id == catalog.next && !profile.pending_delete)
     {
         return Err(invalid());
     }
@@ -206,6 +215,7 @@ fn entry(catalog: &Catalog, id: &str) -> Entry {
         return Entry {
             id: MAIN.into(),
             name: MAIN_NAME.into(),
+            pending_delete: false,
         };
     }
     catalog
@@ -215,10 +225,12 @@ fn entry(catalog: &Catalog, id: &str) -> Entry {
         .map(|profile| Entry {
             id: profile.id.clone(),
             name: profile.name.clone(),
+            pending_delete: profile.pending_delete,
         })
         .unwrap_or(Entry {
             id: id.into(),
             name: "Perfil desconhecido".into(),
+            pending_delete: false,
         })
 }
 
@@ -227,10 +239,12 @@ pub fn view(base: &Path, active_id: &str) -> Result<View, String> {
     let mut profiles = vec![Entry {
         id: MAIN.into(),
         name: MAIN_NAME.into(),
+        pending_delete: false,
     }];
     profiles.extend(catalog.profiles.iter().map(|profile| Entry {
         id: profile.id.clone(),
         name: profile.name.clone(),
+        pending_delete: profile.pending_delete,
     }));
     Ok(View {
         active: entry(&catalog, active_id),
@@ -277,12 +291,17 @@ pub fn create(base: &Path, raw_name: &str) -> Result<Entry, String> {
     catalog.profiles.push(Profile {
         id: id.clone(),
         name: name.clone(),
+        pending_delete: false,
     });
     if let Err(error) = save(base, &catalog) {
         let _ = fs::remove_dir(&folder); // empty folder only; never touches data
         return Err(error);
     }
-    Ok(Entry { id, name })
+    Ok(Entry {
+        id,
+        name,
+        pending_delete: false,
+    })
 }
 
 /// Chooses the profile for the NEXT start. The running session keeps its own.
@@ -290,6 +309,13 @@ pub fn select(base: &Path, id: &str) -> Result<Entry, String> {
     let mut catalog = load(base)?;
     if id != MAIN && !catalog.profiles.iter().any(|profile| profile.id == id) {
         return Err("Perfil inexistente.".into());
+    }
+    if catalog
+        .profiles
+        .iter()
+        .any(|profile| profile.id == id && profile.pending_delete)
+    {
+        return Err("Esse perfil está em exclusão e não pode ser escolhido.".into());
     }
     if id != MAIN {
         let root = root_for(base, id);
@@ -305,6 +331,91 @@ pub fn select(base: &Path, id: &str) -> Result<Entry, String> {
     catalog.next = id.to_string();
     save(base, &catalog)?;
     Ok(entry(&catalog, id))
+}
+
+/// Refusals that need no side effect: the Principal, the profile this process runs as and
+/// the one chosen for the next start can never be deleted. Run before touching the vault.
+pub fn check_deletable(base: &Path, id: &str, active_id: &str) -> Result<Entry, String> {
+    let catalog = load(base)?;
+    if id == MAIN {
+        return Err("O perfil Principal não pode ser excluído.".into());
+    }
+    if id == active_id {
+        return Err(
+            "O perfil em uso não pode ser excluído. Feche o Jarvis e abra outro perfil primeiro."
+                .into(),
+        );
+    }
+    if id == catalog.next {
+        return Err(
+            "Esse perfil está escolhido para a próxima abertura. Escolha outro antes de excluir."
+                .into(),
+        );
+    }
+    catalog
+        .profiles
+        .iter()
+        .find(|profile| profile.id == id)
+        .map(|profile| Entry {
+            id: profile.id.clone(),
+            name: profile.name.clone(),
+            pending_delete: profile.pending_delete,
+        })
+        .ok_or_else(|| "Perfil inexistente.".to_string())
+}
+
+/// Starts a deletion: from here on the profile can no longer be chosen. Repeating is fine.
+pub fn begin_delete(base: &Path, id: &str, active_id: &str) -> Result<Entry, String> {
+    check_deletable(base, id, active_id)?;
+    let mut catalog = load(base)?;
+    let profile = catalog
+        .profiles
+        .iter_mut()
+        .find(|profile| profile.id == id)
+        .ok_or_else(|| "Perfil inexistente.".to_string())?;
+    profile.pending_delete = true;
+    let chosen = Entry {
+        id: profile.id.clone(),
+        name: profile.name.clone(),
+        pending_delete: true,
+    };
+    save(base, &catalog)?;
+    Ok(chosen)
+}
+
+/// Removes the folder (only the exact `<base>/profiles/<id>`, never through a link) and
+/// then the catalog entry. Only runs for a profile whose deletion already started.
+pub fn finish_delete(base: &Path, id: &str) -> Result<(), String> {
+    let mut catalog = load(base)?;
+    let position = catalog
+        .profiles
+        .iter()
+        .position(|profile| profile.id == id && profile.pending_delete)
+        .ok_or_else(|| "A exclusão desse perfil não foi iniciada.".to_string())?;
+    if !valid_id(id) {
+        return Err("Identificador de perfil inválido.".into());
+    }
+    let folder = root_for(base, id);
+    if folder != base.join("profiles").join(id) {
+        return Err("Pasta de perfil inesperada; nada foi apagado.".into());
+    }
+    match fs::symlink_metadata(&folder) {
+        Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {
+            fs::remove_dir_all(&folder).map_err(|_| {
+                "Não foi possível remover todos os arquivos do perfil; repita Excluir para concluir.".to_string()
+            })?;
+            if folder.exists() {
+                return Err("Restaram arquivos do perfil; repita Excluir para concluir.".into());
+            }
+        }
+        Ok(_) => return Err("A pasta do perfil não é uma pasta comum; nada foi apagado.".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => {
+            return Err("Não foi possível conferir a pasta do perfil; nada foi apagado.".into())
+        }
+    }
+    catalog.profiles.remove(position);
+    save(base, &catalog)
 }
 
 #[cfg(test)]
@@ -464,6 +575,134 @@ mod tests {
         fs::remove_dir(&folder).unwrap();
         std::os::unix::fs::symlink(&outside, &folder).unwrap();
         assert!(active(&base).is_err());
+        fs::remove_dir_all(base).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[test]
+    fn deletion_refuses_the_main_the_running_and_the_next_profile() {
+        let base = temp("delete-refuse");
+        let ana = create(&base, "Ana").unwrap();
+        let bia = create(&base, "Bia").unwrap();
+        assert!(begin_delete(&base, MAIN, &ana.id)
+            .unwrap_err()
+            .contains("Principal"));
+        assert!(begin_delete(&base, &ana.id, &ana.id)
+            .unwrap_err()
+            .contains("em uso"));
+        select(&base, &bia.id).unwrap();
+        assert!(begin_delete(&base, &bia.id, MAIN)
+            .unwrap_err()
+            .contains("próxima abertura"));
+        assert!(begin_delete(&base, "0123456789abcdef", MAIN).is_err());
+        assert!(begin_delete(&base, "../x", MAIN).is_err());
+        assert_eq!(load(&base).unwrap().profiles.len(), 2);
+        assert!(load(&base)
+            .unwrap()
+            .profiles
+            .iter()
+            .all(|profile| !profile.pending_delete));
+        assert!(root_for(&base, &ana.id).is_dir() && root_for(&base, &bia.id).is_dir());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_pending_profile_cannot_be_chosen_or_opened_and_repeating_finishes_it() {
+        let base = temp("delete-flow");
+        let ana = create(&base, "Ana").unwrap();
+        let keep = create(&base, "Bia").unwrap();
+        let folder = root_for(&base, &ana.id);
+        fs::create_dir_all(folder.join("projects/personal/notes")).unwrap();
+        fs::write(folder.join("projects/personal/notes/n.txt"), "x").unwrap();
+        fs::write(root_for(&base, &keep.id).join("dados.txt"), "fica").unwrap();
+        fs::write(base.join("principal.txt"), "fica").unwrap();
+        let started = begin_delete(&base, &ana.id, MAIN).unwrap();
+        assert!(started.pending_delete);
+        assert!(folder.exists(), "starting never removes data");
+        assert!(select(&base, &ana.id).unwrap_err().contains("em exclusão"));
+        assert!(view(&base, MAIN)
+            .unwrap()
+            .profiles
+            .iter()
+            .any(|entry| entry.id == ana.id && entry.pending_delete));
+        assert!(
+            begin_delete(&base, &ana.id, MAIN).is_ok(),
+            "repeating is allowed"
+        );
+        finish_delete(&base, &ana.id).unwrap();
+        assert!(!folder.exists());
+        assert_eq!(load(&base).unwrap().profiles.len(), 1);
+        assert_eq!(
+            fs::read_to_string(root_for(&base, &keep.id).join("dados.txt")).unwrap(),
+            "fica"
+        );
+        assert_eq!(
+            fs::read_to_string(base.join("principal.txt")).unwrap(),
+            "fica"
+        );
+        assert!(
+            finish_delete(&base, &ana.id).is_err(),
+            "nothing left to finish"
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn finishing_requires_a_started_deletion_and_survives_an_already_missing_folder() {
+        let base = temp("delete-finish");
+        let ana = create(&base, "Ana").unwrap();
+        assert!(finish_delete(&base, &ana.id)
+            .unwrap_err()
+            .contains("não foi iniciada"));
+        assert!(root_for(&base, &ana.id).exists());
+        begin_delete(&base, &ana.id, MAIN).unwrap();
+        fs::remove_dir_all(root_for(&base, &ana.id)).unwrap(); // crashed after removing the folder
+        finish_delete(&base, &ana.id).unwrap();
+        assert!(load(&base).unwrap().profiles.is_empty());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_pending_profile_cannot_be_the_next_one_and_old_catalogs_still_load() {
+        let base = temp("delete-compat");
+        fs::write(
+            catalog_path(&base),
+            "{\"version\":1,\"profiles\":[{\"id\":\"0123456789abcdef\",\"name\":\"Ana\"}],\"next\":\"0123456789abcdef\"}",
+        )
+        .unwrap();
+        assert!(
+            !load(&base).unwrap().profiles[0].pending_delete,
+            "files without the field keep working"
+        );
+        fs::write(
+            catalog_path(&base),
+            "{\"version\":1,\"profiles\":[{\"id\":\"0123456789abcdef\",\"name\":\"Ana\",\"pending_delete\":true}],\"next\":\"0123456789abcdef\"}",
+        )
+        .unwrap();
+        assert!(load(&base).is_err());
+        assert!(active(&base).is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finishing_never_follows_a_link_out_of_the_profiles_folder() {
+        let base = temp("delete-link");
+        let outside = temp("delete-outside");
+        fs::write(outside.join("precioso.txt"), "nao apagar").unwrap();
+        let ana = create(&base, "Ana").unwrap();
+        begin_delete(&base, &ana.id, MAIN).unwrap();
+        let folder = root_for(&base, &ana.id);
+        fs::remove_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(&outside, &folder).unwrap();
+        assert!(finish_delete(&base, &ana.id).is_err());
+        assert!(outside.join("precioso.txt").exists());
+        assert_eq!(
+            load(&base).unwrap().profiles.len(),
+            1,
+            "entry kept so it can be retried"
+        );
+        fs::remove_file(&folder).unwrap();
         fs::remove_dir_all(base).unwrap();
         fs::remove_dir_all(outside).unwrap();
     }

@@ -55,6 +55,38 @@ destino dentro de qualquer perfil). O arquivo se chama
   encerrado ao estourar. Projeto sem pasta é ignorado e contado no resultado; se nenhum
   projeto tiver dados, a exportação é recusada.
 
+## Excluir
+
+**Excluir…** apaga em definitivo o perfil: a pasta de dados e as credenciais dele no cofre
+do sistema. **Não pode ser desfeito**; exporte antes se precisar de uma cópia (o ZIP não
+leva as credenciais).
+
+- **Quem não pode ser excluído:** o Principal, o perfil em uso nesta sessão e o escolhido
+  para a próxima abertura. Escolha outro antes. As recusas acontecem **antes** de qualquer
+  acesso ao cofre ou ao disco.
+- **Confirmação:** é preciso digitar o **nome exato** do perfil; o aplicativo confere de
+  novo antes de agir, não só o painel.
+- **Ordem, para nunca apagar dados deixando credenciais para trás:**
+  1. limpar os segredos do cofre, confirmando cada remoção lendo de volta;
+  2. marcar o perfil como **em exclusão** (ele deixa de poder ser escolhido ou aberto);
+  3. remover a pasta `profiles/<id>/` e, só então, a entrada do catálogo.
+- **O que é apagado do cofre:** por projeto do perfil, o segredo do Telegram, a chave de cada
+  perfil de IA listado em `ai-providers.json` e os grupos de cada provedor de calendário.
+  O cofre não lista entradas; os nomes são reconstruídos como o core os cria, a partir
+  da pasta do projeto. Segredos de outros perfis e de outros programas nunca são tocados.
+- **Falha fechada:** cofre indisponível ou bloqueado, remoção não confirmada, `ai-providers.json`
+  ilegível (as chaves não poderiam ser listadas), projeto com link simbólico ou com nome
+  inesperado: a exclusão **para antes de apagar qualquer dado**, com uma mensagem sem
+  caminhos nem valores. Um perfil sem projetos não precisa do cofre.
+- **Interrompida:** se algo parar depois de marcado, o perfil continua **em exclusão**; repetir
+  **Concluir exclusão…** termina (a limpeza do cofre é idempotente). A pasta só é removida se for
+  exatamente `profiles/<id>` dentro da pasta de dados, **sem seguir links simbólicos**; qualquer
+  coisa diferente é recusada.
+- **Limites:** a limpeza roda em subprocesso isolado com prazo de 60 segundos (encerrado ao
+  estourar), até 200 projetos por perfil. Se a pasta do perfil foi movida depois de criar as
+  credenciais, o nome delas (que deriva do caminho) não bate e elas ficam no cofre: apague-as
+  pelo gerenciador de credenciais do sistema.
+
 ## Falhas e limites
 
 - **Catálogo corrompido, com campo desconhecido, ID inválido, nome repetido, link
@@ -67,13 +99,17 @@ destino dentro de qualquer perfil). O arquivo se chama
 - Perfis separam dados dentro da mesma conta do sistema: não há senha, reconhecimento
   de pessoa nem barreira contra outro processo da mesma conta. A identificação facial
   não escolhe perfil.
-- Excluir perfis ainda não está disponível. Remover a pasta à mão não apaga os segredos
-  do cofre do sistema.
+- Remover a pasta de um perfil à mão **não** apaga os segredos dele no cofre do sistema;
+  use **Excluir…**.
 
 ## Evidências
 
 Testes Rust do catálogo (nome, limites, catálogo inválido, pasta ausente, links
-simbólicos, criação vazia e escolha só para a próxima abertura), testes Python da
-exportação (conteúdo, ausência de segredos, destino proibido, sem sobrescrita, falha sem
+simbólicos, criação vazia, escolha só para a próxima abertura e a exclusão: recusas,
+estado em exclusão, conclusão repetida, compatibilidade com catálogos antigos e link
+simbólico), testes Python da limpeza do cofre com cofre falso (nomes de cada família,
+nada de outros perfis, idempotência, cofre recusando ou mentindo, listagem impossível)
+e testes Python da exportação (conteúdo, ausência de segredos, destino proibido, sem sobrescrita, falha sem
 arquivo parcial, perfil só lido, worker) e verificação de compilação do comando. Não foi validada a troca real de pasta com o aplicativo nem o
-cofre do sistema.
+cofre do sistema real (Windows Credential Manager, Keychain, Secret Service): a limpeza só
+foi exercitada com um cofre em memória.
