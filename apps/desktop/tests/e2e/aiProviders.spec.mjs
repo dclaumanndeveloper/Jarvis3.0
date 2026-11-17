@@ -47,6 +47,7 @@ test.beforeEach(async ({ page }) => {
         productivity_summary: { open: 0, completed: 0, overdue: 0, due_today: 0, due_next_7_days: 0 },
         voice_status: { detail: 'Synthetic: disabled', ready: false }, speech_status: { detail: 'Synthetic: disabled', ready: false },
         list_projects: { projects: [{ id: 'personal', name: 'Pessoal' }], active_id: 'personal' },
+        profiles: { active: { id: 'main', name: 'Principal' }, next: { id: 'main', name: 'Principal' }, profiles: [{ id: 'main', name: 'Principal' }], restart_required: false, external_core: false, message: '' },
       };
       if (!(command in responses)) throw Error('Unsupported synthetic IPC');
       return structuredClone(responses[command]);

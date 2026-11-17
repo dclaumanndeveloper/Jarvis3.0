@@ -25,6 +25,8 @@ teste e não é enviada à IA nem à conversa. A validação de caminhos não co
 que o executável funciona ou que o modelo é compatível: os testes reais executam
 os processos e mostram erro se falharem.
 
+Os [perfis](PROFILES.md) compartilham estes caminhos e modelos, que pertencem ao computador.
+
 Na Conversa, o microfone continua dependendo de ativação explícita e permissão
 do sistema. O [F8 global](GLOBAL_PUSH_TO_TALK.md) é um atalho opcional, desligado
 por padrão, para segurar para falar em qualquer janela. Configurar os arquivos não abre o microfone nem inicia gravação.
