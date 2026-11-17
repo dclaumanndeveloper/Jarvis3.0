@@ -28,6 +28,22 @@ class ConversationCommands:
         r"(?:cancele|cancelar|adie|adiar|reagende|reagendar|retome|retomar)\s+(?:o\s+)?compromisso\b)",
         re.I,
     )
+    _RECURRENCE = (
+        r"todo dia|dias úteis|dias uteis|toda segunda|toda terça|toda terca|toda quarta|"
+        r"toda quinta|toda sexta|todo sábado|todo sabado|todo domingo"
+    )
+    _PLAN = re.compile(
+        r"^(?:agende|agendar|programe|programar)\s+(?:para\s+)?(" + _RECURRENCE + r")\s+[àa]s\s+"
+        r"(\d{2}:\d{2})\s*[:,\-–]?\s*(.+)$",
+        re.I | re.S,
+    )
+    _PLAN_BLOCKED = re.compile(
+        r"^(?:agende|agendar|programe|programar|desfa[zç]|desfaz|ajuda|comandos|sim\b|confirmo|"
+        r"pode executar|lembre[- ]me|me lembre|(?:crie|criar|adicione|adicionar)\s+(?:um\s+)?timer|"
+        r"(?:crie|criar|adicione|adicionar|cancele|cancelar|adie|adiar|reagende|reagendar|retome|"
+        r"retomar)\s+(?:um\s+|o\s+)?compromisso)",
+        re.I,
+    )
     _MEDIA = re.compile(
         r"^(?:(?:defina|definir|ajuste|ajustar|coloque|colocar|aumente|aumentar|suba|subir|"
         r"diminua|diminuir|abaixe|abaixar|baixe|baixar|reduza|reduzir)\s+(?:o\s+)?volume\b|"
@@ -157,6 +173,9 @@ class ConversationCommands:
         "alternar reprodução; tocar música nome da faixa. "
         "Diagnóstico local: uso de cpu; uso de memória; espaço em disco; informações do sistema. "
         "Temporizador (lembrete da agenda): criar timer 5 minutos. "
+        "Plano agendado (lembrete recorrente de um comando, que ainda exige revisão e "
+        "confirmação quando você o enviar): agende todo dia às 08:00 minhas tarefas; "
+        "agende toda segunda às 09:00 abrir pasta downloads. "
         "Desfazer: desfazer a última ação (nota, tarefa, lembrete, volume ou som criados ou "
         "alterados por comando nesta sessão, em até 15 minutos), sempre com revisão. "
         "Abrir (Windows): abrir pasta downloads; abrir último download; abrir site github; "
@@ -198,6 +217,7 @@ class ConversationCommands:
         query = text.casefold().rstrip(".!? ")
         return bool(
             self._WRITES.match(text)
+            or self._PLAN.match(text)
             or self._MEDIA.match(text)
             or self._DESKTOP.match(text)
             or self._known_target(text) is not None
@@ -794,6 +814,30 @@ class ConversationCommands:
                 "message": str(exc)[:600] + " Nenhuma ação foi executada ou enviada à IA.",
             }
 
+    def _plan_text(self, recurrence, clock, inner):
+        """A scheduled plan is a recurring agenda reminder naming one recognised command.
+
+        Nothing runs at the due time: the reminder reaches the local inbox and the
+        command still needs its own review and confirmation when the user sends it.
+        """
+        inner = " ".join(inner.split()).rstrip(".!? ")
+        if not 1 <= len(inner) <= 150:
+            raise ValueError("Informe o comando do plano, de até 150 caracteres.")
+        if (
+            self._PLAN_BLOCKED.match(inner)
+            or inner.casefold() in self._UNDO
+            or re.search(r"\b(?:" + self._RECURRENCE + r")\b", inner, re.I)
+            or not self.recognizes(inner)
+        ):
+            raise ValueError(
+                "O plano deve conter um único comando local reconhecido, que não seja "
+                "agendamento, compromisso, timer, desfazer ou ajuda."
+            )
+        return (
+            f"criar compromisso Plano agendado, diga na Conversa: {inner} "
+            f"{recurrence.casefold()} às {clock}"
+        )
+
     def _prepare(self, text, zone):
         query = text.casefold().rstrip(".!? ")
         if re.match(r"^(não|nao)\s+", text, re.I):
@@ -802,6 +846,10 @@ class ConversationCommands:
             return "Texto não autoriza ações. Confirme a proposta exata pelo botão ou descarte-a."
         if query in {"ajuda comandos", "comandos locais"}:
             return self.HELP
+        plan = self._PLAN.fullmatch(text.strip())
+        if plan:
+            text = self._plan_text(plan[1], plan[2], plan[3])
+            query = text.casefold().rstrip(".!? ")
         if query in self._MEDIA_READS:
             state = self._require("media").status()
             return (

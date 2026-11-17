@@ -40,6 +40,25 @@ prévias permanecem no histórico mesmo após descarte; isso não equivale a cri
 uma nota ou tarefa. Consulte a política de histórico/backup antes de enviar
 conteúdo sensível.
 
+## Planos agendados
+
+`agende todo dia às 08:00 minhas tarefas`, `agende toda segunda às 09:00: abrir pasta downloads`
+ou `programe para dias úteis às 18:00 anote revisar o dia` criam um **lembrete
+recorrente da agenda** que cita um comando local. É uma decisão deliberada de
+contrato, diferente do Jarvis 2.0: **nada é executado no horário**. A agenda entrega
+o lembrete na caixa de entrada e o comando só roda quando você o enviar na
+Conversa, com a revisão e a confirmação de uso único de sempre.
+
+- Recorrências: `todo dia`, `dias úteis`, `toda segunda` a `todo domingo`, sempre
+  com `às HH:MM` no fuso informado.
+- O plano contém um único comando local reconhecido, de até 150 caracteres.
+  Agendamento, compromisso, timer, lembrete, desfazer, ajuda e confirmações
+  ("sim") são recusados; recorrência dentro do comando também.
+- Criar o plano é uma proposta da agenda (revisão e confirmação); `desfazer` o
+  cancela como qualquer lembrete criado. Perda, pausa e entrega incerta seguem as
+  regras da [agenda local](LOCAL_AGENDA.md), sem repetição retroativa.
+- Sem persistência nova: o plano é um item comum da agenda e entra no backup dela.
+
 ## Desfazer
 
 `desfazer`, `desfaz isso` ou `desfazer a última ação` não desfaz nada sozinho:
