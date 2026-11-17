@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .capabilities import CapabilityState
-from .desktop import APPS, CLOSABLE, FOLDERS, SITES, site_url
+from .desktop import APPS, CLOSABLE, FOLDERS, POWER_DELAYS, SITES, site_url
 from .receipts import EffectState, ExecutionReceipt
 from .system_info import format_report
 from .turns import ActionProposal
@@ -83,6 +83,25 @@ class ConversationCommands:
         (
             re.compile(r"(?:esvazie|esvaziar|limpe|limpar)\s+(?:a\s+)?lixeira"),
             "empty_trash",
+        ),
+        (
+            re.compile(
+                r"(?:desligue|desligar)\s+(?:o\s+)?(?:computador|pc|notebook|laptop)"
+            ),
+            "shutdown",
+        ),
+        (
+            re.compile(
+                r"(?:reinicie|reiniciar)\s+(?:o\s+)?(?:computador|pc|notebook|laptop)"
+            ),
+            "restart",
+        ),
+        (
+            re.compile(
+                r"(?:cancele|cancelar)\s+(?:o\s+)?"
+                r"(?:desligamento|rein[ií]cio|desligar|reiniciar)(?:\s+do\s+(?:computador|pc))?"
+            ),
+            "cancel_shutdown",
         ),
     )
     _UNDO = frozenset(
@@ -186,6 +205,8 @@ class ConversationCommands:
         "agende toda segunda às 09:00 abrir pasta downloads. "
         "Desfazer: desfazer a última ação (nota, tarefa, lembrete, volume ou som criados ou "
         "alterados por comando nesta sessão, em até 15 minutos), sempre com revisão. "
+        "Energia (Windows, 60 s de prazo): desligar o computador; reiniciar o computador; "
+        "cancelar desligamento. "
         "Lixeira (Windows): esvaziar a lixeira (mostra a contagem; apaga em definitivo). "
         "Fechar (Windows): fechar aplicativo chrome; fechar aplicativo bloco de notas; "
         "fechar aplicativo edge (pedido gracioso, nunca à força). "
@@ -469,6 +490,33 @@ class ConversationCommands:
                     "operation": "Bloquear a tela do Windows",
                     "effect": "Será preciso sua senha ou PIN para voltar. Programas continuam "
                     "abertos; nada é encerrado.",
+                },
+            )
+        if action in {"shutdown", "restart", "cancel_shutdown"}:
+            delay = POWER_DELAYS[action]
+            if action == "cancel_shutdown":
+                return self._seal(
+                    "desktop",
+                    action,
+                    {},
+                    {
+                        "operation": "Cancelar o desligamento ou reinício pendente",
+                        "effect": "Pede ao Windows para abortar um desligamento ou reinício já "
+                        "agendado. Se não houver nenhum pendente, nada acontece.",
+                    },
+                )
+            what = "Desligar" if action == "shutdown" else "Reiniciar"
+            return self._seal(
+                "desktop",
+                action,
+                {},
+                {
+                    "operation": f"{what} o computador",
+                    "delay_seconds": delay,
+                    "effect": f"O Windows avisa e {what.lower()} o computador em {delay} segundos. "
+                    "Todos os programas são encerrados; trabalho não salvo pode ser perdido. "
+                    "Para interromper, diga 'cancelar desligamento' e confirme antes do prazo. "
+                    "O Jarvis não verifica o resultado.",
                 },
             )
         if action == "empty_trash":

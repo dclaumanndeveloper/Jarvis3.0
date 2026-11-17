@@ -20,7 +20,7 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `lembre-me de beber água em 20 minutos` | Proposta de lembrete local |
 | `defina o volume para 40`, `silencie o som`, `pausar música`, `tocar música nome` | Proposta de [volume e mídia](MEDIA_CONTROL.md), somente Windows |
 | `qual o volume`, `sessões de mídia` | Consulta local, somente Windows |
-| `abrir pasta downloads`, `abrir site github`, `tirar print`, `bloquear tela`, `fechar aplicativo chrome`, `esvaziar a lixeira` | Proposta de [abrir, capturar, bloquear, fechar ou esvaziar a lixeira](DESKTOP_OPEN.md#fechar-aplicativos), somente Windows |
+| `abrir pasta downloads`, `abrir site github`, `tirar print`, `bloquear tela`, `fechar aplicativo chrome`, `esvaziar a lixeira`, `desligar o computador` | Proposta de [abrir, capturar, bloquear, fechar, esvaziar a lixeira ou desligar](DESKTOP_OPEN.md#fechar-aplicativos), somente Windows |
 | `uso de cpu`, `uso de memória`, `espaço em disco`, `informações do sistema` | Consulta local somente leitura ([diagnóstico](SYSTEM_UTILITIES.md)) |
 | `criar timer 5 minutos`, `temporizador de 2 horas` | Proposta de lembrete da agenda `Temporizador de N unidade` ([temporizador](SYSTEM_UTILITIES.md)) |
 | `desfazer`, `desfazer a última ação` | Proposta para reverter a última ação confirmada reversível ([Desfazer](#desfazer)) |

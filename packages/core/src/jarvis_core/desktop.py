@@ -58,6 +58,9 @@ CLOSABLE = {
     "edge": "msedge.exe",
 }
 
+# Windows shows its own warning during the delay and ``shutdown /a`` can still abort it.
+POWER_DELAYS = {"shutdown": 60, "restart": 60, "cancel_shutdown": 0}
+
 SITES = {
     "google": "https://www.google.com",
     "youtube": "https://www.youtube.com",
@@ -286,7 +289,7 @@ class DesktopControl:
     @staticmethod
     def _request(action, parameters):
         parameters = dict(parameters)
-        if action in {"screenshot", "lock_screen"} and not parameters:
+        if action in {"screenshot", "lock_screen", *POWER_DELAYS} and not parameters:
             return {"action": action}
         if action == "open_folder" and set(parameters) == {"folder"}:
             if parameters["folder"] in FOLDERS:
@@ -339,6 +342,24 @@ class DesktopControl:
             EffectState.CONFIRMED,
             f"Captura de tela salva na pasta Imagens como {name}.",
             {"state_verified": True, "kind": "screenshot", "bytes": size},
+        )
+
+    @staticmethod
+    def _power_receipt(action):
+        if action == "cancel_shutdown":
+            return ExecutionReceipt(
+                EffectState.CONFIRMED,
+                "O Windows confirmou o cancelamento: nenhum desligamento ou reinício pendente.",
+                {"state_verified": True, "kind": action},
+            )
+        delay = POWER_DELAYS[action]
+        what = "desligar" if action == "shutdown" else "reiniciar"
+        return ExecutionReceipt(
+            EffectState.DISPATCHED,
+            f"Pedido aceito pelo Windows: o computador vai {what} em {delay} segundos. "
+            "Diga 'cancelar desligamento' e confirme antes do prazo para interromper. "
+            "O Jarvis não verifica o resultado.",
+            {"state_verified": False, "kind": action, "delay_seconds": delay},
         )
 
     def trash(self):
@@ -446,6 +467,8 @@ class DesktopControl:
                 "Operação interrompida; o efeito pode ter ocorrido. Confira antes de "
                 "repetir. Sem nova tentativa automática.",
             )
+        if request["action"] in POWER_DELAYS:
+            return self._power_receipt(request["action"])
         if request["action"] == "close_app":
             return self._close_receipt(request["app"], result)
         if request["action"] == "empty_trash":
