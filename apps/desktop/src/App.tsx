@@ -14,6 +14,7 @@ import { AIProviders, ProviderChat } from "./AIProviders";
 import { VoiceSettings } from "./VoiceSettings";
 import { WakeListener } from "./WakeListener";
 import { GlobalPushToTalk } from "./GlobalPushToTalk";
+import { Profiles } from "./Profiles";
 import { Meetings } from "./Meetings";
 import { ProductivityHub } from "./ProductivityHub";
 import { Telegram } from "./Telegram";
@@ -385,6 +386,7 @@ export function App() {
       {activeView === "overview" && activeProjectId && <ProjectNotebook key={activeProjectId} tasks={tasks} />}
       {activeView === "system" && <LocalAISettings key={`ai-${activeProjectId}`} onSaved={refresh} />}
       {activeView === "system" && activeProjectId && <AIProviders key={`providers-${activeProjectId}`} projectId={activeProjectId} onBusyChange={setProviderBusy} />}
+      {activeView === "system" && <Profiles />}
       {activeView === "system" && <VoiceSettings key={`voice-${activeProjectId}`} onSaved={refresh} />}
       {activeView === "system" && <LocalMCP key={`mcp-${activeProjectId}`} />}
       {activeView === "meetings" && <Meetings key={`${activeProjectId}-${meetingFocusId}`} projectId={activeProjectId} initialMeetingId={meetingFocusId} onOpenTask={id => { setTaskFocusId(id); setActiveView("tasks"); }} />}

@@ -93,3 +93,4 @@ export const cancelVoiceTranscription = (jobId: string) => invoke<void>("cancel_
 export const getSpeechStatus = () => invoke<{ ready: boolean; detail: string }>("speech_status");
 export const speakText = (text: string) => invoke<void>("speak_text", { text });
 export const setGlobalPushToTalk = (enabled: boolean) => invoke<void>("global_ptt", { enabled });
+export const profiles = <T,>(action: string, parameters: object = {}) => invoke<T>("profiles", { action, parameters });

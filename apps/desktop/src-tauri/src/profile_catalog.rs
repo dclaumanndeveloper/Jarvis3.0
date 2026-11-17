@@ -1,0 +1,480 @@
+//! Catálogo de perfis: pastas de dados separadas, escolhidas à mão e válidas só na
+//! próxima abertura. Sem Tauri nem rede, para que os contratos sejam testáveis.
+//!
+//! O perfil Principal usa exatamente a pasta de sempre (nada é migrado ou copiado).
+//! Os demais ficam em `<base>/profiles/<id>/`, com ID aleatório independente do nome.
+//! O catálogo `<base>/profiles.json` guarda só nomes e a seleção da próxima abertura;
+//! não contém segredos. Perfis não autorizam ações nem trocam de identidade sozinhos.
+
+use serde::{Deserialize, Serialize};
+use std::collections::hash_map::RandomState;
+use std::ffi::OsString;
+use std::fs;
+use std::hash::{BuildHasher, Hasher};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const MAIN: &str = "main";
+pub const MAIN_NAME: &str = "Principal";
+const MAX_PROFILES: usize = 20;
+const MAX_NAME: usize = 80;
+const MAX_FILE: u64 = 64 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Catalog {
+    pub version: u32,
+    pub profiles: Vec<Profile>,
+    pub next: String,
+}
+
+impl Default for Catalog {
+    fn default() -> Self {
+        Catalog {
+            version: 1,
+            profiles: Vec::new(),
+            next: MAIN.to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Entry {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct View {
+    pub active: Entry,
+    pub next: Entry,
+    pub profiles: Vec<Entry>,
+}
+
+/// Same rule the core and the voice settings already used: an explicit absolute
+/// `JARVIS_DATA_DIR` wins, otherwise `.jarvis3` in the user's home.
+pub fn base_dir(data_dir: Option<OsString>, home: Option<OsString>) -> Result<PathBuf, String> {
+    let root = match data_dir.filter(|value| !value.is_empty()) {
+        Some(value) => PathBuf::from(value),
+        None => PathBuf::from(home.ok_or("Diretório do usuário indisponível.")?).join(".jarvis3"),
+    };
+    if !root.is_absolute() {
+        return Err("Diretório de dados deve ser absoluto.".into());
+    }
+    Ok(root)
+}
+
+pub fn catalog_path(base: &Path) -> PathBuf {
+    base.join("profiles.json")
+}
+
+pub fn root_for(base: &Path, id: &str) -> PathBuf {
+    if id == MAIN {
+        base.to_path_buf()
+    } else {
+        base.join("profiles").join(id)
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    id.len() == 16
+        && id
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+pub fn clean_name(raw: &str) -> Result<String, String> {
+    let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let count = name.chars().count();
+    if count == 0 || count > MAX_NAME || name.chars().any(|c| c.is_control()) {
+        return Err(
+            "O nome do perfil deve ter de 1 a 80 caracteres, sem caracteres de controle.".into(),
+        );
+    }
+    if name.to_lowercase() == MAIN_NAME.to_lowercase() {
+        return Err("Esse nome é reservado ao perfil Principal.".into());
+    }
+    Ok(name)
+}
+
+fn validate(catalog: &Catalog) -> Result<(), String> {
+    let invalid = || {
+        "Catálogo de perfis inválido; nada foi alterado. Corrija ou remova profiles.json."
+            .to_string()
+    };
+    if catalog.version != 1 || catalog.profiles.len() > MAX_PROFILES {
+        return Err(invalid());
+    }
+    let mut names: Vec<String> = Vec::new();
+    for (index, profile) in catalog.profiles.iter().enumerate() {
+        let name = clean_name(&profile.name).map_err(|_| invalid())?;
+        let folded = name.to_lowercase();
+        if !valid_id(&profile.id)
+            || name != profile.name
+            || names.contains(&folded)
+            || catalog.profiles[..index]
+                .iter()
+                .any(|other| other.id == profile.id)
+        {
+            return Err(invalid());
+        }
+        names.push(folded);
+    }
+    if catalog.next != MAIN
+        && !catalog
+            .profiles
+            .iter()
+            .any(|profile| profile.id == catalog.next)
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+pub fn load(base: &Path) -> Result<Catalog, String> {
+    let path = catalog_path(base);
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Catalog::default()),
+        Err(_) => return Err("Não foi possível ler o catálogo de perfis.".into()),
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_FILE {
+        return Err("Catálogo de perfis inválido; nada foi alterado.".into());
+    }
+    let bytes =
+        fs::read(&path).map_err(|_| "Não foi possível ler o catálogo de perfis.".to_string())?;
+    let catalog: Catalog = serde_json::from_slice(&bytes).map_err(|_| {
+        "Catálogo de perfis inválido; nada foi alterado. Corrija ou remova profiles.json."
+            .to_string()
+    })?;
+    validate(&catalog)?;
+    Ok(catalog)
+}
+
+pub fn save(base: &Path, catalog: &Catalog) -> Result<(), String> {
+    validate(catalog)?;
+    fs::create_dir_all(base).map_err(|_| "Não foi possível criar a pasta de dados.".to_string())?;
+    let path = catalog_path(base);
+    let temporary = path.with_extension("json.tmp");
+    if fs::symlink_metadata(&temporary)
+        .map(|meta| meta.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return Err("Arquivo temporário de perfis inválido.".into());
+    }
+    let bytes = serde_json::to_vec_pretty(catalog).map_err(|_| "Catálogo inválido.".to_string())?;
+    fs::write(&temporary, bytes)
+        .map_err(|_| "Não foi possível gravar o catálogo de perfis.".to_string())?;
+    fs::rename(&temporary, &path)
+        .map_err(|_| "Não foi possível gravar o catálogo de perfis.".to_string())
+}
+
+pub fn new_id() -> String {
+    let mut hasher = RandomState::new().build_hasher();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    hasher.write_u128(nanos);
+    hasher.write_u32(std::process::id());
+    format!("{:016x}", hasher.finish())
+}
+
+/// The profile this process runs as. A missing folder for the chosen profile stops
+/// the start instead of silently falling back to another person's data.
+pub fn active(base: &Path) -> Result<(String, PathBuf), String> {
+    let catalog = load(base)?;
+    let root = root_for(base, &catalog.next);
+    if catalog.next != MAIN {
+        match fs::symlink_metadata(&root) {
+            Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {}
+            _ => return Err("A pasta do perfil escolhido não foi encontrada; nenhum outro perfil foi usado. Restaure a pasta ou escolha outro perfil removendo profiles.json.".into()),
+        }
+    }
+    Ok((catalog.next, root))
+}
+
+fn entry(catalog: &Catalog, id: &str) -> Entry {
+    if id == MAIN {
+        return Entry {
+            id: MAIN.into(),
+            name: MAIN_NAME.into(),
+        };
+    }
+    catalog
+        .profiles
+        .iter()
+        .find(|profile| profile.id == id)
+        .map(|profile| Entry {
+            id: profile.id.clone(),
+            name: profile.name.clone(),
+        })
+        .unwrap_or(Entry {
+            id: id.into(),
+            name: "Perfil desconhecido".into(),
+        })
+}
+
+pub fn view(base: &Path, active_id: &str) -> Result<View, String> {
+    let catalog = load(base)?;
+    let mut profiles = vec![Entry {
+        id: MAIN.into(),
+        name: MAIN_NAME.into(),
+    }];
+    profiles.extend(catalog.profiles.iter().map(|profile| Entry {
+        id: profile.id.clone(),
+        name: profile.name.clone(),
+    }));
+    Ok(View {
+        active: entry(&catalog, active_id),
+        next: entry(&catalog, &catalog.next),
+        profiles,
+    })
+}
+
+/// Creates an empty profile folder; nothing is copied from another profile.
+pub fn create(base: &Path, raw_name: &str) -> Result<Entry, String> {
+    let name = clean_name(raw_name)?;
+    let mut catalog = load(base)?;
+    if catalog.profiles.len() >= MAX_PROFILES {
+        return Err("Limite de 20 perfis atingido.".into());
+    }
+    if catalog
+        .profiles
+        .iter()
+        .any(|profile| profile.name.to_lowercase() == name.to_lowercase())
+    {
+        return Err("Já existe um perfil com esse nome.".into());
+    }
+    let mut id = new_id();
+    for _ in 0..8 {
+        if !catalog.profiles.iter().any(|profile| profile.id == id) && !root_for(base, &id).exists()
+        {
+            break;
+        }
+        id = new_id();
+    }
+    if catalog.profiles.iter().any(|profile| profile.id == id) || root_for(base, &id).exists() {
+        return Err("Não foi possível gerar um identificador de perfil livre.".into());
+    }
+    let folder = root_for(base, &id);
+    let parent = base.join("profiles");
+    if fs::symlink_metadata(&parent)
+        .map(|meta| meta.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return Err("Pasta de perfis inválida.".into());
+    }
+    fs::create_dir_all(&folder)
+        .map_err(|_| "Não foi possível criar a pasta do perfil.".to_string())?;
+    catalog.profiles.push(Profile {
+        id: id.clone(),
+        name: name.clone(),
+    });
+    if let Err(error) = save(base, &catalog) {
+        let _ = fs::remove_dir(&folder); // empty folder only; never touches data
+        return Err(error);
+    }
+    Ok(Entry { id, name })
+}
+
+/// Chooses the profile for the NEXT start. The running session keeps its own.
+pub fn select(base: &Path, id: &str) -> Result<Entry, String> {
+    let mut catalog = load(base)?;
+    if id != MAIN && !catalog.profiles.iter().any(|profile| profile.id == id) {
+        return Err("Perfil inexistente.".into());
+    }
+    if id != MAIN {
+        let root = root_for(base, id);
+        match fs::symlink_metadata(&root) {
+            Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {}
+            _ => {
+                return Err(
+                    "A pasta desse perfil não foi encontrada; ele não pode ser escolhido.".into(),
+                )
+            }
+        }
+    }
+    catalog.next = id.to_string();
+    save(base, &catalog)?;
+    Ok(entry(&catalog, id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(label: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("jarvis-profiles-{label}-{}", new_id()));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn base_dir_follows_the_existing_rule() {
+        let home = Some(OsString::from(if cfg!(windows) {
+            "C:\\Users\\a"
+        } else {
+            "/home/a"
+        }));
+        let absolute = if cfg!(windows) { "C:\\dados" } else { "/dados" };
+        assert_eq!(
+            base_dir(Some(OsString::from(absolute)), home.clone()).unwrap(),
+            PathBuf::from(absolute)
+        );
+        assert!(base_dir(None, home.clone()).unwrap().ends_with(".jarvis3"));
+        assert!(base_dir(Some(OsString::new()), home.clone())
+            .unwrap()
+            .ends_with(".jarvis3"));
+        assert!(base_dir(Some(OsString::from("relativo")), home).is_err());
+        assert!(base_dir(None, None).is_err());
+    }
+
+    #[test]
+    fn names_are_trimmed_bounded_unique_and_never_reserved() {
+        assert_eq!(clean_name("  Ana   Maria ").unwrap(), "Ana Maria");
+        assert!(clean_name("").is_err() && clean_name("   ").is_err());
+        assert!(clean_name(&"x".repeat(81)).is_err());
+        assert!(clean_name(&"x".repeat(80)).is_ok());
+        assert!(clean_name("a\u{0}b").is_err() && clean_name("a\u{7}b").is_err());
+        assert!(clean_name("principal").is_err() && clean_name("PRINCIPAL").is_err());
+    }
+
+    #[test]
+    fn a_missing_catalog_means_the_main_profile_with_the_old_folder() {
+        let base = temp("main");
+        assert_eq!(load(&base).unwrap(), Catalog::default());
+        let (id, root) = active(&base).unwrap();
+        assert_eq!((id.as_str(), root), (MAIN, base.clone()));
+        assert!(
+            !catalog_path(&base).exists(),
+            "reading must not create files"
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn create_starts_empty_and_is_only_selected_for_the_next_start() {
+        let base = temp("create");
+        fs::write(base.join("voice-settings.json"), "{}").unwrap();
+        let created = create(&base, "  Ana ").unwrap();
+        assert_eq!(created.name, "Ana");
+        assert!(valid_id(&created.id));
+        let folder = root_for(&base, &created.id);
+        assert!(folder.is_dir());
+        assert_eq!(
+            fs::read_dir(&folder).unwrap().count(),
+            0,
+            "nothing is copied from Principal"
+        );
+        assert_eq!(load(&base).unwrap().next, MAIN, "creating does not select");
+        assert_eq!(active(&base).unwrap().0, MAIN);
+        select(&base, &created.id).unwrap();
+        let (id, root) = active(&base).unwrap();
+        assert_eq!((id, root), (created.id.clone(), folder));
+        assert!(
+            base.join("voice-settings.json").exists(),
+            "Principal data untouched"
+        );
+        let view = view(&base, MAIN).unwrap();
+        assert_eq!(
+            (view.active.name.as_str(), view.next.name.as_str()),
+            ("Principal", "Ana")
+        );
+        assert_eq!(view.profiles.len(), 2);
+        select(&base, MAIN).unwrap();
+        assert_eq!(active(&base).unwrap().1, base);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn duplicates_limits_and_unknown_ids_are_refused_without_changes() {
+        let base = temp("limits");
+        create(&base, "Ana").unwrap();
+        assert!(create(&base, "ana").is_err());
+        assert!(create(&base, "Principal").is_err());
+        assert!(select(&base, "0123456789abcdef").is_err());
+        assert!(select(&base, "../etc").is_err());
+        for index in 0..(MAX_PROFILES - 1) {
+            create(&base, &format!("Pessoa {index}")).unwrap();
+        }
+        assert_eq!(load(&base).unwrap().profiles.len(), MAX_PROFILES);
+        assert!(create(&base, "Excedente").is_err());
+        assert_eq!(
+            fs::read_dir(base.join("profiles")).unwrap().count(),
+            MAX_PROFILES
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_corrupt_catalog_or_missing_folder_stops_instead_of_picking_another_profile() {
+        let base = temp("corrupt");
+        for bad in [
+            "not json",
+            "{\"version\":2,\"profiles\":[],\"next\":\"main\"}",
+            "{\"version\":1,\"profiles\":[],\"next\":\"0123456789abcdef\"}",
+            "{\"version\":1,\"profiles\":[],\"next\":\"main\",\"extra\":1}",
+            "{\"version\":1,\"profiles\":[{\"id\":\"../../etc/passwd\",\"name\":\"X\"}],\"next\":\"main\"}",
+            "{\"version\":1,\"profiles\":[{\"id\":\"0123456789abcdef\",\"name\":\"  X \"}],\"next\":\"main\"}",
+            "{\"version\":1,\"profiles\":[{\"id\":\"0123456789abcdef\",\"name\":\"A\"},{\"id\":\"0123456789abcdef\",\"name\":\"B\"}],\"next\":\"main\"}",
+            "{\"version\":1,\"profiles\":[{\"id\":\"0123456789abcdef\",\"name\":\"A\"},{\"id\":\"fedcba9876543210\",\"name\":\"a\"}],\"next\":\"main\"}",
+        ] {
+            fs::write(catalog_path(&base), bad).unwrap();
+            assert!(load(&base).is_err(), "{bad}");
+            assert!(active(&base).is_err(), "{bad}");
+            assert!(create(&base, "Novo").is_err(), "{bad}");
+        }
+        fs::write(catalog_path(&base), vec![b' '; (MAX_FILE + 1) as usize]).unwrap();
+        assert!(load(&base).is_err());
+        fs::remove_file(catalog_path(&base)).unwrap();
+        let created = create(&base, "Ana").unwrap();
+        select(&base, &created.id).unwrap();
+        fs::remove_dir_all(root_for(&base, &created.id)).unwrap();
+        assert!(active(&base)
+            .unwrap_err()
+            .contains("nenhum outro perfil foi usado"));
+        assert!(select(&base, &created.id).is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_catalogs_and_folders_are_refused() {
+        let base = temp("symlink");
+        let outside = temp("outside");
+        fs::write(
+            outside.join("real.json"),
+            "{\"version\":1,\"profiles\":[],\"next\":\"main\"}",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(outside.join("real.json"), catalog_path(&base)).unwrap();
+        assert!(load(&base).is_err());
+        fs::remove_file(catalog_path(&base)).unwrap();
+        let created = create(&base, "Ana").unwrap();
+        select(&base, &created.id).unwrap();
+        let folder = root_for(&base, &created.id);
+        fs::remove_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(&outside, &folder).unwrap();
+        assert!(active(&base).is_err());
+        fs::remove_dir_all(base).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[test]
+    fn ids_are_sixteen_lowercase_hex_characters_and_not_repeated() {
+        let ids: Vec<String> = (0..50).map(|_| new_id()).collect();
+        assert!(ids.iter().all(|id| valid_id(id)));
+        let mut sorted = ids.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), ids.len());
+    }
+}
