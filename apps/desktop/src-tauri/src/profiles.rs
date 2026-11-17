@@ -3,7 +3,15 @@
 //! muda de pasta; o core recebe a pasta do perfil ativo na inicialização.
 
 use crate::profile_catalog as catalog;
-use std::{env, path::PathBuf, sync::OnceLock};
+use std::{
+    env,
+    io::{Read, Write},
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::OnceLock,
+    thread,
+    time::{Duration, Instant},
+};
 
 struct Running {
     id: String,
@@ -55,8 +63,66 @@ fn answer(message: &str) -> Result<serde_json::Value, String> {
     Ok(value)
 }
 
+/// One bounded worker process: request on stdin, one small JSON line on stdout, killed
+/// at the deadline. Nothing from the request is placed on a command line.
+fn run_worker(
+    module: &str,
+    request: &serde_json::Value,
+    seconds: u64,
+) -> Result<serde_json::Value, String> {
+    let (python, source) = crate::core_launch_paths()?;
+    let mut child = Command::new(python)
+        .args(["-m", module])
+        .env("PYTHONPATH", source)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "Não foi possível iniciar o processo local do perfil.".to_string())?;
+    let bytes = serde_json::to_vec(request).map_err(|_| "Pedido inválido.".to_string())?;
+    let mut stdin = child.stdin.take().ok_or("Processo local sem entrada.")?;
+    if stdin.write_all(&bytes).is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Não foi possível enviar o pedido ao processo local.".into());
+    }
+    drop(stdin);
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < Duration::from_secs(seconds) => {
+                thread::sleep(Duration::from_millis(100))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("A operação excedeu o prazo e foi encerrada; confira a pasta de destino antes de repetir.".into());
+            }
+        }
+    }
+    let mut output = String::new();
+    child
+        .stdout
+        .take()
+        .ok_or("Processo local sem saída.")?
+        .take(65536)
+        .read_to_string(&mut output)
+        .map_err(|_| "Resposta ilegível do processo local.".to_string())?;
+    serde_json::from_str(&output).map_err(|_| "Resposta inválida do processo local.".to_string())
+}
+
+fn failure(value: &serde_json::Value) -> String {
+    value
+        .get("error")
+        .and_then(|error| error.as_str())
+        .filter(|error| error.len() <= 300)
+        .unwrap_or("A operação falhou.")
+        .to_string()
+}
+
 #[tauri::command]
-pub fn profiles(
+pub async fn profiles(
     action: String,
     parameters: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
@@ -76,6 +142,51 @@ pub fn profiles(
             answer(&format!(
                 "“{}” será usado na próxima abertura. Esta sessão continua no perfil atual.",
                 chosen.name
+            ))
+        }
+        "export" => {
+            let id = parameter(&parameters, "id")?.to_string();
+            let folder = parameter(&parameters, "folder")?.to_string();
+            let name = catalog::view(&active.base, &active.id)?
+                .profiles
+                .into_iter()
+                .find(|entry| entry.id == id)
+                .map(|entry| entry.name)
+                .ok_or("Perfil inexistente.")?;
+            let root = catalog::root_for(&active.base, &id);
+            if id != catalog::MAIN && !root.is_dir() {
+                return Err("A pasta desse perfil não foi encontrada.".into());
+            }
+            let request = serde_json::json!({
+                "root": root.to_string_lossy(),
+                "folder": folder,
+                "id": id,
+                "name": name,
+                "forbidden": [active.base.to_string_lossy()],
+            });
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                run_worker("jarvis_core.profile_export", &request, 115)
+            })
+            .await
+            .map_err(|_| "Exportação interrompida.".to_string())??;
+            if result.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
+                return Err(failure(&result));
+            }
+            let file = result
+                .get("file")
+                .and_then(|value| value.as_str())
+                .unwrap_or("arquivo");
+            let count = result
+                .get("projects")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(0);
+            let skipped = result
+                .get("skipped")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(0);
+            answer(&format!(
+                "Exportado {count} projeto(s) de “{name}” para {file} na pasta escolhida{}. O arquivo contém dados pessoais sem criptografia e não inclui credenciais do cofre; guarde-o em local protegido.",
+                if skipped > 0 { format!(" ({skipped} sem pasta, ignorado(s))") } else { String::new() }
             ))
         }
         _ => Err("Ação de perfil inválida.".into()),
