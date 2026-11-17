@@ -15,7 +15,7 @@ import time
 import zlib
 from pathlib import Path
 
-from .desktop import APPS, FOLDERS, safe_download, site_url, user_folder
+from .desktop import APPS, CLOSABLE, FOLDERS, safe_download, site_url, user_folder
 
 _STATE = {"applied": False}
 
@@ -177,9 +177,72 @@ def _lock():
     return {"ok": True}
 
 
+def _windows(image):
+    """Visible, unowned top-level windows whose process image is exactly ``image``."""
+    import ctypes
+    from ctypes import wintypes
+
+    user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    found, wanted = [], image.casefold()
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd, _):
+        if not user32.IsWindowVisible(hwnd) or user32.GetWindow(hwnd, 4):  # GW_OWNER
+            return True
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        handle = kernel32.OpenProcess(0x1000, False, pid.value)  # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return True
+        try:
+            size = wintypes.DWORD(1024)
+            buffer = ctypes.create_unicode_buffer(1024)
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+                if os.path.basename(buffer.value).casefold() == wanted:
+                    found.append(hwnd)
+        finally:
+            kernel32.CloseHandle(handle)
+        return True
+
+    user32.EnumWindows(visit, 0)
+    return found
+
+
+def _post_close(hwnd):
+    import ctypes
+
+    return bool(ctypes.WinDLL("user32").PostMessageW(hwnd, 0x0010, 0, 0))  # WM_CLOSE
+
+
+def close_app(image, *, windows=_windows, post=_post_close, sleep=time.sleep, polls=6):
+    """Ask each window to close (never terminate) and count what is left."""
+    handles = windows(image)
+    if not handles:
+        return {"ok": True, "windows": 0, "remaining": 0}
+    _STATE["applied"] = True
+    for hwnd in handles:
+        post(hwnd)
+    remaining = len(windows(image))
+    for _ in range(polls):
+        if not remaining:
+            break
+        sleep(0.5)
+        remaining = len(windows(image))
+    return {"ok": True, "windows": len(handles), "remaining": min(remaining, len(handles))}
+
+
 def operate(value):
     if sys.platform != "win32":
         raise OSError("Windows")
+    if (
+        isinstance(value, dict)
+        and set(value) == {"action", "app"}
+        and value.get("action") == "close_app"
+        and isinstance(value["app"], str)
+        and value["app"] in CLOSABLE
+    ):
+        return close_app(CLOSABLE[value["app"]])
     if value == {"action": "screenshot"}:
         return capture(user_folder("imagens"))
     if value == {"action": "lock_screen"}:
