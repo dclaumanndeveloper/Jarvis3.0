@@ -118,6 +118,26 @@ class ConversationCommandsAPITests(OfflineCase):
         audit = json.dumps([asdict(entry) for entry in self.runtime.recent_activity(100)])
         self.assertNotIn("segredo privado", audit)
 
+    def test_undo_is_a_reviewed_command_that_removes_only_the_note_just_created(self):
+        result = self.turn("desfazer a última ação")
+        self.assertEqual(result["routing"], "query")
+        self.assertIsNone(result["command"])
+        created = self.turn("anote ideia passageira")
+        self.assertEqual(self.finish(created)[1]["state"], "confirmed")
+        self.assertEqual(len(self.notes.list()), 1)
+        undo = self.turn("desfazer")
+        self.assertEqual(undo["routing"], "proposal")
+        self.assertEqual(undo["command"]["preview"]["capability"], "notes")
+        self.assertEqual(undo["command"]["preview"]["action"], "delete")
+        self.assertIn("Desfazer", undo["command"]["preview"]["data"]["undo"])
+        self.assertEqual(len(self.notes.list()), 1)  # preparing a review deletes nothing
+        status, receipt = self.finish(undo)
+        self.assertEqual((status, receipt["state"]), (200, "confirmed"))
+        self.assertEqual(self.notes.list(), ())
+        self.assertEqual(self.finish(undo)[0], 422)  # single use
+        self.assertEqual(self.turn("desfazer")["routing"], "query")
+        self.assertEqual(self.responder.calls, [])
+
     def test_local_queries_and_quoted_note_contents_never_become_actions(self):
         result = self.turn("anote crie uma tarefa oculta")
         self.finish(result)
