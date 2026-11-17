@@ -62,6 +62,28 @@ mensagem, pedida pelo proprietário do projeto e limitada assim:
 - **Auditoria:** cada envio gera um recibo (`confirmed` com o identificador da
   mensagem) e o encerramento gera outro com a contagem. Nenhum guarda o texto.
 
+### Resumo do dia agendado
+
+A mesma autorização pode incluir **um resumo do dia**, enviado uma única vez no
+horário `HH:MM` escolhido, no fuso do computador (o painel informa o fuso e ele é
+mostrado na revisão). O texto é o briefing determinístico de
+[Produtividade](PRODUCTIVITY.md), sem IA nem leitura de outras fontes.
+
+- **Dentro do período:** o próximo horário (estritamente depois de agora) precisa
+  cair antes do fim da autorização; caso contrário ela é recusada e o painel pede
+  mais duração. Para receber todo dia, renove a autorização.
+- **Atraso máximo de 30 minutos:** se o Jarvis estava fechado ou suspenso e o
+  horário já passou há mais tempo, o resumo é marcado como **perdido** e **não é
+  enviado**; um recibo `failed` com `execution_skipped` registra isso.
+- **Mesmos limites:** conta nas 24 mensagens e respeita os 30 s de intervalo; tem
+  prioridade sobre pendências no mesmo instante. Texto acima de 4.096 caracteres
+  é cortado numa linha inteira, com aviso de que foi abreviado.
+- **Sem repetição:** recusa, resultado incerto ou resumo ilegível por três
+  leituras encerram a autorização. Autorização só com resumo termina como
+  **concluída** depois de enviado ou perdido.
+- **Auditoria:** recibo `auto_briefing` com o identificador da mensagem; o texto
+  do resumo não é guardado.
+
 Para autorizar é preciso que a conexão tenha sido confirmada na sessão (conectar
 o bot ou **Consultar conexão no cofre**). Enquanto uma mensagem automática está
 sendo enviada, ações manuais do Telegram esperam alguns segundos.
@@ -102,8 +124,9 @@ sendo enviada, ações manuais do Telegram esperam alguns segundos.
 ## Limitações
 
 - O envio automático cobre só pendências novas da caixa de entrada. Não há
-  resumo matinal agendado, nem autorização que sobreviva a um reinício, nem
-  envio com o aplicativo fechado.
+  autorização que sobreviva a um reinício, nem envio com o aplicativo fechado.
+  O resumo do dia vale uma vez por autorização, no fuso do computador, e não
+  inclui clima, cotações nem outras fontes externas.
 - Alertas de conexão ou erro do próprio Jarvis não são encaminhados.
 - Um bot e um chat por projeto; sem grupos por nome, anexos, formatação ou
   mensagens livres digitadas.

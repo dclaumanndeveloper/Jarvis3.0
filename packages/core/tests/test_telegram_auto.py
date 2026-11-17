@@ -13,7 +13,14 @@ from jarvis_core.runtime import CoreRuntime
 from jarvis_core.storage import SQLiteRuntimeStore
 from jarvis_core.tasks import LocalTaskExecutor
 from jarvis_core.telegram import Telegram, TelegramError
-from jarvis_core.telegram_auto import MAX_MESSAGES, TelegramAuto, validate
+from jarvis_core.telegram_auto import (
+    BRIEFING_NOTE,
+    MAX_MESSAGES,
+    TelegramAuto,
+    next_due,
+    parse_briefing,
+    validate,
+)
 from regression_helpers import OfflineCase, proposal
 
 TOKEN = "123456789:" + "A" * 35
@@ -27,12 +34,12 @@ def item(identifier, kind="manual", title="Título", body="Texto", visible=True)
 
 class FakeInbox:
     def __init__(self, *items):
-        self.items, self.failure = list(items), None
+        self.items, self.failure, self.digest = list(items), None, "Resumo do projeto\nTarefas: 2"
 
     def snapshot(self):
         if self.failure is not None:
             raise self.failure
-        return {"items": [dict(entry) for entry in self.items], "digest": "Resumo"}
+        return {"items": [dict(entry) for entry in self.items], "digest": self.digest}
 
 
 class FakeSender:
@@ -75,6 +82,119 @@ class AutoCase(OfflineCase):
 
     def states(self):
         return [receipt.state for _, receipt in self.recorded]
+
+
+class BriefingTests(AutoCase):
+    """START is 2027-01-15 08:00:00 UTC; the briefing is armed relative to that instant."""
+
+    def test_validation_and_due_time_in_the_chosen_zone(self):
+        self.assertEqual(validate(2, [], briefing=True), (2, ()))
+        with self.assertRaises(ValueError):
+            validate(2, [])
+        self.assertIsNone(parse_briefing(None, None))
+        self.assertEqual(parse_briefing("08:30", "America/Sao_Paulo"), ("08:30", "America/Sao_Paulo"))
+        for at, zone in (
+            ("8:30", "UTC"),
+            ("24:00", "UTC"),
+            ("08:60", "UTC"),
+            ("08:30", None),
+            ("08:30", ""),
+            ("08:30", "Marte/Olimpo"),
+            ("08:30", "../etc/passwd"),
+            (None, "UTC"),
+            (830, "UTC"),
+        ):
+            with self.assertRaises(ValueError, msg=(at, zone)):
+                parse_briefing(at, zone)
+        self.assertEqual(next_due("09:30", "UTC", START), START + 5400)
+        self.assertEqual(next_due("08:00", "UTC", START), START + 86400)  # strictly after now
+        self.assertEqual(next_due("07:00", "UTC", START), START + 23 * 3600)
+        # 08:00 UTC is 05:00 in São Paulo (UTC-3 in January): 08:00 there is 11:00 UTC.
+        self.assertEqual(next_due("08:00", "America/Sao_Paulo", START), START + 3 * 3600)
+
+    def test_due_time_outside_the_period_is_refused(self):
+        with self.assertRaises(ValueError) as raised:
+            self.auto.arm(1, [], ("09:30", "UTC"))
+        self.assertIn("depois do fim", str(raised.exception))
+        self.assertFalse(self.auto.status()["armed"])
+        grant = self.auto.arm(2, [], ("09:30", "UTC"))
+        self.assertEqual(grant["briefing"], {"at": "09:30", "zone": "UTC"})
+        self.assertEqual(self.auto.status()["briefing"]["state"], "pending")
+
+    def test_briefing_is_sent_once_at_its_time_and_ends_a_briefing_only_grant(self):
+        self.auto.arm(2, [], ("09:30", "UTC"))
+        self.step(1800)  # 08:30: not yet
+        self.assertEqual(self.sender.texts, [])
+        self.step(3600)  # 09:30
+        self.assertEqual(self.sender.texts, ["Resumo do projeto\nTarefas: 2"])
+        self.assertEqual(self.auto.status()["state"], "completed")
+        self.assertFalse(self.auto.status()["armed"])
+        self.assertEqual(
+            [receipt.evidence["kind"] for _, receipt in self.recorded],
+            ["auto_briefing", "auto_end"],
+        )
+        self.assertNotIn("Tarefas", json.dumps([r.message for _, r in self.recorded]))
+        for _ in range(3):
+            self.step(3600)
+        self.assertEqual(len(self.sender.texts), 1)
+
+    def test_briefing_plus_inbox_items_count_in_the_same_budget(self):
+        self.auto.arm(4, ["manual"], ("09:30", "UTC"))
+        self.inbox.items.append(item("novo", title="Lembrete", body="Agora"))
+        self.step(31)
+        self.assertEqual(self.sender.texts, ["Lembrete\nAgora"])
+        self.step(3600)  # 09:00 + 31 s... advance to the briefing
+        self.step(1800)
+        self.assertEqual(self.sender.texts[-1], "Resumo do projeto\nTarefas: 2")
+        status = self.auto.status()
+        self.assertTrue(status["armed"])  # inbox origins keep the grant open
+        self.assertEqual(status["briefing"]["state"], "sent")
+        self.assertEqual(status["remaining"], MAX_MESSAGES - 2)
+        self.assertEqual(status["sent"], 2)
+
+    def test_a_briefing_later_than_thirty_minutes_is_missed_not_sent(self):
+        self.auto.arm(3, [], ("09:00", "UTC"))
+        self.advance(3600 + 1801)  # the app was asleep until 10:00:01
+        self.auto.tick()
+        self.drain()
+        self.assertEqual(self.sender.texts, [])
+        self.assertEqual(self.states(), [EffectState.FAILED, EffectState.CONFIRMED])
+        self.assertIs(self.recorded[0][1].evidence["execution_skipped"], True)
+        self.assertEqual(self.auto.status()["state"], "completed")
+
+    def test_a_briefing_a_little_late_still_goes_out(self):
+        self.auto.arm(3, [], ("09:00", "UTC"))
+        self.step(3600 + 1200)
+        self.assertEqual(len(self.sender.texts), 1)
+
+    def test_long_summaries_are_cut_at_a_whole_line_with_a_visible_note(self):
+        self.inbox.digest = "Resumo\n" + "\n".join(f"• Pendência {index}: " + "x" * 300 for index in range(30))
+        self.auto.arm(2, [], ("09:30", "UTC"))
+        self.step(5400)
+        text = self.sender.texts[0]
+        self.assertLessEqual(len(text), 4096)
+        self.assertTrue(text.endswith(BRIEFING_NOTE))
+        self.assertTrue(text[: -len(BRIEFING_NOTE)].rsplit("\n", 1)[-1].endswith("x" * 300))
+
+    def test_refusal_uncertainty_and_unreadable_summary_never_retry(self):
+        self.auto.arm(2, [], ("09:30", "UTC"))
+        self.sender.failure = TelegramError(False, "rejected")
+        self.step(5400)
+        for _ in range(3):
+            self.step(60)
+        self.assertEqual(len(self.sender.texts), 1)
+        self.assertEqual(self.states()[0], EffectState.FAILED)
+        self.assertEqual(self.recorded[0][1].evidence["kind"], "auto_briefing")
+        self.recorded.clear()
+        self.sender.failure = None
+        self.auto.arm(2, [], ("10:30", "UTC"))
+        self.inbox.digest = ""
+        self.step(3500)  # just past 10:30
+        for _ in range(3):
+            self.step(60)  # three unreadable attempts end the grant
+        self.assertEqual(len(self.sender.texts), 1)  # nothing new was sent
+        self.assertEqual(self.states(), [EffectState.FAILED])
+        self.assertFalse(self.auto.status()["armed"])
 
 
 class GrantTests(AutoCase):
@@ -313,6 +433,30 @@ class TelegramFlowTests(FlowBase):
         self.assertIn("nenhuma mensagem foi enviada agora", receipt.message)
         self.assertTrue(self.telegram.status()["auto"]["armed"])
         self.assertEqual(self.apply(review).state, EffectState.FAILED)
+        self.assertEqual([call["action"] for call in self.calls], ["save"])
+
+    def test_briefing_authorization_is_reviewed_with_its_time_and_zone(self):
+        self.connect()
+        for payload in (
+            {"hours": 4, "kinds": [], "briefing_at": "08:30"},
+            {"hours": 4, "kinds": [], "briefing_at": "25:00", "time_zone": "UTC"},
+            {"hours": 4, "kinds": [], "time_zone": "UTC"},
+            {"hours": 4, "kinds": []},
+        ):
+            with self.assertRaises(ValueError, msg=payload):
+                self.telegram.prepare("authorize", payload)
+        review = self.telegram.prepare(
+            "authorize", {"hours": 24, "kinds": [], "briefing_at": "08:30", "time_zone": "UTC"}
+        )
+        self.assertEqual((review["preview"]["briefing_at"], review["preview"]["time_zone"]), ("08:30", "UTC"))
+        self.assertIn("resumo do dia", review["preview"]["effect"])
+        self.assertIn("30 minutos", review["preview"]["effect"])
+        self.assertNotIn("NOVA", review["preview"]["effect"])
+        receipt = self.apply(review)
+        self.assertEqual(receipt.state, EffectState.CONFIRMED)
+        self.assertIn("o resumo do dia às 08:30 (UTC)", receipt.message)
+        self.assertEqual(self.telegram.status()["auto"]["briefing"]["state"], "pending")
+        self.tick()  # before the time: nothing is sent
         self.assertEqual([call["action"] for call in self.calls], ["save"])
 
     def test_real_inbox_items_created_after_the_grant_are_forwarded(self):

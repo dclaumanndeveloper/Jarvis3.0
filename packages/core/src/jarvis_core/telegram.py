@@ -10,7 +10,7 @@ from copy import deepcopy
 
 from .capabilities import CapabilityState
 from .receipts import EffectState, ExecutionReceipt
-from .telegram_auto import MAX_MESSAGES, MIN_SPACING, TelegramAuto, validate
+from .telegram_auto import MAX_MESSAGES, MIN_SPACING, TelegramAuto, parse_briefing, validate
 from .telegram_worker import CHAT, TOKEN, valid_text
 
 ACTIONS = ("connect", "disconnect", "send_test", "send_briefing", "authorize")
@@ -168,23 +168,42 @@ class Telegram:
                 raise ValueError(
                     "Conecte o bot ou consulte a conexão guardada antes de autorizar o envio automático."
                 )
-            hours, kinds = validate(payload.get("hours"), payload.get("kinds"))
-            request.update(action="auto", hours=hours, kinds=list(kinds))
+            briefing = parse_briefing(payload.get("briefing_at"), payload.get("time_zone"))
+            hours, kinds = validate(
+                payload.get("hours"), payload.get("kinds"), briefing=briefing is not None
+            )
+            request.update(
+                action="auto", hours=hours, kinds=list(kinds), briefing=list(briefing or ())
+            )
+            what = []
+            if kinds:
+                what.append(
+                    "o título e o texto de cada pendência NOVA de {} serão enviados sozinhos ao "
+                    "chat acima. Pendências que já existem agora nunca são enviadas".format(
+                        ", ".join(KIND_LABELS[kind] for kind in kinds)
+                    )
+                )
+            if briefing:
+                what.append(
+                    "o resumo do dia (contagem de tarefas, objetivo e próximo passo do projeto e "
+                    "as pendências abertas, com títulos e textos) será enviado uma vez às {} "
+                    "({}), no próximo horário assim; se o Jarvis estiver fechado nessa hora e "
+                    "voltar até 30 minutos depois, ele ainda sai, e depois disso não sai".format(
+                        briefing[0], briefing[1]
+                    )
+                )
             preview.update(
                 hours=hours,
                 kinds=list(kinds),
+                briefing_at=briefing[0] if briefing else None,
+                time_zone=briefing[1] if briefing else None,
                 chat=self._chat,
-                effect="Por até {} h a partir da confirmação, o título e o texto de cada pendência "
-                "NOVA de {} serão enviados sozinhos ao chat acima, no máximo {} mensagens e com "
-                "{} s entre elas. Pendências que já existem agora nunca são enviadas. A "
-                "autorização vale só nesta sessão: reiniciar o Jarvis, trocar a conexão ou "
-                "restaurar um backup a encerra, e você pode pará-la a qualquer momento. Cada envio "
-                "tem recibo e auditoria, sem o texto. Recusa ou resultado incerto encerra tudo, "
-                "sem nova tentativa.".format(
-                    hours,
-                    ", ".join(KIND_LABELS[kind] for kind in kinds),
-                    MAX_MESSAGES,
-                    int(MIN_SPACING),
+                effect="Por até {} h a partir da confirmação: {}. No máximo {} mensagens, com {} s "
+                "entre elas. A autorização vale só nesta sessão: reiniciar o Jarvis, trocar a "
+                "conexão ou restaurar um backup a encerra, e você pode pará-la a qualquer momento. "
+                "Cada envio tem recibo e auditoria, sem o texto. Recusa ou resultado incerto "
+                "encerra tudo, sem nova tentativa.".format(
+                    hours, "; ".join(what), MAX_MESSAGES, int(MIN_SPACING)
                 ),
             )
         elif action == "disconnect":
@@ -274,15 +293,26 @@ class Telegram:
         try:
             if self._connection != "connected":
                 raise ValueError("Conexão do bot não confirmada nesta sessão. Nada foi autorizado.")
-            grant = self.auto.arm(request["hours"], request["kinds"])
+            grant = self.auto.arm(
+                request["hours"], request["kinds"], tuple(request["briefing"]) or None
+            )
         except ValueError as error:
             return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
         finally:
             request.clear()
+        parts = []
+        if grant["kinds"]:
+            parts.append(
+                "pendências novas de: " + ", ".join(KIND_LABELS[kind] for kind in grant["kinds"])
+            )
+        if grant["briefing"]:
+            parts.append(
+                f"o resumo do dia às {grant['briefing']['at']} ({grant['briefing']['zone']})"
+            )
         return ExecutionReceipt(
             EffectState.CONFIRMED,
-            f"Envio automático autorizado por até {grant['hours']} h para pendências novas de: "
-            + ", ".join(KIND_LABELS[kind] for kind in grant["kinds"])
+            f"Envio automático autorizado por até {grant['hours']} h para "
+            + " e ".join(parts)
             + ". Vale só nesta sessão; nenhuma mensagem foi enviada agora.",
             {"state_verified": True, "kind": "authorize", "hours": grant["hours"]},
         )
