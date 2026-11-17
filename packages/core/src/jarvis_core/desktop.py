@@ -110,6 +110,15 @@ class DesktopError(ValueError):
         self.applied = applied
 
 
+def _trash_counts(items, size):
+    return (
+        type(items) is int
+        and type(size) is int
+        and 0 <= items <= 10**8
+        and 0 <= size <= 2**50
+    )
+
+
 def site_url(target):
     """Return the exact HTTPS address for a known name, domain or URL."""
     if not isinstance(target, str) or not 1 <= len(target) <= 500:
@@ -286,6 +295,9 @@ class DesktopControl:
             return {"action": action, "app": parameters["app"]}
         if action == "close_app" and set(parameters) == {"app"} and parameters["app"] in CLOSABLE:
             return {"action": action, "app": parameters["app"]}
+        if action == "empty_trash" and set(parameters) == {"items", "bytes"}:
+            if _trash_counts(parameters["items"], parameters["bytes"]) and parameters["items"] > 0:
+                return {"action": action, "items": parameters["items"], "bytes": parameters["bytes"]}
         if action == "open_download" and set(parameters) == {"name"}:
             name = parameters["name"]
             if (
@@ -327,6 +339,52 @@ class DesktopControl:
             EffectState.CONFIRMED,
             f"Captura de tela salva na pasta Imagens como {name}.",
             {"state_verified": True, "kind": "screenshot", "bytes": size},
+        )
+
+    def trash(self):
+        """Read-only: how many items and bytes the Recycle Bin holds right now."""
+        self.require()
+        try:
+            result = self._worker({"action": "trash_status"})
+        except DesktopError as exc:
+            raise ValueError("Não foi possível ler a lixeira; nada foi feito.") from exc
+        items, size = result.get("items"), result.get("bytes")
+        if not _trash_counts(items, size):
+            raise ValueError("Não foi possível ler a lixeira; nada foi feito.")
+        return items, size
+
+    @staticmethod
+    def _trash_receipt(request, result):
+        before, after = result.get("before"), result.get("after")
+        ok = (
+            isinstance(before, dict)
+            and isinstance(after, dict)
+            and _trash_counts(before.get("items"), before.get("bytes"))
+            and _trash_counts(after.get("items"), after.get("bytes"))
+        )
+        if not ok:
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "Esvaziamento executado, mas a lixeira não foi lida como esperado. "
+                "Confira antes de repetir.",
+                {"state_verified": False, "kind": "empty_trash"},
+            )
+        if after["items"] == 0:
+            return ExecutionReceipt(
+                EffectState.CONFIRMED,
+                f"Lixeira esvaziada: {before['items']} item(ns) apagado(s) em definitivo.",
+                {
+                    "state_verified": True,
+                    "kind": "empty_trash",
+                    "items": before["items"],
+                    "bytes": before["bytes"],
+                },
+            )
+        return ExecutionReceipt(
+            EffectState.DISPATCHED,
+            f"Pedido aceito pelo Windows, mas ainda há {after['items']} item(ns) na lixeira "
+            "(novos itens ou arquivos em uso). Nada foi repetido.",
+            {"state_verified": False, "kind": "empty_trash", "remaining": after["items"]},
         )
 
     @staticmethod
@@ -390,6 +448,8 @@ class DesktopControl:
             )
         if request["action"] == "close_app":
             return self._close_receipt(request["app"], result)
+        if request["action"] == "empty_trash":
+            return self._trash_receipt(request, result)
         if request["action"] == "lock_screen":
             return ExecutionReceipt(
                 EffectState.DISPATCHED,

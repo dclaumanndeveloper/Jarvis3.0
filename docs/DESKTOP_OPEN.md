@@ -17,6 +17,7 @@ computador do Jarvis 2.0, ao lado de [volume e mídia](MEDIA_CONTROL.md).
 | `tirar print`, `captura de tela`, `capturar a tela` | Proposta de salvar a tela inteira como PNG |
 | `bloquear tela`, `bloqueie o computador` | Proposta de bloquear a tela do Windows |
 | `fechar aplicativo chrome`, `feche o app bloco de notas` | Proposta de pedir o fechamento das janelas do aplicativo |
+| `esvaziar a lixeira`, `limpar lixeira` | Proposta de apagar em definitivo o conteúdo da Lixeira, com a contagem atual |
 
 - **Pastas:** documentos, downloads, imagens, músicas, vídeos e área de trabalho
   do perfil do usuário, respeitando o redirecionamento do Windows (OneDrive).
@@ -66,6 +67,22 @@ descartá-lo ali. No navegador, o pedido vale para todas as janelas e abas.
   janelas ainda abertas (por exemplo, aguardando salvar) dão `dispatched` com a
   contagem; nenhuma janela aberta dá `failed` sem efeito; resultado ilegível ou
   interrupção dão `uncertain`, sem nova tentativa. Fechar não pode ser desfeito.
+
+## Esvaziar a lixeira
+
+`esvaziar a lixeira` lê a Lixeira do Windows (somente leitura) e mostra na revisão
+**quantos itens e quantos bytes** serão apagados em definitivo. Isso **não pode
+ser desfeito**. Na confirmação, o worker lê a lixeira de novo e só esvazia se a
+contagem for exatamente a revisada; se algo entrou ou saiu nesse intervalo, nada é
+apagado e o pedido deve ser refeito. O Windows não pergunta de novo (sem
+confirmação, progresso nem som), porque a revisão do Jarvis é a confirmação.
+
+- **Recibo:** `confirmed` só quando a lixeira lida depois está vazia; se restarem
+  itens, `dispatched` com a contagem; resultado ilegível ou interrupção,
+  `uncertain`, sem nova tentativa. Lixeira já vazia ou ilegível só responde, sem
+  proposta.
+- **Escopo:** a Lixeira do usuário atual em todas as unidades; nada de arquivos
+  fora dela e nenhum caminho vindo do pedido.
 
 ## Confirmação e recibos
 
