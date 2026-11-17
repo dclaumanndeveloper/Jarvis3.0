@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { setGlobalPushToTalk } from "./core";
-import { createPushToTalkGate } from "./globalPushToTalk";
+import { createPushToTalkGate } from "./pushToTalkGate";
 
 // Opt-in for this session only: nothing is registered at startup, F8 is taken from
 // other applications only while this is on, and the recording follows the same

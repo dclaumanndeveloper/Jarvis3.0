@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPushToTalkGate } from '../src/globalPushToTalk.ts';
+import { createPushToTalkGate } from '../src/pushToTalkGate.ts';
 
 function gate() {
   const calls = [];
