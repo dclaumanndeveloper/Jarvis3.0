@@ -18,7 +18,10 @@ def synthesize(request, mark_sent):
     if metadata.text_identity() != request["identity"]:
         raise ValueError("Identidade do modelo mudou.")
     mark_sent()
-    result = client.synthesize_research(request["question"], request["sources"])
+    if request.get("criteria") is not None:
+        result = client.compare_research(request["criteria"], request["question"], request["sources"])
+    else:
+        result = client.synthesize_research(request["question"], request["sources"])
     if metadata.text_identity() != request["identity"]:
         raise ValueError("Identidade do modelo mudou.")
     return result
