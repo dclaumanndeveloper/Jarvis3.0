@@ -459,7 +459,9 @@ class MediaConversationTests(OfflineCase):
         self.assertEqual(outcome["routing"], "proposal")
         self.assertEqual(outcome["review"]["capability"], "media")
         self.assertEqual(outcome["review"]["data"]["level"], 30)
-        self.assertEqual(self.endpoint.calls, [])
+        # Reviewing may read the current state (for undo); it never writes to the device.
+        self.assertEqual(self.endpoint.writes, [])
+        self.assertTrue(all(call["action"] == "status" for call in self.endpoint.calls))
         receipt = self.apply(outcome)
         self.assertEqual(receipt.state, EffectState.CONFIRMED)
         self.assertEqual(self.endpoint.writes, [{"action": "set_volume", "level": 30}])
@@ -585,7 +587,9 @@ class MediaConversationAPITests(OfflineCase):
         self.assertEqual(status, 201, result)
         self.assertEqual(result["routing"], "proposal")
         self.assertEqual(result["command"]["preview"]["capability"], "media")
-        self.assertEqual(self.endpoint.calls, [])
+        # Reviewing may read the current state (for undo); it never writes to the device.
+        self.assertEqual(self.endpoint.writes, [])
+        self.assertTrue(all(call["action"] == "status" for call in self.endpoint.calls))
         status, receipt = self.finish(result, "confirm")
         self.assertEqual((status, receipt["state"]), (200, "confirmed"))
         self.assertEqual(self.finish(result, "confirm")[0], 422)
@@ -596,7 +600,9 @@ class MediaConversationAPITests(OfflineCase):
         _, result = self.request("/v1/turns", {"text": "silencie o som"})
         self.assertEqual(self.finish(result, "discard")[0], 200)
         self.assertEqual(self.finish(result, "confirm")[0], 422)
-        self.assertEqual(self.endpoint.calls, [])
+        # Reviewing may read the current state (for undo); it never writes to the device.
+        self.assertEqual(self.endpoint.writes, [])
+        self.assertTrue(all(call["action"] == "status" for call in self.endpoint.calls))
         _, result = self.request("/v1/turns", {"text": "próxima faixa"})
         status, receipt = self.finish(result, "confirm")
         self.assertEqual((status, receipt["state"]), (200, "dispatched"))

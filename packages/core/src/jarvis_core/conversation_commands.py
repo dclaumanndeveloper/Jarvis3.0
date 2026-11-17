@@ -61,6 +61,21 @@ class ConversationCommands:
             "lock_screen",
         ),
     )
+    _UNDO = frozenset(
+        f"{verb}{rest}"
+        for verb in ("desfazer", "desfaz", "desfaça", "desfaca")
+        for rest in (
+            "",
+            " isso",
+            " a última ação",
+            " a ultima acao",
+            " última ação",
+            " ultima acao",
+            " o último comando",
+            " o ultimo comando",
+        )
+    )
+    UNDO_TTL = 900
     _MEDIA_READS = {"qual o volume", "qual é o volume", "qual e o volume", "volume atual"}
     _SYSTEM_READS = {
         "uso de cpu": "cpu",
@@ -142,6 +157,8 @@ class ConversationCommands:
         "alternar reprodução; tocar música nome da faixa. "
         "Diagnóstico local: uso de cpu; uso de memória; espaço em disco; informações do sistema. "
         "Temporizador (lembrete da agenda): criar timer 5 minutos. "
+        "Desfazer: desfazer a última ação (nota, tarefa, lembrete, volume ou som criados ou "
+        "alterados por comando nesta sessão, em até 15 minutos), sempre com revisão. "
         "Abrir (Windows): abrir pasta downloads; abrir último download; abrir site github; "
         "abrir site exemplo.com; abrir aplicativo calculadora; tirar print; bloquear tela. "
         "Uma ação por mensagem, sempre revisar e confirmar. Datas relativas usam o fuso informado. "
@@ -164,6 +181,7 @@ class ConversationCommands:
         self.project_id = workspace.name
         self.capabilities, self.notes, self.tasks, self.agenda = capabilities, notes, tasks, agenda
         self.media, self.desktop, self.system = media, desktop, system
+        self._undo = None  # RAM only: the single last confirmed, reversible command
         self.clock, self._pending = clock, {}
 
     @staticmethod
@@ -187,6 +205,7 @@ class ConversationCommands:
             or query in self._READS
             or query in self._MEDIA_READS
             or query in self._SYSTEM_READS
+            or query in self._UNDO
             or self._TIMER.fullmatch(query) is not None
             or query in self._SESSION_READS
             or query in {"ajuda comandos", "comandos locais", "sim", "confirmo", "pode executar"}
@@ -308,11 +327,16 @@ class ConversationCommands:
                 if level == current:
                     return f"Volume já está em {current}%. Nenhuma ação preparada."
                 display = {"current_level": current}
+            previous = display.get("current_level")
+            if previous is None:
+                state = self._previous(media)
+                previous = None if state is None else state["volume"]
             return self._seal(
                 "media",
                 "set_volume",
                 {"level": level},
                 {"operation": "Definir o volume do sistema", "level": level, **display},
+                extra={} if previous is None else {"previous_volume": previous},
             )
         mute = re.fullmatch(
             r"(silencie|silenciar|mute|mutar)\s+(?:o\s+)?(?:som|áudio|audio|volume)|"
@@ -320,8 +344,9 @@ class ConversationCommands:
             query,
         )
         if mute:
-            self._require("media")
+            media = self._require("media")
             muted = mute[1] is not None
+            state = self._previous(media)
             return self._seal(
                 "media",
                 "set_mute",
@@ -332,6 +357,7 @@ class ConversationCommands:
                     else "Ativar o som do sistema",
                     "muted": muted,
                 },
+                extra={} if state is None else {"previous_muted": state["muted"]},
             )
         search = re.fullmatch(
             r"(?:toque|tocar|reproduza|reproduzir)\s+([^\n]+?)\s+no\s+youtube",
@@ -474,6 +500,14 @@ class ConversationCommands:
             },
         )
 
+    @staticmethod
+    def _previous(media):
+        """Best effort: the state just before a reviewed change, for undo only."""
+        try:
+            return media.status()
+        except ValueError:
+            return None
+
     def _media_key(self, key, operation, note=""):
         return self._seal(
             "media",
@@ -546,6 +580,153 @@ class ConversationCommands:
                 "title": session["title"],
                 "state": session["state"],
             },
+        )
+
+    def _inverse(self, value, receipt, proposal_id):
+        """Describe how to reverse one confirmed command, or ``None`` if it cannot be."""
+        capability, action = value["capability"], value["action"]
+        evidence = receipt.evidence
+        if capability == "notes" and action == "create":
+            note_id = evidence.get("note_id")
+            content = self.notes.read(note_id) if isinstance(note_id, str) else None
+            if content is None:
+                return None
+            return {
+                "kind": "note",
+                "id": note_id,
+                "expected": fingerprint(content),
+                "label": "excluir a nota que você acabou de criar",
+            }
+        if capability == "tasks" and action == "create":
+            task_id = evidence.get("task_id")
+            task = next((item for item in self.tasks.list() if item["id"] == task_id), None)
+            if task is None:
+                return None
+            return {
+                "kind": "task",
+                "id": task_id,
+                "expected": fingerprint(task),
+                "label": "excluir a tarefa que você acabou de criar",
+            }
+        if capability == "agenda" and value["display"].get("operation") == "create":
+            return {
+                "kind": "agenda",
+                "id": proposal_id,
+                "label": "cancelar o compromisso que você acabou de criar",
+            }
+        extra = value.get("extra") or {}
+        if capability == "media" and action == "set_volume":
+            previous = extra.get("previous_volume")
+            if type(previous) is int and 0 <= previous <= 100:
+                return {
+                    "kind": "volume",
+                    "level": previous,
+                    "label": f"restaurar o volume do sistema para {previous}%",
+                }
+        if capability == "media" and action == "set_mute":
+            previous = extra.get("previous_muted")
+            if type(previous) is bool:
+                return {
+                    "kind": "mute",
+                    "muted": previous,
+                    "label": "silenciar o som de novo" if previous else "reativar o som",
+                }
+        return None
+
+    def _record_undo(self, value, receipt, proposal_id, previous):
+        """Only the last executed command counts; an irreversible one clears the entry."""
+        if receipt.evidence.get("execution_skipped") is True:
+            self._undo = previous  # nothing happened: the earlier action is still the last
+            return
+        if (value.get("extra") or {}).get("undo"):
+            self._undo = None  # undoing consumes the entry and is never itself undoable
+            return
+        entry = None
+        if receipt.state is EffectState.CONFIRMED:
+            try:
+                entry = self._inverse(value, receipt, proposal_id)
+            except (ValueError, OSError, TypeError, KeyError):
+                entry = None
+        if entry is not None:
+            entry["expires"] = time.monotonic() + self.UNDO_TTL
+        self._undo = entry
+
+    def _undo_review(self, zone):
+        entry = self._undo
+        if entry is None or entry["expires"] <= time.monotonic():
+            self._undo = None
+            return (
+                "Não há ação recente para desfazer. Só reverto a última ação confirmada de nota, "
+                "tarefa, lembrete, volume ou som feita por comando nesta sessão, em até 15 minutos."
+            )
+        marker = {"undo": True}
+        kind = entry["kind"]
+        label = "Desfazer: " + entry["label"]
+        if kind == "note":
+            content = self.notes.read(entry["id"])
+            if content is None or fingerprint(content) != entry["expected"]:
+                raise ValueError("A nota não existe mais ou mudou; nada foi desfeito.")
+            return self._seal(
+                "notes",
+                "delete",
+                {"note_id": entry["id"]},
+                {"id": entry["id"], "content": content, "undo": label},
+                binding=fingerprint(content),
+                extra=marker,
+            )
+        if kind == "task":
+            task = next((item for item in self.tasks.list() if item["id"] == entry["id"]), None)
+            if task is None or fingerprint(task) != entry["expected"]:
+                raise ValueError(
+                    "A tarefa mudou ou já foi removida desde que foi criada; nada foi desfeito. "
+                    "Use 'exclua tarefa ID' se ainda quiser removê-la."
+                )
+            return self._seal(
+                "tasks",
+                "delete",
+                {"task_id": entry["id"]},
+                {**task, "undo": label},
+                binding=fingerprint(task),
+                extra=marker,
+            )
+        if kind == "agenda":
+            agenda = self._require("agenda")
+            self._today(zone)
+            review = agenda.parse("cancelar compromisso " + entry["id"], zone)
+            return self._seal(
+                "agenda",
+                "apply",
+                {"draft_id": review["draft_id"], "draft_hash": review["draft_hash"]},
+                {
+                    "operation": review["action"],
+                    "item": review["item"],
+                    "due_iso": review["due_iso"],
+                    "time_zone": zone,
+                    "undo": label,
+                },
+                extra=marker,
+            )
+        self._require("media")
+        if kind == "volume":
+            return self._seal(
+                "media",
+                "set_volume",
+                {"level": entry["level"]},
+                {"operation": "Restaurar o volume do sistema", "level": entry["level"], "undo": label},
+                extra=marker,
+            )
+        return self._seal(
+            "media",
+            "set_mute",
+            {"muted": entry["muted"]},
+            {
+                "operation": "Silenciar o som do sistema"
+                if entry["muted"]
+                else "Ativar o som do sistema",
+                "muted": entry["muted"],
+                "undo": label,
+            },
+            extra=marker,
         )
 
     def _target(self, capability, query):
@@ -672,6 +853,8 @@ class ConversationCommands:
             raise ValueError(
                 "Limite de dez revisões; descarte as anteriores ou aguarde cinco minutos."
             )
+        if query in self._UNDO:
+            return self._undo_review(zone)
         if self._MEDIA.match(text):
             return self._media(text)
         if (
@@ -799,7 +982,7 @@ class ConversationCommands:
             "Comando incompleto/não suportado. Digite 'ajuda comandos' para os formatos aceitos."
         )
 
-    def _seal(self, capability, action, parameters, display, binding=None):
+    def _seal(self, capability, action, parameters, display, binding=None, extra=None):
         value = {
             "capability": capability,
             "action": action,
@@ -807,6 +990,8 @@ class ConversationCommands:
             "display": display,
             "binding": binding,
         }
+        if extra:
+            value["extra"] = extra
         identifier, signature = secrets.token_hex(16), fingerprint(value)
         self._pending[identifier] = {
             "value": deepcopy(value),
@@ -858,6 +1043,7 @@ class ConversationCommands:
         for item in list(self._pending.values()):
             self._release(item)
         self._pending.clear()
+        self._undo = None
 
     def __call__(self, proposal):
         if proposal.capability != "commands" or proposal.action != "apply":
@@ -889,10 +1075,12 @@ class ConversationCommands:
             if item:
                 self._release(item)
             return ExecutionReceipt(EffectState.FAILED, str(exc)[:600], {"execution_skipped": True})
+        # An executor that raises may have changed anything, so nothing stays undoable.
+        previous, self._undo = self._undo, None
         try:
             # Delegate exceptions reach CoreRuntime and remain UNCERTAIN: an
             # executor may have changed data before failing.
-            return executor(
+            receipt = executor(
                 ActionProposal(
                     value["capability"],
                     value["action"],
@@ -904,3 +1092,5 @@ class ConversationCommands:
         finally:
             if item:
                 self._release(item)
+        self._record_undo(value, receipt, proposal.id, previous)
+        return receipt
