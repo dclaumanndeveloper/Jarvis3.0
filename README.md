@@ -21,7 +21,7 @@ e resumo local do dia. Consulte [Produtividade](docs/PRODUCTIVITY.md) para limit
 Opcionalmente, o resumo pode ser enviado a um chat seu pelo [Telegram](docs/TELEGRAM.md),
 uma mensagem por confirmação, com o token do bot guardado só no cofre do sistema.
 Uma autorização limitada (até 24 h, só nesta sessão) também pode encaminhar pendências novas
-da caixa de entrada, parável a qualquer momento.
+da caixa de entrada e enviar o resumo do dia uma vez, num horário escolhido; parável a qualquer momento.
 Em **Conversa**, [comandos locais](docs/CONVERSATION_COMMANDS.md) consultam notas,
 tarefas e agenda; escritas por texto ou voz já transcrita exigem um cartão de
 confirmação individual, sem depender de IA nem executar respostas de modelos.
