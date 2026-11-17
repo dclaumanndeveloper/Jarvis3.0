@@ -176,3 +176,33 @@ Auditoria registra estado e resumo genérico da operação, não o conteúdo env
 Testes com modelo/IPC falsos cobrem seleção, cortes, citações/trechos inválidos,
 capacidade indisponível, cancelamento, uso único, projeto e restauração; não
 certificam qualidade de um modelo real nem a GUI nativa na máquina do usuário.
+
+## Comparação entre páginas em tabela — terceira etapa
+
+Na mesma seção, escolha **Comparar em tabela** para colocar de **duas a três**
+páginas já lidas lado a lado, por até **quatro critérios** escritos por você (um
+por linha, até 80 caracteres, sem duplicados) e um objetivo de até 1.000 caracteres.
+É o equivalente à comparação de páginas do Jarvis 2.0, mas **sem nuvem**: usa o mesmo
+Ollama local, a mesma prévia dos textos exatos, a mesma aprovação de uso único e os
+mesmos limites de 6.000 caracteres por fonte da síntese. A prévia lista os critérios.
+
+- **Células verificadas:** o modelo devolve, para cada fonte e critério, um valor e
+  uma citação. O app só mostra o valor quando a citação (até 160 caracteres) existe
+  **literalmente** no texto enviado e o valor está dentro dela, com borda de palavra
+  (“10 GB” não vale dentro de “100 GB”). Caso contrário, a célula vira **Não
+  informado**, sem a citação do modelo. Nenhum número é calculado nem convertido.
+- **Tabela inteira ou nada:** linhas fora de ordem, critério alterado, campos extras,
+  fonte desconhecida, chamada de ferramenta ou resposta sem **nenhum** valor
+  verificado invalidam toda a comparação, sem exibir parcial nem repetir.
+- **Recomendação é opinião:** só pode apontar uma fonte com ao menos um valor
+  verificado, ou nenhuma, em até 800 caracteres, sem URLs, rótulos ou colchetes.
+  Não autoriza compra, ação nem nova busca.
+- **O que não prova:** uma citação literal não comprova veracidade, contexto nem
+  preço vigente. Confira nas páginas, que continuam acessíveis na bibliografia.
+- **Só RAM:** objetivo, critérios, textos e tabela não geram arquivo, nota, memória
+  ou backup, e são limpos como a síntese. A auditoria guarda só o resumo genérico.
+
+Não há navegador Playwright aqui: a comparação lê apenas páginas obtidas pela leitura
+revisada de URL. Sessões de navegador com cliques, formulários e login seguem não
+migradas; um servidor Playwright MCP pode ser cadastrado no [MCP local](LOCAL_MCP.md),
+com revisão por chamada, sem vínculo especial de sessão.
