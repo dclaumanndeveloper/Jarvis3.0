@@ -16,6 +16,7 @@ computador do Jarvis 2.0, ao lado de [volume e mídia](MEDIA_CONTROL.md).
 | `abrir youtube`, `abra o chrome`, `abrir downloads` | O mesmo, quando o nome é exatamente um item listado |
 | `tirar print`, `captura de tela`, `capturar a tela` | Proposta de salvar a tela inteira como PNG |
 | `bloquear tela`, `bloqueie o computador` | Proposta de bloquear a tela do Windows |
+| `fechar aplicativo chrome`, `feche o app bloco de notas` | Proposta de pedir o fechamento das janelas do aplicativo |
 
 - **Pastas:** documentos, downloads, imagens, músicas, vídeos e área de trabalho
   do perfil do usuário, respeitando o redirecionamento do Windows (OneDrive).
@@ -49,6 +50,22 @@ e nada é encerrado; a volta exige a senha ou o PIN do usuário.
 
 Pedidos com complemento, como "tirar print e enviar por e-mail" ou "bloquear o
 contato", não são comandos locais e seguem para a conversa comum.
+
+## Fechar aplicativos
+
+`fechar aplicativo` aceita só **bloco de notas, chrome e edge**. O worker acha as
+janelas visíveis desse executável e envia a cada uma o pedido normal de
+fechamento (`WM_CLOSE`); **nunca encerra o processo à força**. O aplicativo pode
+perguntar se você quer salvar, e trabalho não salvo pode ser perdido se você
+descartá-lo ali. No navegador, o pedido vale para todas as janelas e abas.
+
+- **Fora da lista, de propósito:** calculadora, câmera e configurações (aplicativos
+  empacotados que vivem dentro de outro processo do Windows) e o Explorador, que
+  também hospeda a área de trabalho e a barra de tarefas.
+- **Recibo:** `confirmed` só quando nenhuma janela restou depois de até 3 segundos;
+  janelas ainda abertas (por exemplo, aguardando salvar) dão `dispatched` com a
+  contagem; nenhuma janela aberta dá `failed` sem efeito; resultado ilegível ou
+  interrupção dão `uncertain`, sem nova tentativa. Fechar não pode ser desfeito.
 
 ## Confirmação e recibos
 
