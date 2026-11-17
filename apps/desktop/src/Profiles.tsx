@@ -8,6 +8,7 @@ export function Profiles() {
   const [view, setView] = useState<View | null>(null);
   const [name, setName] = useState("");
   const [choice, setChoice] = useState<Entry | null>(null);
+  const [exporting, setExporting] = useState<Entry | null>(null), [folder, setFolder] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -30,10 +31,15 @@ export function Profiles() {
       {view.message && !error && <p role="status">{view.message}</p>}
       <ul className="profile-list">{view.profiles.map(item => <li key={item.id}>
         <span>{item.name}{item.id === view.active.id ? " · em uso" : ""}{item.id === view.next.id ? " · próxima abertura" : ""}</span>
-        {item.id !== view.next.id && <button type="button" className="secondary small" disabled={busy} onClick={() => setChoice(item)}>Usar na próxima abertura…</button>}
+        <span className="row-actions">{item.id !== view.next.id && <button type="button" className="secondary small" disabled={busy} onClick={() => { setExporting(null); setChoice(item); }}>Usar na próxima abertura…</button>}
+        <button type="button" className="secondary small" disabled={busy} onClick={() => { setChoice(null); setExporting(item); }}>Exportar…</button></span>
       </li>)}</ul>
       {choice && <aside className="proposal" aria-label="Confirmar perfil da próxima abertura"><h3>Usar “{choice.name}” na próxima abertura?</h3><p>Nada é apagado nem copiado. Esta sessão continua em “{view.active.name}” até você fechar e abrir o Jarvis.</p>
         <button type="button" disabled={busy} onClick={() => void run("select", { id: choice.id }).then(() => setChoice(null))}>Confirmar escolha</button> <button type="button" className="secondary" disabled={busy} onClick={() => setChoice(null)}>Cancelar</button></aside>}
+      {exporting && <aside className="proposal" aria-label="Exportar perfil"><h3>Exportar “{exporting.name}”</h3>
+        <p>Gera um ZIP com um backup de cada projeto do perfil e um <code>profile.json</code>, usando o mesmo backup dos projetos. <strong>Os dados ficam sem criptografia</strong> e as credenciais do cofre <strong>não</strong> são incluídas (configure-as de novo ao restaurar). Guarde o arquivo em local protegido. Nada é sobrescrito, e a pasta precisa ficar fora das pastas de dados do Jarvis.{exporting.id === view.active.id ? " Este é o perfil em uso: só o que já foi gravado em disco entra, e o ideal é exportar sem tarefas em andamento." : ""}</p>
+        <label>Pasta de destino (caminho absoluto, já existente)<input value={folder} maxLength={300} disabled={busy} onChange={event => setFolder(event.target.value)} placeholder="C:\Users\voce\Documentos\Backups" /></label>
+        <button type="button" disabled={busy || !folder.trim()} onClick={() => void run("export", { id: exporting.id, folder: folder.trim() }).then(ok => { if (ok) setExporting(null); })}>Exportar agora</button> <button type="button" className="secondary" disabled={busy} onClick={() => setExporting(null)}>Cancelar</button></aside>}
       <form onSubmit={event => { event.preventDefault(); void run("create", { name }).then(ok => { if (ok) setName(""); }); }}>
         <label>Nome do novo perfil (até 80 caracteres)<input value={name} maxLength={80} disabled={busy} onChange={event => setName(event.target.value)} /></label>
         <button type="submit" disabled={busy || !name.trim()}>Criar perfil vazio</button>

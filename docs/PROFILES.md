@@ -32,6 +32,29 @@ abertura** e perfis **não autorizam ações** nem identificam quem está usando
 As preferências de voz são caminhos para arquivos que pertencem ao computador; mantê-las
 compartilhadas evita baixar centenas de MB de novo a cada perfil.
 
+## Exportar
+
+**Exportar…** ao lado de um perfil gera um ZIP em uma pasta que você informa (caminho
+absoluto de uma pasta já existente, **fora das pastas de dados do Jarvis**, incluindo o
+destino dentro de qualquer perfil). O arquivo se chama
+`jarvis-perfil-<nome>-<data>.zip`; nada é sobrescrito e um arquivo parcial nunca fica.
+
+- **Conteúdo:** `profile.json` (versão, ID, nome, data, lista de projetos e um aviso) e
+  um `projects/<id>.zip` por projeto, produzido pelo **mesmo serviço de backup** dos
+  projetos (lista fixa de arquivos, sem links simbólicos). Pode ser restaurado projeto a
+  projeto pelo fluxo normal de backup, no perfil de destino que você escolher.
+- **Fora do ZIP:** credenciais do cofre (chaves de IA, Telegram, calendários), o catálogo
+  `profiles.json`, `.env`, modelos, preferências de voz e logs. Configure as credenciais
+  de novo ao restaurar.
+- **Sem criptografia:** o arquivo contém dados pessoais legíveis. Guarde em local
+  protegido; o painel repete o aviso antes de exportar.
+- **Só leitura:** o perfil exportado não é alterado. Exportar o perfil **em uso** leva só o
+  que já está gravado em disco; para uma cópia consistente, exporte sem tarefas em andamento
+  ou exporte um perfil que não esteja em uso.
+- **Limites:** até 100 projetos por perfil; processo isolado com prazo de 115 segundos,
+  encerrado ao estourar. Projeto sem pasta é ignorado e contado no resultado; se nenhum
+  projeto tiver dados, a exportação é recusada.
+
 ## Falhas e limites
 
 - **Catálogo corrompido, com campo desconhecido, ID inválido, nome repetido, link
@@ -44,12 +67,13 @@ compartilhadas evita baixar centenas de MB de novo a cada perfil.
 - Perfis separam dados dentro da mesma conta do sistema: não há senha, reconhecimento
   de pessoa nem barreira contra outro processo da mesma conta. A identificação facial
   não escolhe perfil.
-- Excluir e exportar perfis não estão disponíveis ainda; esta etapa só cria e escolhe.
-  Remover a pasta à mão não apaga os segredos do cofre do sistema.
+- Excluir perfis ainda não está disponível. Remover a pasta à mão não apaga os segredos
+  do cofre do sistema.
 
 ## Evidências
 
 Testes Rust do catálogo (nome, limites, catálogo inválido, pasta ausente, links
-simbólicos, criação vazia e escolha só para a próxima abertura) e verificação de
-compilação do comando. Não foi validada a troca real de pasta com o aplicativo nem o
+simbólicos, criação vazia e escolha só para a próxima abertura), testes Python da
+exportação (conteúdo, ausência de segredos, destino proibido, sem sobrescrita, falha sem
+arquivo parcial, perfil só lido, worker) e verificação de compilação do comando. Não foi validada a troca real de pasta com o aplicativo nem o
 cofre do sistema.
