@@ -250,6 +250,8 @@ class DeveloperMode:
             return self._prepare_commit(payload)
         if action == "prepare_push":
             return self._prepare_push(payload)
+        if action == "prepare_pr":
+            return self._prepare_pr(payload)
         raise DeveloperError("Ação do modo Desenvolvedor inválida.")
 
     def _slot(self):
@@ -310,7 +312,7 @@ class DeveloperMode:
 
     def action(self, parameters):
         kind = self._draft(parameters)["request"].get("kind")
-        return {"edit_generate": "edit_generate", "apply_edit": "apply_edit", "run_tests": "run_tests", "commit": "commit", "push": "push"}.get(kind, "apply")
+        return {"edit_generate": "edit_generate", "apply_edit": "apply_edit", "run_tests": "run_tests", "commit": "commit", "push": "push", "pr": "pr"}.get(kind, "apply")
 
     def summary(self, parameters):
         item = self._draft(parameters)["request"]
@@ -318,6 +320,11 @@ class DeveloperMode:
             return (
                 f"Modo Desenvolvedor: enviar {len(item['files'])} arquivo(s) da cópia {item['branch']} e a "
                 f"instrução ao modelo local {item['model']} para gerar uma proposta. Nada será escrito."
+            )
+        if item.get("kind") == "pr":
+            return (
+                f"Modo Desenvolvedor: CRIAR um PR RASCUNHO em {item['owner']}/{item['repo']} de {item['branch']} "
+                f"para {item['base']}: {item['title'][:80]}"
             )
         if item.get("kind") == "push":
             return (
@@ -934,12 +941,140 @@ class DeveloperMode:
             {},
         )
 
+    # --- draft pull request (phase 9e-2) ---------------------------------------
+
+    def _prepare_pr(self, payload):
+        self._slot()
+        record, worktree = self._session(payload.get("session_id"))
+        try:
+            base = publish.clean_base(payload.get("base"))
+            title = publish.clean_title(payload.get("title"))
+            body = publish.clean_body(payload.get("body"))
+        except publish.PublishError as error:
+            raise DeveloperError(str(error)) from None
+        url, owner, repo = self._origin(worktree)
+        self._publisher.git_args()
+        commits = self._own_commits(record, worktree)
+        head = self.git.run(worktree, "rev-parse", "HEAD")
+        if base == record["branch"]:
+            raise DeveloperError("A branch de destino não pode ser a própria branch da cópia.")
+        request = {
+            "kind": "pr",
+            "session_id": record["id"],
+            "branch": record["branch"],
+            "worktree": str(worktree),
+            "head": head,
+            "url": url,
+            "owner": owner,
+            "repo": repo,
+            "base": base,
+            "title": title,
+            "body": body,
+        }
+        return self._seal(
+            request,
+            {
+                "kind": "pr",
+                "branch": record["branch"],
+                "head": head,
+                "remote": f"{owner}/{repo}",
+                "url": url,
+                "base": base,
+                "title": title,
+                "body": body,
+                "commits": [{"sha": sha[:12], "subject": subject[:200]} for sha, subject in commits],
+                "effect": (
+                    f"CRIA um pull request RASCUNHO em github.com/{owner}/{repo}, de {record['branch']} para "
+                    f"{base}, com este título e esta descrição, usando o login do GitHub CLI (gh). A branch "
+                    "precisa já estar publicada no commit acima. O PR fica visível a quem tem acesso ao "
+                    "repositório, mas é só rascunho: o Jarvis nunca o marca como pronto nem faz merge. Se já "
+                    "existir um PR dessa branch, nada é criado."
+                ),
+            },
+        )
+
+    def _open_pr(self, request):
+        skipped = {"execution_skipped": True}
+        git, publisher = self.git, self._publisher
+        repo_arg = f"{request['owner']}/{request['repo']}"
+        try:
+            record, worktree = self._session(request["session_id"])
+            if str(worktree) != request["worktree"] or git.run(worktree, "rev-parse", "HEAD") != request["head"]:
+                raise DeveloperError("A cópia mudou depois da revisão; nada foi criado.")
+            url, _, _ = self._origin(worktree)
+            if url != request["url"]:
+                raise DeveloperError("O remoto 'origin' mudou depois da revisão; nada foi criado.")
+            args, env = publisher.git_args(), publisher.env()
+            ref = "refs/heads/" + request["branch"]
+            line = git.run_env(worktree, *args, "ls-remote", "--heads", url, ref, env_extra=env)
+            if (line.split("\t", 1)[0] if line else "") != request["head"]:
+                raise DeveloperError("A branch não está publicada no GitHub neste commit; publique antes. Nada foi criado.")
+            code, listing = publisher.gh(
+                ["pr", "list", "--repo", repo_arg, "--head", request["branch"], "--state", "all",
+                 "--json", "number", "--limit", "5"]
+            )
+            if code != 0 or not listing:
+                raise DeveloperError("Não foi possível verificar PRs existentes (confira `gh auth status`); nada foi criado.")
+            if json.loads(listing) != []:
+                raise DeveloperError("Já existe um PR para esta branch; nada foi criado.")
+        except (DeveloperError, publish.PublishError, ValueError) as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+        try:
+            code, out = publisher.gh(
+                ["pr", "create", "--draft", "--repo", repo_arg, "--head", request["branch"],
+                 "--base", request["base"], "--title", request["title"], "--body-file", "-"],
+                stdin=request["body"].encode("utf-8"),
+            )
+        except publish.PublishError:
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "A criação do PR foi interrompida e ele pode ter sido criado. Confira a página de pull requests "
+                "do repositório antes de repetir. Sem nova tentativa automática.",
+                {},
+            )
+        match = publish.PR_URL.search(out.splitlines()[-1]) if out else None
+        if code != 0 or not match or (match.group(1), match.group(2)) != (request["owner"], request["repo"]):
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN if match or code == 0 else EffectState.FAILED,
+                "O GitHub CLI não confirmou a criação do PR. Confira a página de pull requests do repositório "
+                "antes de repetir. Sem nova tentativa automática."
+                if match or code == 0
+                else "O GitHub CLI recusou criar o PR (confira `gh auth status`, a permissão e a branch de destino).",
+                {},
+            )
+        pr_url = match.group(0)
+        try:
+            code, view = publisher.gh(
+                ["pr", "view", pr_url, "--json", "isDraft,headRefName,headRefOid,baseRefName,state"]
+            )
+            data = json.loads(view) if code == 0 and view else {}
+        except (publish.PublishError, ValueError):
+            data = {}
+        if (
+            data.get("isDraft") is True
+            and data.get("headRefName") == request["branch"]
+            and data.get("headRefOid") == request["head"]
+            and data.get("baseRefName") == request["base"]
+            and data.get("state") == "OPEN"
+        ):
+            return ExecutionReceipt(
+                EffectState.CONFIRMED,
+                f"PR rascunho criado: {pr_url}",
+                {"state_verified": True, "pr_url": pr_url},
+            )
+        return ExecutionReceipt(
+            EffectState.UNCERTAIN,
+            f"O PR foi criado em {pr_url}, mas não consegui verificar que é rascunho no commit certo. Abra o "
+            "link e confira. Sem nova tentativa automática.",
+            {"pr_url": pr_url},
+        )
+
     # --- execution ----------------------------------------------------------
 
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
         try:
-            if proposal.capability != "developer" or proposal.action not in {"apply", "edit_generate", "apply_edit", "run_tests", "commit", "push"}:
+            if proposal.capability != "developer" or proposal.action not in {"apply", "edit_generate", "apply_edit", "run_tests", "commit", "push", "pr"}:
                 raise ValueError("Ação do modo Desenvolvedor inválida.")
             item = self._draft(proposal.parameters)
             kind = item["request"].get("kind", "apply")
@@ -959,6 +1094,8 @@ class DeveloperMode:
             return self._commit(request)
         if kind == "push":
             return self._push(request)
+        if kind == "pr":
+            return self._open_pr(request)
         try:
             resolved, base, _, _ = self._inspect(request["repository"])
             if str(resolved) != request["repository"] or base != request["base"]:
