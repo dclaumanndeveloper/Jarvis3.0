@@ -1134,6 +1134,20 @@ class DeveloperMode:
             ]
         except (publish.PublishError, ValueError):
             remote["errors"].append("Não foi possível listar os PRs no GitHub (confira `gh auth status`).")
+        for pr in (remote["pull_requests"] or [])[:3]:
+            pr["checks"] = None
+            if pr["state"] != "OPEN" or pr["number"] is None:
+                continue
+            try:
+                code, view = self._publisher.gh(
+                    ["pr", "view", str(pr["number"]), "--repo", f"{owner}/{repo}", "--json", "statusCheckRollup"]
+                )
+                data = json.loads(view) if code == 0 and view else None
+                pr["checks"] = publish.normalize_checks(data["statusCheckRollup"]) if isinstance(data, dict) else None
+                if pr["checks"] is None:
+                    raise ValueError
+            except (publish.PublishError, ValueError, KeyError):
+                remote["errors"].append(f"Não foi possível ler os checks do PR {pr['number']}.")
         return result
 
     # --- execution ----------------------------------------------------------
