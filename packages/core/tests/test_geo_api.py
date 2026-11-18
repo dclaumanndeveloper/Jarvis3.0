@@ -68,7 +68,7 @@ class GeoAPITests(OfflineCase):
     def test_nothing_is_fetched_until_a_confirmed_review(self):
         code, status = self.request("/v1/geo")
         self.assertEqual((code, status["layers"]), (200, {}))
-        self.assertEqual(sorted(status["sources"]), ["cameras", "earthquakes", "flights", "satellites", "ships", "traffic"])
+        self.assertEqual(sorted(status["sources"]), ["cameras", "cameras_ca", "earthquakes", "flights", "satellites", "ships", "traffic"])
         review, approval = self.approval()
         self.assertIn("USGS", approval["proposal"]["summary"])
         self.assertEqual(self.calls, [])

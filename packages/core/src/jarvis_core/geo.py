@@ -17,11 +17,11 @@ from copy import deepcopy
 
 from .receipts import EffectState, ExecutionReceipt
 from . import geo_runner
-from .geo_image import CAMERA_ID, IMAGE_HOST, MAX_SIDE, image_info, image_path
+from .geo_image import CAMERA_ID, MAX_SIDE, caltrans_id, image_info, image_target
 
 MAX_CONTACTS = 500
 RADIUS_KM = 463
-MAX_LAYERS = 6
+MAX_LAYERS = 7
 MAX_IMAGES = 4
 REVIEW_TTL = 300
 STALE_AFTER = 3600
@@ -69,10 +69,18 @@ SOURCES = {
         "sends": "nada além do seu endereço IP; o recorte ao redor das coordenadas é feito neste computador",
         "scope": "cadastro de câmeras rodoviárias finlandesas, em até 463 km das coordenadas; imagens só sob revisão própria (fora da Finlândia o resultado tende a ser vazio)",
     },
+    "cameras_ca": {
+        "name": "Caltrans D4 câmeras",
+        "host": "cwwp2.dot.ca.gov",
+        "path": "/data/d4/cctv/cctvStatusD04.json",
+        "sends": "nada além do seu endereço IP; o recorte ao redor das coordenadas é feito neste computador",
+        "scope": "cadastro de câmeras rodoviárias da Caltrans, distrito 4 (região da baía de São Francisco), em até 463 km das coordenadas; imagens só sob revisão própria (fora dessa região o resultado tende a ser vazio)",
+    },
 }
-LAYER_ORDER = ("earthquakes", "satellites", "flights", "ships", "traffic", "cameras")
-REGIONAL = frozenset({"flights", "ships", "traffic", "cameras"})  # need the coordinates the user typed
-LOCAL_FILTER = frozenset({"ships", "traffic", "cameras"})  # the 463 km cut is made here, not by the provider
+LAYER_ORDER = ("earthquakes", "satellites", "flights", "ships", "traffic", "cameras", "cameras_ca")
+CAMERA_LAYERS = ("cameras", "cameras_ca")
+REGIONAL = frozenset({"flights", "ships", "traffic", *CAMERA_LAYERS})  # need the coordinates the user typed
+LOCAL_FILTER = frozenset({"ships", "traffic", *CAMERA_LAYERS})  # the 463 km cut is made here, not by the provider
 
 
 class GeoError(ValueError):
@@ -134,6 +142,8 @@ def parse_contacts(layer, payload, now, *, extra=None, center=None):
         records = payload.get("ac", payload.get("aircraft"))
     elif layer in ("earthquakes", "ships", "traffic", "cameras"):
         records = payload.get("features")
+    elif layer == "cameras_ca":
+        records = payload.get("data")
     elif layer == "satellites":
         records = [payload] if payload.get("id") == 25544 else None
     else:
@@ -163,6 +173,16 @@ def parse_contacts(layer, payload, now, *, extra=None, center=None):
                 speed = number(props["sog"], 0, 102.2)
                 identity, name = mmsi, f"MMSI {mmsi}"
                 detail = f"AIS · velocidade {speed:g} nós · cobertura finlandesa"
+            elif layer == "cameras_ca":
+                row = record["cctv"]
+                if row["inService"] not in (True, "true"):
+                    continue
+                location = row["location"]
+                lat, lon = number(float(location["latitude"]), -90, 90), number(float(location["longitude"]), -180, 180)
+                identity = caltrans_id(row["imageData"]["static"]["currentImageURL"])
+                name = label(location.get("locationName") or identity)
+                observed = moment(float(row["recordTimestamp"]["recordEpoch"]), now)
+                detail = "Câmera rodoviária da Caltrans · cadastro; imagem somente sob revisão própria"
             elif layer == "cameras":
                 lon, lat, *_ = record["geometry"]["coordinates"]
                 props = record["properties"]
@@ -310,10 +330,13 @@ class GeoPanel:
         if len(self._pending) >= 3:
             raise GeoError("Descarte as revisões anteriores antes de preparar outra.")
         identity = payload.get("camera_id")
-        known = {item["id"] for item in self._data.get("cameras", {}).get("contacts", [])}
-        if not isinstance(identity, str) or identity not in known:
+        owners = {
+            item["id"]: layer for layer in CAMERA_LAYERS for item in self._data.get(layer, {}).get("contacts", [])
+        }
+        if not isinstance(identity, str) or identity not in owners:
             raise GeoError("Escolha uma câmera da lista já consultada.")
-        path = image_path(identity)
+        owner = owners[identity]
+        host, path = image_target(identity)
         request = {"image": identity}
         request_id = secrets.token_hex(16)
         signature = geo_runner.digest({"id": request_id, "request": request})
@@ -325,10 +348,10 @@ class GeoPanel:
             "preview": {
                 "layers": [
                     {
-                        "layer": "cameras",
-                        "source": SOURCES["cameras"]["name"],
-                        "host": IMAGE_HOST,
-                        "url": "https://" + IMAGE_HOST + path,
+                        "layer": owner,
+                        "source": SOURCES[owner]["name"],
+                        "host": host,
+                        "url": "https://" + host + path,
                         "extra_url": None,
                         "scope": f"uma imagem estática da câmera {identity}",
                         "sends": "nada além do seu endereço IP e da câmera pedida",
@@ -369,7 +392,7 @@ class GeoPanel:
             or len(set(map(str, layers))) != len(layers)
             or any(layer not in SOURCES for layer in layers)
         ):
-            raise GeoError("Escolha de 1 a 5 camadas: terremotos, ISS, voos, navios ou trânsito.")
+            raise GeoError("Escolha de 1 a 7 camadas: terremotos, ISS, voos, navios, trânsito ou câmeras.")
         layers = [layer for layer in LAYER_ORDER if layer in layers]
         latitude = longitude = None
         if REGIONAL.intersection(layers):
