@@ -168,7 +168,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         capabilities.publish(CapabilityStatus("desktop", CapabilityState.DISABLED, DESKTOP_UNSUPPORTED))
     runtime.register_executor("desktop", desktop)
     capabilities.publish(CapabilityStatus("system_info", CapabilityState.READY, "Diagnóstico local somente leitura sob consulta; nada é medido ao iniciar."))
-    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop, system=SystemInfo())
+    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop, system=SystemInfo(), plugins=plugins)
     capabilities.publish(CapabilityStatus("commands", CapabilityState.READY, "Comandos locais na conversa: revisão e confirmação, sem seleção de ações por IA."))
     runtime.register_executor("commands", commands)
     server = LocalApiServer(
