@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from jarvis_core import desktop_worker
-from jarvis_core.desktop import POWER_DELAYS, DesktopError
+from jarvis_core.desktop import POWER_DELAYS, SLEEP_ACTIONS, SLEEP_DELAY, DesktopError
 from jarvis_core.receipts import EffectState
 from regression_helpers import proposal
 from test_desktop import DesktopCase, FakeShell
@@ -141,7 +141,7 @@ class PowerWorkerTests(DesktopCase):
 
     def test_unknown_actions_and_missing_tool_are_refused_before_running(self):
         with self.assertRaises(ValueError):
-            desktop_worker.power("hibernate", run=lambda *a, **k: self.fail("ran"))
+            desktop_worker.power("force_shutdown", run=lambda *a, **k: self.fail("ran"))
         (self.root_dir / "System32" / "shutdown.exe").unlink()
         with self.assertRaises(OSError):
             desktop_worker.power("shutdown", run=lambda *a, **k: self.fail("ran"), system_root=self.root_dir)
@@ -156,8 +156,148 @@ class PowerWorkerTests(DesktopCase):
             for value in (
                 {"action": "shutdown", "delay": 0},
                 {"action": "force_shutdown"},
-                {"action": "hibernate"},
+                {"action": "hibernate", "delay": 0},
+                {"action": "sleep"},
             ):
                 with self.assertRaises(ValueError, msg=value):
                     desktop_worker.operate(value)
         self.assertEqual(seen, list(POWER_DELAYS))
+
+
+class SleepReceiptTests(DesktopCase):
+    def test_hibernate_and_suspend_are_only_dispatched_and_say_they_cannot_be_cancelled(self):
+        for action, word in (("hibernate", "hibernar"), ("suspend", "suspender")):
+            receipt = self.desktop(proposal("desktop", action, {}))
+            self.assertEqual(receipt.state, EffectState.DISPATCHED, action)
+            self.assertIs(receipt.evidence["state_verified"], False)
+            self.assertEqual(receipt.evidence["delay_seconds"], SLEEP_DELAY)
+            self.assertIn(word, receipt.message)
+            self.assertIn("sem como cancelar", receipt.message)
+        self.assertEqual(self.shell.calls, [{"action": "hibernate"}, {"action": "suspend"}])
+        self.assertEqual(SLEEP_ACTIONS, ("hibernate", "suspend"))
+
+    def test_a_refused_start_is_a_failure_without_effect_and_nothing_is_retried(self):
+        self.shell.failure = False
+        receipt = self.desktop(proposal("desktop", "hibernate", {}))
+        self.assertEqual(receipt.state, EffectState.FAILED)
+        self.assertIs(receipt.evidence["execution_skipped"], True)
+        self.shell.failure = True
+        self.assertEqual(self.desktop(proposal("desktop", "suspend", {})).state, EffectState.UNCERTAIN)
+        self.assertEqual(len(self.shell.calls), 2)
+
+    def test_no_parameters_are_ever_accepted(self):
+        for action in SLEEP_ACTIONS:
+            for parameters in ({"delay": 0}, {"force": True}, {"seconds": 5}):
+                self.assertEqual(self.desktop(proposal("desktop", action, parameters)).state, EffectState.FAILED)
+        self.assertEqual(self.shell.calls, [])
+
+
+class SleepConversationTests(DesktopCase):
+    def test_review_says_there_is_no_cancel_and_nothing_runs_before_confirmation(self):
+        for text, action in (
+            ("hibernar o computador", "hibernate"),
+            ("Jarvis, hiberne o PC.", "hibernate"),
+            ("suspender o notebook", "suspend"),
+            ("suspenda o computador", "suspend"),
+        ):
+            self.assertTrue(self.commands.recognizes(text), text)
+            outcome = self.commands.prepare(text)
+            self.assertEqual(outcome["routing"], "proposal", (text, outcome))
+            self.assertEqual(outcome["review"]["action"], action, text)
+            data = outcome["review"]["data"]
+            self.assertEqual(data["delay_seconds"], SLEEP_DELAY)
+            self.assertIn("sem como cancelar", data["effect"])
+            self.assertIn("salve o trabalho", data["effect"])
+        self.assertIn("hibernação estiver ativada", self.commands.prepare("hibernar o computador")["review"]["data"]["effect"])
+        self.assertEqual(self.shell.calls, [])
+
+    def test_confirmation_runs_once(self):
+        outcome = self.commands.prepare("suspender o computador")
+        self.assertEqual(self.apply(outcome).state, EffectState.DISPATCHED)
+        self.assertEqual(self.shell.calls, [{"action": "suspend"}])
+        self.assertEqual(self.apply(outcome).state, EffectState.FAILED)
+
+    def test_questions_and_look_alikes_are_not_commands(self):
+        for text in (
+            "como hibernar o computador?", "hibernar", "suspender", "suspender o processo", "suspender a assinatura",
+            "hibernar o servidor da empresa", "suspender o computador do João",
+        ):
+            self.assertFalse(self.commands.recognizes(text), text)
+        for text in ("não suspenda o computador", "não hiberne o notebook"):
+            self.assertEqual(self.commands.prepare(text)["routing"], "query", text)
+        self.assertEqual(self.commands._pending, {})
+        self.assertEqual(self.shell.calls, [])
+
+
+class SleepWorkerTests(DesktopCase):
+    def setUp(self):
+        super().setUp()
+        desktop_worker._STATE["applied"] = False
+        self.root_dir = self.root / "windows"
+        (self.root_dir / "System32").mkdir(parents=True)
+        (self.root_dir / "System32" / "shutdown.exe").write_bytes(b"")
+        self.calls = []
+
+    def popen(self, command, **kwargs):
+        self.calls.append((command, kwargs))
+        return object()
+
+    def test_hibernate_starts_a_detached_helper_with_fixed_code_and_no_shell(self):
+        result = desktop_worker.sleep_system("hibernate", popen=self.popen, system_root=self.root_dir, python="py")
+        self.assertEqual(result, {"ok": True})
+        (command, kwargs), = self.calls
+        tool = str(self.root_dir / "System32" / "shutdown.exe")
+        self.assertEqual(command[0], "py")
+        self.assertEqual(command[1], "-c")
+        self.assertEqual(command[3:], [tool, str(SLEEP_DELAY)])
+        self.assertIn("'/h'", command[2])
+        self.assertIs(kwargs["shell"], False)
+        self.assertTrue(kwargs["creationflags"] & 0x00000008, "DETACHED_PROCESS")
+        self.assertTrue(kwargs["creationflags"] & 0x01000000, "tries to leave the job object")
+        self.assertIs(desktop_worker._STATE["applied"], True)
+
+    def test_suspend_uses_the_windows_api_not_rundll32(self):
+        desktop_worker.sleep_system("suspend", popen=self.popen, python="py")
+        (command, _), = self.calls
+        self.assertEqual(command[3:], [str(SLEEP_DELAY)])
+        self.assertIn("SetSuspendState(False, False, False)", command[2])
+        self.assertNotIn("rundll32", command[2])
+
+    def test_when_breakaway_is_forbidden_it_starts_again_without_it_and_a_second_refusal_means_nothing_scheduled(self):
+        flags = []
+
+        def popen(command, **kwargs):
+            flags.append(kwargs["creationflags"])
+            if kwargs["creationflags"] & 0x01000000:
+                raise OSError("access denied")
+            return object()
+
+        desktop_worker.sleep_system("suspend", popen=popen, python="py")
+        self.assertEqual(len(flags), 2)
+        self.assertFalse(flags[1] & 0x01000000)
+
+        def refuse(command, **kwargs):
+            raise OSError("no")
+
+        with self.assertRaises(OSError):
+            desktop_worker.sleep_system("suspend", popen=refuse, python="py")
+        self.assertIs(desktop_worker._STATE["applied"], False)
+
+    def test_unknown_actions_and_a_missing_tool_are_refused_before_starting(self):
+        with self.assertRaises(ValueError):
+            desktop_worker.sleep_system("sleep", popen=lambda *a, **k: self.fail("ran"))
+        (self.root_dir / "System32" / "shutdown.exe").unlink()
+        with self.assertRaises(OSError):
+            desktop_worker.sleep_system("hibernate", popen=lambda *a, **k: self.fail("ran"), system_root=self.root_dir)
+
+    def test_operate_accepts_only_exact_parameterless_requests(self):
+        seen = []
+        with patch.object(desktop_worker.sys, "platform", "win32"), patch.object(
+            desktop_worker, "sleep_system", side_effect=lambda action: seen.append(action) or {"ok": True}
+        ):
+            for action in SLEEP_ACTIONS:
+                self.assertEqual(desktop_worker.operate({"action": action}), {"ok": True})
+            for value in ({"action": "hibernate", "delay": 0}, {"action": "sleep"}, {"action": "Hibernate"}):
+                with self.assertRaises(ValueError, msg=value):
+                    desktop_worker.operate(value)
+        self.assertEqual(seen, list(SLEEP_ACTIONS))

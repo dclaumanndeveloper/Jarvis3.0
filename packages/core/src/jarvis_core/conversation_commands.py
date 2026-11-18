@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .capabilities import CapabilityState
-from .desktop import APPS, CLOSABLE, FOLDERS, POWER_DELAYS, SITES, site_url
+from .desktop import APPS, CLOSABLE, FOLDERS, POWER_DELAYS, SITES, SLEEP_DELAY, site_url
 from .receipts import EffectState, ExecutionReceipt
 from .system_info import format_report
 from .turns import ActionProposal
@@ -95,6 +95,18 @@ class ConversationCommands:
                 r"(?:reinicie|reiniciar)\s+(?:o\s+)?(?:computador|pc|notebook|laptop)"
             ),
             "restart",
+        ),
+        (
+            re.compile(
+                r"(?:hiberne|hibernar)\s+(?:o\s+)?(?:computador|pc|notebook|laptop)"
+            ),
+            "hibernate",
+        ),
+        (
+            re.compile(
+                r"(?:suspenda|suspender)\s+(?:o\s+)?(?:computador|pc|notebook|laptop)"
+            ),
+            "suspend",
         ),
         (
             re.compile(
@@ -205,7 +217,7 @@ class ConversationCommands:
         "agende toda segunda às 09:00 abrir pasta downloads. "
         "Desfazer: desfazer a última ação (nota, tarefa, lembrete, volume ou som criados ou "
         "alterados por comando nesta sessão, em até 15 minutos), sempre com revisão. "
-        "Energia (Windows, 60 s de prazo): desligar o computador; reiniciar o computador; "
+        "Energia (Windows): desligar o computador (60 s de prazo); reiniciar o computador (60 s); hibernar o computador (3 s, sem cancelar); suspender o computador (3 s, sem cancelar); "
         "cancelar desligamento. "
         "Lixeira (Windows): esvaziar a lixeira (mostra a contagem; apaga em definitivo). "
         "Fechar (Windows): fechar aplicativo chrome; fechar aplicativo bloco de notas; "
@@ -517,6 +529,26 @@ class ConversationCommands:
                     "Todos os programas são encerrados; trabalho não salvo pode ser perdido. "
                     "Para interromper, diga 'cancelar desligamento' e confirme antes do prazo. "
                     "O Jarvis não verifica o resultado.",
+                },
+            )
+        if action in {"hibernate", "suspend"}:
+            what = "Hibernar" if action == "hibernate" else "Suspender"
+            detail = (
+                "Salva o estado em disco e desliga; ao ligar, tudo volta como estava. Só funciona se a "
+                "hibernação estiver ativada no Windows; se não estiver, nada acontece e o Jarvis não percebe."
+                if action == "hibernate"
+                else "Coloca o computador para dormir, com pouco consumo; o estado fica na memória e se perde "
+                "se faltar energia antes de acordar."
+            )
+            return self._seal(
+                "desktop",
+                action,
+                {},
+                {
+                    "operation": f"{what} o computador",
+                    "delay_seconds": SLEEP_DELAY,
+                    "effect": f"{detail} Acontece cerca de {SLEEP_DELAY} segundos depois da confirmação, sem aviso "
+                    "do Windows e sem como cancelar: salve o trabalho antes. O Jarvis não verifica o resultado.",
                 },
             )
         if action == "empty_trash":

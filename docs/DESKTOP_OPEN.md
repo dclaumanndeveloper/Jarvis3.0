@@ -20,6 +20,7 @@ computador do Jarvis 2.0, ao lado de [volume e mídia](MEDIA_CONTROL.md).
 | `esvaziar a lixeira`, `limpar lixeira` | Proposta de apagar em definitivo o conteúdo da Lixeira, com a contagem atual |
 | `desligar o computador`, `reiniciar o pc` | Proposta de desligar ou reiniciar o Windows com prazo de 60 segundos |
 | `cancelar desligamento` | Proposta de abortar um desligamento ou reinício pendente |
+| `hibernar o computador`, `suspender o notebook` | Proposta de hibernar ou suspender o Windows em cerca de 3 segundos, sem aviso e sem como cancelar |
 
 - **Pastas:** documentos, downloads, imagens, músicas, vídeos e área de trabalho
   do perfil do usuário, respeitando o redirecionamento do Windows (OneDrive).
@@ -99,13 +100,39 @@ usava 10 segundos e não tinha como interromper.
   pendente; sem pendência, nada muda e o recibo é uma falha sem efeito.
 - **Sem forçar, sem parâmetros:** o worker roda só o `shutdown.exe` fixo de
   System32, sem shell, com `/s` ou `/r` e `/t 60`, ou `/a` para cancelar. Nada do
-  pedido vira argumento; não há `/f`, hibernar nem suspender.
+  pedido vira argumento; não há `/f`.
 - **Recibo:** `dispatched` para desligar e reiniciar (o Jarvis não observa o
   resultado), `confirmed` para cancelar (o código de saída do Windows confirma o
   aborto), `failed` sem efeito se o Windows recusar (por exemplo, já há um
   agendado), `uncertain` em interrupção, sem nova tentativa.
 - **Sem reaproveitar autorização:** cada pedido é uma confirmação de uso único.
   Um plano agendado pode citar o comando, mas só como lembrete.
+
+## Hibernar e suspender
+
+`hibernar o computador` e `suspender o computador` (também `pc`, `notebook`, `laptop`; verbos
+no imperativo também valem) preparam uma proposta que, ao ser confirmada, hiberna ou
+suspende o Windows cerca de **3 segundos depois**. Diferente de desligar, **não há aviso do
+Windows nem como cancelar**: a revisão avisa para salvar o trabalho antes.
+
+- **Hibernar** salva o estado em disco e desliga; ao ligar, tudo volta como estava. Só
+  funciona se a hibernação estiver ativada no Windows (`powercfg /hibernate on`); se não
+  estiver, nada acontece e o Jarvis não percebe.
+- **Suspender** coloca o computador para dormir; o estado fica na memória e se perde se
+  faltar energia antes de acordar. Usa a API `SetSuspendState(False, False, False)` do Windows
+  (não o `rundll32`, que hiberna quando a hibernação está ativa).
+- **Por que 3 segundos:** o worker inicia um auxiliar destacado, com código e argumentos fixos
+  (sem shell, nada do pedido), que espera 3 s e então executa a ação. Assim o core registra o
+  recibo e a auditoria antes de o computador parar. O auxiliar tenta sair do *job object* do
+  worker; se o Windows proibir, é iniciado sem isso (e pode terminar junto com o worker, caso
+  em que nada acontece).
+- **Recibo:** sempre `dispatched` (o Jarvis não observa o resultado); `failed` sem efeito se o
+  auxiliar não puder ser iniciado; `uncertain` em interrupção, sem nova tentativa.
+- **Sem reaproveitar autorização** e sem parâmetros: cada pedido é uma confirmação de uso
+  único. Um plano agendado pode citar o comando, mas só como lembrete.
+- **Não validado:** nenhum hibernar ou suspender real foi feito; o comportamento do auxiliar
+  destacado dentro do app empacotado e a hibernação desativada só podem ser conferidos no
+  computador alvo.
 
 ## Confirmação e recibos
 
@@ -155,7 +182,7 @@ indisponível.
   e sem abrir arquivos ou pastas por caminho livre, como no 2.0.
 - Sem lista de aplicativos ou sites configurável pelo usuário.
 - `chrome` e `edge` dependem de estarem instalados e registrados no Windows.
-- Desligar/reiniciar e esvaziar a lixeira continuam não migrados.
+- Sem hibernar/suspender com prazo ou cancelamento (limitação do Windows para essas ações).
 
 ## Evidências
 

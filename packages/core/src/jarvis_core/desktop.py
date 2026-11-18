@@ -61,6 +61,11 @@ CLOSABLE = {
 # Windows shows its own warning during the delay and ``shutdown /a`` can still abort it.
 POWER_DELAYS = {"shutdown": 60, "restart": 60, "cancel_shutdown": 0}
 
+# Sleep and hibernate cannot be aborted. A detached helper waits a few seconds so the receipt and the
+# audit are written before the computer goes down.
+SLEEP_ACTIONS = ("hibernate", "suspend")
+SLEEP_DELAY = 3
+
 SITES = {
     "google": "https://www.google.com",
     "youtube": "https://www.youtube.com",
@@ -289,7 +294,7 @@ class DesktopControl:
     @staticmethod
     def _request(action, parameters):
         parameters = dict(parameters)
-        if action in {"screenshot", "lock_screen", *POWER_DELAYS} and not parameters:
+        if action in {"screenshot", "lock_screen", *POWER_DELAYS, *SLEEP_ACTIONS} and not parameters:
             return {"action": action}
         if action == "open_folder" and set(parameters) == {"folder"}:
             if parameters["folder"] in FOLDERS:
@@ -360,6 +365,17 @@ class DesktopControl:
             "Diga 'cancelar desligamento' e confirme antes do prazo para interromper. "
             "O Jarvis não verifica o resultado.",
             {"state_verified": False, "kind": action, "delay_seconds": delay},
+        )
+
+    @staticmethod
+    def _sleep_receipt(action):
+        what = "hibernar" if action == "hibernate" else "suspender"
+        return ExecutionReceipt(
+            EffectState.DISPATCHED,
+            f"Pedido entregue ao Windows: o computador vai {what} em cerca de {SLEEP_DELAY} segundos, sem aviso e "
+            "sem como cancelar. O Jarvis não verifica o resultado; se a hibernação estiver desativada no Windows, "
+            "nada acontece.",
+            {"state_verified": False, "kind": action, "delay_seconds": SLEEP_DELAY},
         )
 
     def trash(self):
@@ -469,6 +485,8 @@ class DesktopControl:
             )
         if request["action"] in POWER_DELAYS:
             return self._power_receipt(request["action"])
+        if request["action"] in SLEEP_ACTIONS:
+            return self._sleep_receipt(request["action"])
         if request["action"] == "close_app":
             return self._close_receipt(request["app"], result)
         if request["action"] == "empty_trash":
