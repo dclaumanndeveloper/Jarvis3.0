@@ -20,6 +20,10 @@ class FakeGh(LocalPublisher):
         self.create = (0, PR_URL)
         self.view = None
         self.fail_create = None
+        self.rollup = (0, json.dumps({"statusCheckRollup": [
+            {"__typename": "CheckRun", "name": "core", "status": "COMPLETED", "conclusion": "SUCCESS",
+             "detailsUrl": "https://github.com/local/remoto/actions/runs/1"},
+        ]}))
 
     def gh(self, arguments, *, stdin=None):
         self.calls.append((list(arguments), stdin))
@@ -30,6 +34,8 @@ class FakeGh(LocalPublisher):
                 raise self.fail_create
             return self.create
         if arguments[:2] == ["pr", "view"]:
+            if "statusCheckRollup" in arguments:
+                return self.rollup
             if self.view is not None:
                 return self.view
             return 0, json.dumps({
