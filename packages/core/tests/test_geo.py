@@ -207,7 +207,7 @@ class ReviewTests(OfflineCase):
         self.assertEqual(self.review(layers=["flights"], latitude=-15.123456789, longitude=1)["preview"]["center"], [-15.12346, 1.0])
 
     def test_bad_layer_choices_and_the_review_limit(self):
-        for layers in ([], ["outra"], ["flights", "flights"], "flights", ["cameras"], None, ["a", "b", "c", "d", "e", "f"], list(geo.LAYER_ORDER) + ["earthquakes"]):
+        for layers in ([], ["outra"], ["flights", "flights"], "flights", ["windy"], None, ["a", "b", "c", "d", "e", "f"], list(geo.LAYER_ORDER) + ["earthquakes"]):
             with self.assertRaises(GeoError, msg=str(layers)):
                 self.review(layers=layers)
         with self.assertRaises(GeoError):
@@ -360,7 +360,7 @@ class WorkerTests(OfflineCase):
         self.assertEqual(contacts[0]["id"], "q1")
         self.assertEqual(connection.requests[0][1], "/earthquakes/feed/v1.0/summary/all_day.geojson")
         with self.assertRaises(ValueError):
-            geo_worker.fetch_layer({**request, "layer": "cameras"}, connect=lambda h: connection, resolve=public)
+            geo_worker.fetch_layer({**request, "layer": "windy"}, connect=lambda h: connection, resolve=public)
 
     def test_regional_coordinates_are_validated_in_the_worker_too(self):
         for layer in ("flights", "ships", "traffic"):
@@ -402,5 +402,5 @@ class WorkerTests(OfflineCase):
             geo.geo_runner.run_layer("flights", 999, 0, NOW)
         self.assertIn("fora do intervalo", str(caught.exception))
         with self.assertRaises(ValueError) as caught:
-            geo.geo_runner.run_layer("cameras", 0, 0, NOW)
+            geo.geo_runner.run_layer("windy", 0, 0, NOW)
         self.assertIn("inválida", str(caught.exception))

@@ -4,7 +4,7 @@ import { nearest, project, rotate, toLimb, validRing, type View } from "./globeM
 export type GlobeContact = { key: string; layer: string; id: string; label: string; lat: number; lon: number; stale: boolean };
 type Props = { contacts: GlobeContact[]; view: View; onView: (view: View) => void; selected: string | null; onSelect: (key: string | null) => void };
 
-const colors: Record<string, string> = { earthquakes: "#ff6b6b", satellites: "#ffd166", flights: "#6ee7ff", ships: "#7bd88f", traffic: "#c792ea" };
+const colors: Record<string, string> = { earthquakes: "#ff6b6b", satellites: "#ffd166", flights: "#6ee7ff", ships: "#7bd88f", traffic: "#c792ea", cameras: "#ffb86c" };
 
 export function Globe({ contacts, view, onView, selected, onSelect }: Props) {
   const canvas = useRef<HTMLCanvasElement | null>(null);

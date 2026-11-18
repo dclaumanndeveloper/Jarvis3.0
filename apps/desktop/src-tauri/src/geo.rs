@@ -25,6 +25,10 @@ pub async fn geo(
             .client
             .post(endpoint(&client, "/v1/geo/preview")?)
             .json(&parameters),
+        "image" => client
+            .client
+            .post(endpoint(&client, "/v1/geo/image")?)
+            .json(&parameters),
         "discard" => client
             .client
             .post(endpoint(&client, "/v1/geo/discard")?)
@@ -45,7 +49,7 @@ pub async fn geo(
         return Err(payload
             .get("message")
             .and_then(|v| v.as_str())
-            .unwrap_or("Modo Desenvolvedor indisponível.")
+            .unwrap_or("Olho de Deus indisponível.")
             .chars()
             .take(400)
             .collect());
