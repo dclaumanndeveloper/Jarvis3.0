@@ -43,6 +43,7 @@ from .external_calendars import ExternalCalendars
 from .conversation_commands import ConversationCommands
 from .media import UNSUPPORTED, MediaControl
 from .telegram import Telegram
+from .developer import DeveloperMode
 from .system_info import SystemInfo
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
 
@@ -153,6 +154,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     telegram = Telegram(workspace, capabilities, productivity)
     capabilities.publish(CapabilityStatus("telegram", CapabilityState.READY, "Telegram: conexão não consultada ao iniciar; conectar e cada envio exigem revisão e confirmação."))
     runtime.register_executor("telegram", telegram)
+    developer = DeveloperMode(settings.data_dir)
+    capabilities.publish(CapabilityStatus("developer", CapabilityState.READY, "Modo Desenvolvedor: nada é criado ao iniciar; preparar uma cópia Git exige revisão e confirmação."))
+    runtime.register_executor("developer", developer)
     desktop = DesktopControl(capabilities)
     if desktop.supported:
         capabilities.publish(CapabilityStatus("desktop", CapabilityState.READY, "Abrir pastas conhecidas, último download, sites HTTPS e aplicativos listados por comando revisado na conversa; nada é aberto ao iniciar."))
@@ -184,6 +188,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         page_monitors=page_monitors,
         calendars=calendars,
         telegram=telegram,
+        developer=developer,
         ai_providers=ai_providers,
         commands=commands,
     )
