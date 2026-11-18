@@ -7,13 +7,20 @@ Na aba **Olho de Deus**, você consulta seis camadas públicas e as vê num **gl
 
 ## Como funciona
 
-1. Marque as camadas (voos, navios e trânsito pedem latitude e longitude que **você** digita) e clique em **Revisar
+1. Marque as camadas (voos, navios, trânsito e câmeras precisam de um ponto central: digite latitude e longitude, escolha uma cidade da lista ou use **Escolher no globo**) e clique em **Revisar
    consulta**. A revisão mostra, camada por camada, o provedor, o **endereço exato** e **o que sai
    do computador**.
 2. **Confirmar** (uso único, 5 minutos) faz uma consulta por camada. Nada é repetido sozinho:
    não há atualização automática nem consulta ao abrir o app ou a aba.
 3. Os dados ficam **só na memória** (até 500 contatos por camada), marcados como "antigos" depois
    de 1 hora, e somem ao trocar de projeto, restaurar um backup ou fechar o app.
+
+### Escolher o ponto central
+
+A lista de cidades é fixa e vem embutida no app (nada é consultado). **Escolher no globo** converte o
+clique em latitude e longitude **arredondadas a 2 casas decimais** (cerca de 1 km), o que também reduz o
+que os voos recebem. O globo mostra uma mira no ponto escolhido, mesmo antes de qualquer consulta.
+O Jarvis continua sem descobrir a sua localização. Escolher o ponto nunca envia nada.
 
 ## Câmeras: cadastro e imagem estática
 

@@ -26,6 +26,16 @@ export function project(lat: number, lon: number, view: View): Projected {
   };
 }
 
+/** Inverse of `project` for a point inside the disc (x, y in unit-sphere coordinates); null outside the globe. */
+export function unproject(x: number, y: number, view: View): View | null {
+  const rho2 = x * x + y * y;
+  if (!Number.isFinite(rho2) || rho2 > 1) return null;
+  const z = Math.sqrt(1 - rho2), center = view.lat * RAD;
+  const sinPhi = Math.max(-1, Math.min(1, y * Math.cos(center) + z * Math.sin(center)));
+  const delta = Math.atan2(x, z * Math.cos(center) - y * Math.sin(center));
+  return { lat: Math.asin(sinPhi) / RAD, lon: wrapLon(view.lon + delta / RAD) };
+}
+
 /** Drag by a pixel delta on a globe of the given radius: dragging right moves the surface right. */
 export function rotate(view: View, dx: number, dy: number, radius: number): View {
   const scale = 1 / Math.max(1, radius) / RAD;
