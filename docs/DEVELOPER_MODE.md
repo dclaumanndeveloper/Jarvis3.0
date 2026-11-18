@@ -1,8 +1,8 @@
-# Modo Desenvolvedor (fases 9a–9e): cópia Git isolada, edição, testes, commit, publicação e PR rascunho
+# Modo Desenvolvedor (fases 9a–9f): cópia Git isolada, edição, testes, commit, publicação, PR rascunho e retomada
 
 Em **Desenvolvedor**, o Jarvis prepara uma cópia de trabalho (`git worktree`) de um
 repositório seu em uma **branch nova** `jarvis/dev-<id>`. É o primeiro degrau do modo
-Desenvolvedor do 2.0; a próxima etapa (retomada de sessões) ainda
+Desenvolvedor do 2.0; (nada além do que está listado abaixo) ainda
 **não** existem e estão em [paridade](CAPABILITY_PARITY.md).
 
 ## Fluxo
@@ -131,6 +131,27 @@ acessa o repositório).
   commit e no destino esperados (guarda o link). Recusa do `gh` sem PR é `failed`; qualquer
   dúvida (prazo, URL de outro repositório, verificação divergente) é `uncertain` com o link
   quando existir, e **nunca** é repetida.
+
+## Retomar uma sessão e reconciliar (9f)
+
+Uma sessão é só o registro `sessions/<id>.json` mais a cópia e a branch no Git, então ela
+**sobrevive ao fechamento do app**: ao reabrir, a lista de sessões volta e as ações (editar,
+testar, commitar, publicar, abrir PR) funcionam a partir do que está no disco. Tudo o que fica
+só em memória — revisões pendentes, propostas da IA, últimas execuções de teste e o histórico
+de commits da tela — **some** ao reiniciar; o Git é a fonte de verdade.
+
+**Conferir estado** e **Conferir no GitHub** mostram uma foto **somente leitura**, sem
+confirmação, e **nunca escrevem nem repetem nada**:
+
+- **Local:** commit atual, commits à frente da base e alterações não commitadas.
+- **No GitHub** (só quando você clica nesse botão): se a branch existe no remoto e se está no
+  mesmo commit da cópia, e os PRs dessa branch (número, estado, se é rascunho, link).
+  Usa o mesmo `origin` HTTPS validado e o login do `gh`; erros (sem `gh`, sem login, sem
+  rede, remoto inválido) aparecem como aviso, sem derrubar a tela.
+
+É a forma de resolver um recibo `uncertain` de publicação ou de PR: confira o estado real
+antes de qualquer nova ação. O recibo da publicação e do PR fica no registro de auditoria do
+core (com o link do PR); não há persistência nova nem mudança no backup.
 
 ## Limites e segurança
 

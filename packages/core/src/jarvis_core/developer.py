@@ -252,6 +252,8 @@ class DeveloperMode:
             return self._prepare_push(payload)
         if action == "prepare_pr":
             return self._prepare_pr(payload)
+        if action == "reconcile":
+            return self._reconcile(payload)
         raise DeveloperError("Ação do modo Desenvolvedor inválida.")
 
     def _slot(self):
@@ -1068,6 +1070,71 @@ class DeveloperMode:
             "link e confira. Sem nova tentativa automática.",
             {"pr_url": pr_url},
         )
+
+    # --- reconciliation / resuming (phase 9f) ---------------------------------
+
+    def _reconcile(self, payload):
+        """Read-only picture of one session. Never writes, never retries, never raises for remote errors."""
+        record, worktree = self._session(payload.get("session_id"))
+        git = self.git
+        head = git.run(worktree, "rev-parse", "HEAD")
+        dirty = [line for line in git.run(worktree, "status", "--porcelain").splitlines() if line]
+        ahead = [line for line in git.run(worktree, "log", "--format=%H", record["base"] + "..HEAD").splitlines() if line]
+        result = {
+            "session_id": record["id"],
+            "branch": record["branch"],
+            "worktree": str(worktree),
+            "base": record["base"],
+            "head": head,
+            "uncommitted": len(dirty),
+            "commits_ahead": len(ahead),
+            "remote": None,
+        }
+        if payload.get("remote") is not True:
+            return result
+        remote = {"checked": True, "origin": None, "branch": None, "pull_requests": None, "errors": []}
+        result["remote"] = remote
+        try:
+            url, owner, repo = self._origin(worktree)
+        except DeveloperError as error:
+            remote["errors"].append(str(error))
+            return result
+        remote["origin"] = f"{owner}/{repo}"
+        ref = "refs/heads/" + record["branch"]
+        try:
+            line = git.run_env(
+                worktree, *self._publisher.git_args(), "ls-remote", "--heads", url, ref,
+                env_extra=self._publisher.env(), timeout=60,
+            )
+            seen = line.split("\t", 1)[0] if line else ""
+            remote["branch"] = {
+                "published": bool(seen),
+                "head": seen or None,
+                "same_as_local": bool(seen) and seen == head,
+            }
+        except (DeveloperError, publish.PublishError) as error:
+            remote["errors"].append(f"Não foi possível consultar a branch no GitHub: {str(error)[:200]}")
+        try:
+            code, listing = self._publisher.gh(
+                ["pr", "list", "--repo", f"{owner}/{repo}", "--head", record["branch"], "--state", "all",
+                 "--json", "number,url,state,isDraft", "--limit", "5"]
+            )
+            items = json.loads(listing) if code == 0 and listing else None
+            if not isinstance(items, list):
+                raise ValueError
+            remote["pull_requests"] = [
+                {
+                    "number": item.get("number") if isinstance(item.get("number"), int) else None,
+                    "url": item["url"] if isinstance(item.get("url"), str) and publish.PR_URL.fullmatch(item["url"]) else None,
+                    "state": item.get("state") if item.get("state") in {"OPEN", "CLOSED", "MERGED"} else None,
+                    "draft": item.get("isDraft") is True,
+                }
+                for item in items[:5]
+                if isinstance(item, dict)
+            ]
+        except (publish.PublishError, ValueError):
+            remote["errors"].append("Não foi possível listar os PRs no GitHub (confira `gh auth status`).")
+        return result
 
     # --- execution ----------------------------------------------------------
 
