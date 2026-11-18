@@ -45,6 +45,7 @@ from .media import UNSUPPORTED, MediaControl
 from .telegram import Telegram
 from .developer import DeveloperMode
 from .plugins import PluginCatalog
+from .geo import GeoPanel
 from .system_info import SystemInfo
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
 
@@ -161,6 +162,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     plugins = PluginCatalog(settings.data_dir)
     capabilities.publish(CapabilityStatus("plugins", CapabilityState.READY, "Plugins: nada é carregado ou executado ao iniciar; aprovar um arquivo exige revisão do código e confirmação."))
     runtime.register_executor("plugins", plugins)
+    geo = GeoPanel()
+    capabilities.publish(CapabilityStatus("geo", CapabilityState.READY, "Olho de Deus: nenhuma consulta de rede ao iniciar; cada atualização exige revisão e confirmação."))
+    runtime.register_executor("geo", geo)
     desktop = DesktopControl(capabilities)
     if desktop.supported:
         capabilities.publish(CapabilityStatus("desktop", CapabilityState.READY, "Abrir pastas conhecidas, último download, sites HTTPS e aplicativos listados por comando revisado na conversa; nada é aberto ao iniciar."))
@@ -194,6 +198,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         telegram=telegram,
         developer=developer,
         plugins=plugins,
+        geo=geo,
         ai_providers=ai_providers,
         commands=commands,
     )
