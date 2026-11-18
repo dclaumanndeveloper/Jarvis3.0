@@ -81,3 +81,58 @@ class DeveloperAPITests(DeveloperCase):
         self.assertFalse(Path(review["preview"]["worktree"]).exists())
         code, _ = self.request("/v1/developer/proposals", {k: review[k] for k in ("request_id", "payload_hash")})
         self.assertEqual(code, 422)
+
+
+class DeveloperEditAPITests(DeveloperAPITests):
+    """Whole 9b flow over real HTTP: generate (model call) then apply, one approval each."""
+
+    test_status_review_approval_and_a_single_confirmation = None
+    test_bad_requests_are_refused_with_safe_messages = None
+    test_discard_revokes_pending_approvals = None
+
+    def setUp(self):
+        super().setUp()
+        self.sent = []
+
+        class Local:
+            def snapshot(self):
+                return {"enabled": True, "url": "http://127.0.0.1:11434", "model": "qwen3:4b", "timeout_s": 30}
+
+        def worker(request):
+            self.sent.append(request)
+            return {"result": {"files": [{"path": "app.py", "content": "print('v2')\n"}]}}
+
+        self.mode._local_ai, self.mode._worker = Local(), worker
+        self.mode._identity = lambda config: {"name": config["model"]}
+
+    def step(self, path, payload):
+        code, review = self.request(path, payload)
+        self.assertEqual(code, 200, review)
+        code, approval = self.request("/v1/developer/proposals", {k: review[k] for k in ("request_id", "payload_hash")})
+        self.assertEqual(code, 201, approval)
+        return review, approval
+
+    def test_generate_review_diff_and_apply(self):
+        _, review = self.request("/v1/developer/preview", {"action": "prepare", "repository": str(self.repo)})
+        _, approval = self.request("/v1/developer/proposals", {k: review[k] for k in ("request_id", "payload_hash")})
+        self.assertEqual(self.confirm(approval)[1]["state"], "confirmed")
+        session = self.request("/v1/developer")[1]["sessions"][0]
+        copy = Path(session["worktree"])
+        review, approval = self.step(
+            "/v1/developer/preview",
+            {"action": "prepare_edit", "session_id": session["id"], "paths": ["app.py"], "instruction": "trocar v1 por v2"},
+        )
+        self.assertEqual(self.sent, [], "reviewing sends nothing")
+        self.assertIn("modelo local", approval["proposal"]["summary"])
+        code, result = self.confirm(approval)
+        self.assertEqual((code, result["state"]), (200, "confirmed"), result)
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual((copy / "app.py").read_text(encoding="utf-8"), "print('v1')\n")
+        proposals = self.request("/v1/developer")[1]["proposals"]
+        review, approval = self.step("/v1/developer/preview", {"action": "apply_edit", "edit_id": proposals[0]["id"]})
+        self.assertIn("+print('v2')", review["preview"]["files"][0]["diff"])
+        self.assertEqual((copy / "app.py").read_text(encoding="utf-8"), "print('v1')\n")
+        code, result = self.confirm(approval)
+        self.assertEqual((code, result["state"]), (200, "confirmed"), result)
+        self.assertEqual((copy / "app.py").read_text(encoding="utf-8"), "print('v2')\n")
+        self.assertEqual(self.confirm(approval)[0] >= 400, True)
