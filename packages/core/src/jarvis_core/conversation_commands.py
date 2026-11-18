@@ -223,7 +223,7 @@ class ConversationCommands:
         "confirmação quando você o enviar): agende todo dia às 08:00 minhas tarefas; "
         "agende toda segunda às 09:00 abrir pasta downloads. "
         "Desfazer: desfazer a última ação (nota, tarefa, lembrete, volume ou som criados ou "
-        "alterados por comando nesta sessão, em até 15 minutos), sempre com revisão. "
+        "alterados, ou tarefa concluída, por comando nesta sessão, em até 15 minutos), sempre com revisão. "
         "Plugins (aprovados em Sistema → Plugins): listar plugins; executar plugin nome comando chave=valor (texto com espaços entre aspas). "
         "Energia (Windows): desligar o computador (60 s de prazo); reiniciar o computador (60 s); hibernar o computador (3 s, sem cancelar); suspender o computador (3 s, sem cancelar); "
         "cancelar desligamento. "
@@ -781,6 +781,17 @@ class ConversationCommands:
                 "expected": fingerprint(task),
                 "label": "excluir a tarefa que você acabou de criar",
             }
+        if capability == "tasks" and action == "complete":
+            task_id = evidence.get("task_id")
+            task = next((item for item in self.tasks.list() if item["id"] == task_id), None)
+            if task is None or task["status"] != "completed":
+                return None
+            return {
+                "kind": "task_done",
+                "id": task_id,
+                "expected": fingerprint(task),
+                "label": "reabrir a tarefa que você acabou de concluir",
+            }
         if capability == "agenda" and value["display"].get("operation") == "create":
             return {
                 "kind": "agenda",
@@ -830,7 +841,7 @@ class ConversationCommands:
             self._undo = None
             return (
                 "Não há ação recente para desfazer. Só reverto a última ação confirmada de nota, "
-                "tarefa, lembrete, volume ou som feita por comando nesta sessão, em até 15 minutos."
+                "tarefa (criada ou concluída), lembrete, volume ou som feita por comando nesta sessão, em até 15 minutos."
             )
         marker = {"undo": True}
         kind = entry["kind"]
@@ -857,6 +868,19 @@ class ConversationCommands:
             return self._seal(
                 "tasks",
                 "delete",
+                {"task_id": entry["id"]},
+                {**task, "undo": label},
+                binding=fingerprint(task),
+                extra=marker,
+            )
+        if kind == "task_done":
+            self._require("tasks")
+            task = next((item for item in self.tasks.list() if item["id"] == entry["id"]), None)
+            if task is None or fingerprint(task) != entry["expected"]:
+                raise ValueError("A tarefa mudou ou foi removida desde que foi concluída; nada foi desfeito.")
+            return self._seal(
+                "tasks",
+                "reopen",
                 {"task_id": entry["id"]},
                 {**task, "undo": label},
                 binding=fingerprint(task),

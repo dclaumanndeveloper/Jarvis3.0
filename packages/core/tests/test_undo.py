@@ -121,6 +121,45 @@ class ReversibleActionTests(UndoCase):
         self.assertIn("mudou", outcome["message"])
         self.assertEqual(len(self.tasks.list()), 1)
 
+    def test_completing_a_task_by_command_is_undone_by_reopening_it(self):
+        task_id = self.run_command("crie uma tarefa para estudar Rust").evidence["task_id"]
+        self.run_command("conclua tarefa " + task_id)
+        self.assertEqual(self.tasks.list()[0]["status"], "completed")
+        outcome = self.undo()
+        self.assertEqual((outcome["review"]["capability"], outcome["review"]["action"]), ("tasks", "reopen"))
+        self.assertEqual(outcome["review"]["data"]["id"], task_id)
+        self.assertEqual(self.tasks.list()[0]["status"], "completed", "a review changes nothing")
+        self.assertEqual(self.apply(outcome).state, EffectState.CONFIRMED)
+        reopened = self.tasks.list()[0]
+        self.assertEqual((reopened["status"], reopened["title"]), ("open", "estudar Rust"))
+        self.assertIn("Não há ação recente", self.undo()["message"], "undoing is not undoable")
+
+    def test_a_completed_task_that_changed_or_was_removed_is_not_reopened(self):
+        task_id = self.run_command("crie uma tarefa para estudar Rust").evidence["task_id"]
+        self.run_command("conclua tarefa " + task_id)
+        self.tasks(proposal("tasks", "update", {"task_id": task_id, "title": "outro título", "due_date": None}))
+        outcome = self.undo()
+        self.assertEqual(outcome["routing"], "clarification")
+        self.assertIn("mudou", outcome["message"])
+        self.assertEqual(self.tasks.list()[0]["status"], "completed")
+
+    def test_the_target_changing_after_the_review_does_not_reopen_it(self):
+        task_id = self.run_command("crie uma tarefa para estudar Rust").evidence["task_id"]
+        self.run_command("conclua tarefa " + task_id)
+        outcome = self.undo()
+        self.tasks(proposal("tasks", "update", {"task_id": task_id, "title": "mudou depois", "due_date": None}))
+        receipt = self.apply(outcome)
+        self.assertEqual(receipt.state, EffectState.FAILED)
+        self.assertIs(receipt.evidence["execution_skipped"], True)
+        self.assertEqual(self.tasks.list()[0]["status"], "completed")
+
+    def test_the_reopen_action_only_works_on_a_completed_task(self):
+        created = self.tasks(proposal("tasks", "create", {"title": "x", "due_date": None, "assignee": ""}))
+        task_id = created.evidence["task_id"]
+        self.assertEqual(self.tasks(proposal("tasks", "reopen", {"task_id": task_id})).state, EffectState.FAILED)
+        self.assertEqual(self.tasks(proposal("tasks", "reopen", {"task_id": "../x"})).state, EffectState.FAILED)
+        self.assertEqual(self.tasks(proposal("tasks", "reopen", {"task_id": "ffffffffffffffffffffffffffffffff"})).state, EffectState.FAILED)
+
     def test_target_changed_between_review_and_confirmation_does_nothing(self):
         self.run_command("anote não perder isto")
         outcome = self.undo()

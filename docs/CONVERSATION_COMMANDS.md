@@ -70,6 +70,7 @@ prepara uma **nova proposta revisada**, com o mesmo cartão, confirmação de us
 | --- | --- |
 | Criar nota | Excluir essa nota, se o conteúdo não mudou |
 | Criar tarefa | Excluir essa tarefa, se ela não mudou desde a criação |
+| Concluir tarefa | Reabrir essa tarefa (volta a aberta, com título, prazo, responsável e etapas como estavam), se ela não mudou desde a conclusão |
 | Criar lembrete ou compromisso | Cancelar esse compromisso, se ainda estiver ativo |
 | Definir, aumentar ou diminuir o volume | Restaurar o volume visto ao preparar o comando |
 | Silenciar ou reativar o som | Voltar ao estado visto ao preparar o comando |
@@ -80,10 +81,10 @@ Regras:
   A lista fica só na memória: reiniciar, trocar de projeto ou restaurar um backup
   a apaga. Não há "refazer": desfazer não é, ele mesmo, desfazível.
 - Uma ação mais nova substitui a anterior. Se a última não for reversível
-  (teclas de mídia, abrir, captura de tela, bloqueio, Telegram, concluir ou
-  excluir tarefa, ou um resultado `uncertain`), não há o que desfazer; o Jarvis
+  (teclas de mídia, abrir, captura de tela, bloqueio, Telegram, excluir tarefa
+  ou nota, ou um resultado `uncertain`), não há o que desfazer; o Jarvis
   não volta à ação anterior. Um comando que falha sem efeito não conta.
-- Nota e tarefa só são excluídas se estiverem **exatamente como foram criadas**;
+- Nota e tarefa só são excluídas (ou a tarefa reaberta) se estiverem **exatamente como foram criadas ou concluídas**;
   se mudaram ou já sumiram, o pedido é recusado e nada é alterado. O alvo é
   conferido de novo na confirmação.
 - O volume restaurado é o visto ao **preparar** o comando original; se ele mudou

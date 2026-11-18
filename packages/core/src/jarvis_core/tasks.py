@@ -25,6 +25,8 @@ class LocalTaskExecutor:
             return self._create(proposal)
         if proposal.action == "complete":
             return self._complete(proposal)
+        if proposal.action == "reopen":
+            return self._reopen(proposal)
         if proposal.action == "update":
             return self._update(proposal)
         if proposal.action == "delete":
@@ -120,6 +122,21 @@ class LocalTaskExecutor:
         temporary.write_text(json.dumps(task, ensure_ascii=False), encoding="utf-8")
         temporary.replace(path)
         return ExecutionReceipt(EffectState.CONFIRMED, "Tarefa marcada como concluída.", {"state_verified": True, "task_id": task_id})
+
+    def _reopen(self, proposal: ActionProposal) -> ExecutionReceipt:
+        """The inverse of completing: only a completed task, with every other field left as it was."""
+        task_id = proposal.parameters.get("task_id")
+        task = self._read(task_id)
+        path = self._path(task_id)
+        if task is None or path is None:
+            return self._failed("Tarefa não encontrada.")
+        if task["status"] != "completed":
+            return self._failed("Tarefa não está concluída.")
+        task["status"] = "open"
+        self._write(path, task)
+        if (self._read(task_id) or {}).get("status") != "open":
+            return ExecutionReceipt(EffectState.UNCERTAIN, "Não foi possível confirmar a reabertura da tarefa.", {})
+        return ExecutionReceipt(EffectState.CONFIRMED, "Tarefa reaberta.", {"state_verified": True, "task_id": task_id})
 
     def _update(self, proposal: ActionProposal) -> ExecutionReceipt:
         task_id, title, due_date = proposal.parameters.get("task_id"), proposal.parameters.get("title"), proposal.parameters.get("due_date")
