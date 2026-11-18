@@ -17,6 +17,7 @@ import { GlobalPushToTalk } from "./GlobalPushToTalk";
 import { Profiles } from "./Profiles";
 import { Developer } from "./Developer";
 import { Plugins } from "./Plugins";
+import { Earth } from "./Earth";
 import { Meetings } from "./Meetings";
 import { ProductivityHub } from "./ProductivityHub";
 import { Telegram } from "./Telegram";
@@ -36,7 +37,7 @@ const stateLabel: Record<Capability["state"], string> = {
   failed: "Falhou"
 };
 
-type View = "overview" | "conversation" | "notes" | "tasks" | "memory" | "system" | "meetings" | "productivity" | "health" | "vision" | "research" | "developer";
+type View = "overview" | "conversation" | "notes" | "tasks" | "memory" | "system" | "meetings" | "productivity" | "health" | "vision" | "research" | "developer" | "earth";
 
 async function wavFromBlob(blob: Blob): Promise<number[]> {
   const context = new AudioContext({ sampleRate: 16000 });
@@ -366,6 +367,7 @@ export function App() {
     { id: "vision", label: "Visão", hint: "Imagem revisada, análise local" },
     { id: "research", label: "Pesquisa", hint: "Web e fontes revisadas" },
     { id: "developer", label: "Desenvolvedor", hint: "Cópia Git isolada" },
+    { id: "earth", label: "Olho de Deus", hint: "Dados públicos, sob revisão" },
     { id: "system", label: "Sistema", hint: "Backup e privacidade" }
   ];
 
@@ -390,6 +392,7 @@ export function App() {
       {activeView === "system" && <LocalAISettings key={`ai-${activeProjectId}`} onSaved={refresh} />}
       {activeView === "system" && activeProjectId && <AIProviders key={`providers-${activeProjectId}`} projectId={activeProjectId} onBusyChange={setProviderBusy} />}
       {activeView === "developer" && <Developer />}
+      {activeView === "earth" && <Earth />}
       {activeView === "system" && <Profiles />}
       {activeView === "system" && <details><summary>Plugins — código de terceiros aprovado por arquivo</summary><Plugins /></details>}
       {activeView === "system" && <VoiceSettings key={`voice-${activeProjectId}`} onSaved={refresh} />}

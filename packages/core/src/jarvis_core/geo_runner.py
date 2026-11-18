@@ -1,0 +1,47 @@
+"""Starts the Earth-panel worker: one layer per subprocess, minimal environment, hard deadline."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+TIMEOUT = 25
+OUTPUT_LIMIT = 1_500_000
+MODULE = "jarvis_core.geo_worker"
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def run_layer(layer, latitude, longitude, now, *, timeout=TIMEOUT):
+    """Fetch and parse one layer in a subprocess. Raises ValueError with a safe message on failure."""
+    keep = ("PATH", "SystemRoot", "SYSTEMROOT", "COMSPEC", "PATHEXT", "LANG", "TEMP", "TMP", "TMPDIR")
+    env = {key: os.environ[key] for key in keep if key in os.environ}
+    env.update(PYTHONPATH=str(Path(__file__).resolve().parents[1]), PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+    request = {"layer": layer, "latitude": latitude, "longitude": longitude, "now": now}
+    options = (
+        {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
+    )
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-m", MODULE], input=json.dumps(request).encode(), capture_output=True,
+            timeout=timeout, env=env, shell=False, check=False, **options,
+        )
+    except subprocess.TimeoutExpired:
+        raise ValueError("A fonte excedeu o prazo.") from None
+    except OSError:
+        raise ValueError("Não foi possível iniciar a consulta.") from None
+    if completed.returncode != 0 or len(completed.stdout) > OUTPUT_LIMIT:
+        raise ValueError("A consulta terminou sem resposta válida.")
+    try:
+        value = json.loads(completed.stdout)
+    except ValueError:
+        raise ValueError("Resposta inválida.") from None
+    if not isinstance(value, dict) or not isinstance(value.get("contacts"), list):
+        raise ValueError(str(value.get("error", "Resposta inválida."))[:200] if isinstance(value, dict) else "Resposta inválida.")
+    return value["contacts"]
