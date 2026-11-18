@@ -546,6 +546,13 @@ class LocalApiServer:
                         project = outer._projects.activate(project_id)
                     except (ProjectError, TypeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
+                    if outer._developer:
+                        # Reviews, AI proposals, test runs and approvals never outlive the project they were made in.
+                        outer._developer.reset()
+                        for identifier, request in list(outer._note_requests.items()):
+                            if request.proposal.capability == "developer":
+                                outer._note_requests.pop(identifier)
+                                outer._runtime.cancel_request(request)
                     return self._json(HTTPStatus.OK, {"id": project.id, "name": project.name})
                 if route.path == "/v1/backups":
                     if outer._ai_providers and outer._ai_providers.busy:
