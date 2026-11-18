@@ -64,7 +64,8 @@ class GenerateTests(EditCase):
         self.assertEqual(receipt.state, EffectState.CONFIRMED)
         self.assertEqual(sh("status", "--porcelain", cwd=self.copy), "")
         self.assertEqual(len(self.sent), 1)
-        self.assertEqual(self.sent[0]["files"][0]["text"], "print('v1')\n")
+        # Windows checkouts may convert line endings; the text sent is the file as it is on disk.
+        self.assertEqual(self.sent[0]["files"][0]["text"].replace("\r\n", "\n"), "print('v1')\n")
         listed = self.mode.status()["proposals"]
         self.assertEqual(listed[0]["files"], ["app.py"])
         apply_review = self.mode.prepare("apply_edit", {"edit_id": listed[0]["id"]})
