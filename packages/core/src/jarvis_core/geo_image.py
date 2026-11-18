@@ -9,7 +9,11 @@ MAX_IMAGE_BYTES = 2 * 1024 * 1024
 MAX_SIDE = 4096
 MAX_PIXELS = 12_000_000
 IMAGE_HOST = "weathercam.digitraffic.fi"
+CALTRANS_HOST = "cwwp2.dot.ca.gov"
+IMAGE_HOSTS = frozenset({IMAGE_HOST, CALTRANS_HOST})
 CAMERA_ID = re.compile(r"C\d{7}")
+CALTRANS_ID = re.compile(r"[a-z0-9_-]{1,80}/[a-z0-9_-]{1,80}")
+CALTRANS_PATH = re.compile(r"/data/d4/cctv/image/([a-z0-9_-]{1,80})/([a-z0-9_-]{1,80})\.jpg")
 _SOF = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 
 
@@ -18,6 +22,32 @@ def image_path(camera_id):
     if not isinstance(camera_id, str) or not CAMERA_ID.fullmatch(camera_id):
         raise ValueError("Câmera inválida.")
     return f"/{camera_id}.jpg"
+
+
+def image_target(camera_id):
+    """(host, path) of the only image a camera id can name; never taken from a caller or a provider."""
+    if isinstance(camera_id, str) and CALTRANS_ID.fullmatch(camera_id):
+        first, second = camera_id.split("/")
+        return CALTRANS_HOST, f"/data/d4/cctv/image/{first}/{second}.jpg"
+    return IMAGE_HOST, image_path(camera_id)
+
+
+def caltrans_id(url):
+    """The camera id for a Caltrans still-image URL, or ValueError if it is anything else."""
+    from urllib.parse import urlsplit
+
+    if not isinstance(url, str) or len(url) > 300:
+        raise ValueError("Endereço de câmera inválido.")
+    parts = urlsplit(url)
+    if (
+        parts.scheme != "https" or parts.netloc != CALTRANS_HOST or parts.query or parts.fragment
+        or parts.username or parts.password or parts.port
+    ):
+        raise ValueError("Endereço de câmera inválido.")
+    match = CALTRANS_PATH.fullmatch(parts.path)
+    if not match:
+        raise ValueError("Endereço de câmera inválido.")
+    return f"{match.group(1)}/{match.group(2)}"
 
 
 def _jpeg_size(data):

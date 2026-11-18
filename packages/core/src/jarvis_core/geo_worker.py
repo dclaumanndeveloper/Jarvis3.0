@@ -9,7 +9,7 @@ import ssl
 import sys
 from threading import Timer
 
-from .geo_image import IMAGE_HOST, image_info, image_path
+from .geo_image import image_info, image_target
 from .geo import REGIONAL, SOURCES, number, parse_contacts, path_for
 from .web_fetch import public_address
 
@@ -34,8 +34,9 @@ def fetch_image(camera_id, *, connect=None, resolve=socket.getaddrinfo):
     """One still image from the fixed camera host, at a path derived from a validated id."""
     from .geo_image import MAX_IMAGE_BYTES
 
+    host, path = image_target(camera_id)
     body = _get(
-        IMAGE_HOST, image_path(camera_id), "image/jpeg, image/png", IMAGE_TYPES, MAX_IMAGE_BYTES,
+        host, path, "image/jpeg, image/png", IMAGE_TYPES, MAX_IMAGE_BYTES,
         "A fonte não retornou uma imagem.", connect, resolve,
     )
     image_info(body)
