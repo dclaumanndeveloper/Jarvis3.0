@@ -1,8 +1,8 @@
-# Modo Desenvolvedor (fases 9a–9e): cópia Git isolada, edição, testes, commit e publicação
+# Modo Desenvolvedor (fases 9a–9e): cópia Git isolada, edição, testes, commit, publicação e PR rascunho
 
 Em **Desenvolvedor**, o Jarvis prepara uma cópia de trabalho (`git worktree`) de um
 repositório seu em uma **branch nova** `jarvis/dev-<id>`. É o primeiro degrau do modo
-Desenvolvedor do 2.0; as próximas etapas (PR rascunho e retomada) ainda
+Desenvolvedor do 2.0; a próxima etapa (retomada de sessões) ainda
 **não** existem e estão em [paridade](CAPABILITY_PARITY.md).
 
 ## Fluxo
@@ -94,8 +94,7 @@ tudo o que será commitado; nada é enviado a lugar nenhum (sem push, sem rede).
 
 **Publicar no GitHub** envia a branch da cópia (`jarvis/dev-<id>`) para o `origin` do
 repositório original. **É a única etapa que envia código para fora do computador**, com
-confirmação própria. O PR rascunho ainda **não** existe (próxima etapa).
-
+confirmação própria.
 - **Pré-requisitos:** a cópia sem alterações pendentes e com pelo menos um commit novo
   (até 50), o remoto `origin` apontando para `https://github.com/<dono>/<repo>` e o **GitHub
   CLI (`gh`) instalado e com `gh auth login` feito**. SSH, outros hosts, portas, credenciais
@@ -113,6 +112,25 @@ confirmação própria. O PR rascunho ainda **não** existe (próxima etapa).
 - **Recibos:** `confirmed` só se o GitHub passar a mostrar a branch exatamente no commit
   enviado; falha com a branch ausente é `failed`; qualquer resultado que não dê para
   verificar é `uncertain` e **nunca** é repetido.
+
+## PR rascunho (9e-2)
+
+**Abrir PR rascunho** cria um pull request **rascunho** da branch já publicada, com
+confirmação própria. Também envia conteúdo para o GitHub (título e descrição, visíveis a quem
+acessa o repositório).
+
+- **Campos:** branch de destino (nome Git válido, sem `..`, sem `-` inicial, ex.: `main`),
+  título de 1 a 120 caracteres em uma linha e descrição opcional de até 4.000 caracteres.
+  O texto vai ao `gh` por entrada padrão (`--body-file -`), nunca por shell.
+- **Revisão:** repositório, `branch → destino`, commit final, título, descrição e commits.
+- **Execução:** relê a cópia (HEAD e `origin`), confere que a branch **está publicada no
+  GitHub exatamente neste commit** e que **não existe PR** dessa branch (listando pelo `gh`);
+  senão nada é criado. Cria com `gh pr create --draft`, sempre rascunho: o Jarvis **nunca** o
+  marca como pronto, nunca faz merge e nunca usa `--web`.
+- **Recibos:** `confirmed` só depois de `gh pr view` mostrar rascunho, aberto, na branch, no
+  commit e no destino esperados (guarda o link). Recusa do `gh` sem PR é `failed`; qualquer
+  dúvida (prazo, URL de outro repositório, verificação divergente) é `uncertain` com o link
+  quando existir, e **nunca** é repetida.
 
 ## Limites e segurança
 
