@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { clampLat, nearest, project, rotate, toLimb, validRing, wrapLon } from '../src/globeMath.ts';
+import { clampLat, nearest, project, rotate, toLimb, unproject, validRing, wrapLon } from '../src/globeMath.ts';
 
 const close = (a, b, epsilon = 1e-9) => assert.ok(Math.abs(a - b) <= epsilon, `${a} != ${b}`);
 
@@ -77,4 +77,37 @@ test('the bundled continent outline is sane and carries its public-domain proven
   assert.ok(land.rings.length > 100);
   assert.ok(land.rings.every(validRing), 'every ring is valid');
   assert.ok(land.rings.reduce((sum, ring) => sum + ring.length, 0) < 20000, 'the outline stays small');
+});
+
+test('unproject is the inverse of project for visible points, at any view', () => {
+  const views = [{ lat: 0, lon: 0 }, { lat: -15, lon: -47 }, { lat: 60, lon: 170 }, { lat: -80, lon: -120 }];
+  const points = [[0, 0], [-15.8, -47.9], [60.17, 24.94], [35.68, 139.69], [-33.87, 151.21], [10, -170]];
+  for (const view of views) for (const [lat, lon] of points) {
+    const p = project(lat, lon, view);
+    if (p.z <= 0.05) continue;
+    const back = unproject(p.x, p.y, view);
+    close(back.lat, lat, 1e-6); close(wrapLon(back.lon - lon), 0, 1e-6);
+  }
+});
+
+test('unproject refuses points outside the disc and keeps results in range', () => {
+  assert.equal(unproject(1.01, 0, { lat: 0, lon: 0 }), null);
+  assert.equal(unproject(0.8, 0.8, { lat: 0, lon: 0 }), null);
+  assert.equal(unproject(Number.NaN, 0, { lat: 0, lon: 0 }), null);
+  const middle = unproject(0, 0, { lat: 12, lon: 34 });
+  close(middle.lat, 12); close(middle.lon, 34);
+  const edge = unproject(1, 0, { lat: 0, lon: 0 });
+  close(edge.lat, 0); close(edge.lon, 90);
+  const pole = unproject(0, 0, { lat: 85, lon: 170 });
+  assert.ok(pole.lat <= 90 && pole.lon >= -180 && pole.lon <= 180);
+});
+
+test('every listed place is a valid, unique coordinate', async () => {
+  const { places } = await import('../src/places.ts');
+  assert.ok(places.length >= 30);
+  const names = new Set();
+  for (const place of places) {
+    assert.ok(place.name && !names.has(place.name)); names.add(place.name);
+    assert.ok(place.lat >= -90 && place.lat <= 90 && place.lon >= -180 && place.lon <= 180);
+  }
 });

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal } from "./core";
 import { Globe, type GlobeContact } from "./Globe";
 import { rotate, type View } from "./globeMath";
+import { places } from "./places";
 
 type Contact = { id: string; layer: string; label: string; lat: number; lon: number; observed_at: number; detail: string; source: string };
 type Layer = { status: string; fetched_at: number; source: string; center: number[] | null; contacts: Contact[]; stale: boolean };
@@ -18,6 +19,7 @@ const regional = ["flights", "ships", "traffic", "cameras"];
 export function Earth() {
   const [status, setStatus] = useState<Status | null>(null);
   const [chosen, setChosen] = useState<Record<string, boolean>>({ earthquakes: true, satellites: true, flights: false, ships: false, traffic: false, cameras: false });
+  const [picking, setPicking] = useState(false);
   const [pictures, setPictures] = useState<Record<string, Picture>>({});
   const [latitude, setLatitude] = useState("-15.8"), [longitude, setLongitude] = useState("-47.9");
   const [review, setReview] = useState<Review | null>(null), [approval, setApproval] = useState<NoteProposal | null>(null);
@@ -57,7 +59,7 @@ export function Earth() {
     {!review && <form onSubmit={event => { event.preventDefault(); void run(async () => { const next = await api<Review>("preview", { action: "refresh", layers, latitude: needsCenter ? Number(latitude) : null, longitude: needsCenter ? Number(longitude) : null }); if (!mounted.current) return; setReview(next); setApproval(null); setUncertain(false); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now()); }); }}>
       <fieldset disabled={busy}><legend>Camadas</legend>
         {order.map(layer => <label key={layer} className="toggle"><input type="checkbox" checked={!!chosen[layer]} onChange={event => setChosen({ ...chosen, [layer]: event.target.checked })} /> {names[layer]}{status ? ` — ${status.sources[layer]?.scope ?? ""} (${status.sources[layer]?.name ?? ""})` : ""}</label>)}
-        {needsCenter && <div className="inline-form"><label>Latitude<input value={latitude} inputMode="decimal" onChange={event => setLatitude(event.target.value)} /></label><label>Longitude<input value={longitude} inputMode="decimal" onChange={event => setLongitude(event.target.value)} /></label></div>}
+        {needsCenter && <><div className="inline-form"><label>Cidade<select value="" onChange={event => { const place = places.find(item => item.name === event.target.value); if (place) { setLatitude(String(place.lat)); setLongitude(String(place.lon)); setView({ lat: place.lat, lon: place.lon }); } }}><option value="">Escolher…</option>{places.map(place => <option key={place.name} value={place.name}>{place.name}</option>)}</select></label><label>Latitude<input value={latitude} inputMode="decimal" onChange={event => setLatitude(event.target.value)} /></label><label>Longitude<input value={longitude} inputMode="decimal" onChange={event => setLongitude(event.target.value)} /></label><button type="button" className="secondary" aria-pressed={picking} onClick={() => setPicking(!picking)}>{picking ? "Parar de escolher no globo" : "Escolher no globo"}</button></div><p role="note"><small>O ponto é só digitado, escolhido da lista ou clicado no globo; o Jarvis nunca descobre a sua localização. Clicar no globo arredonda para 2 casas decimais (cerca de 1 km).</small></p></>}
       </fieldset>
       <button type="submit" disabled={busy || layers.length === 0 || status?.busy}>Revisar consulta</button>
     </form>}
@@ -72,8 +74,8 @@ export function Earth() {
       })}>Confirmar consulta</button></>}
       {" "}<button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => { await api("discard"); if (mounted.current) { setReview(null); setApproval(null); setUncertain(false); setNotice("Revisão descartada. Nada foi consultado."); } })}>Descartar revisão</button>
     </aside>}
-    {globeContacts.length > 0 && <section aria-label="Globo"><h3>Globo</h3>
-      <Globe contacts={globeContacts} view={view} onView={setView} selected={selected} onSelect={setSelected} />
+    {(globeContacts.length > 0 || needsCenter) && <section aria-label="Globo"><h3>Globo</h3>
+      <Globe contacts={globeContacts} view={view} onView={setView} selected={selected} onSelect={setSelected} center={needsCenter && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude)) && latitude.trim() !== "" && longitude.trim() !== "" ? [Number(latitude), Number(longitude)] : null} picking={picking && needsCenter} onPick={(lat, lon) => { setLatitude(lat.toFixed(2)); setLongitude(lon.toFixed(2)); setPicking(false); }} />
       <p><span style={{ color: "#ff6b6b" }}>● terremotos</span> · <span style={{ color: "#ffd166" }}>● ISS</span> · <span style={{ color: "#6ee7ff" }}>● voos</span> · <span style={{ color: "#7bd88f" }}>● navios</span> · <span style={{ color: "#c792ea" }}>● trânsito</span> · <span style={{ color: "#ffb86c" }}>● câmeras</span> · pontos esmaecidos são dados antigos. O contorno dos continentes é offline (Natural Earth, domínio público) e é só um desenho de referência.</p>
       <div className="inline-form">{[["←", -20, 0], ["→", 20, 0], ["↑", 0, 20], ["↓", 0, -20]].map(([name, dx, dy]) => <button type="button" className="secondary" key={String(name)} aria-label={`Girar ${name}`} onClick={() => setView(rotate(view, Number(dx) * 6, Number(dy) * 6, 360))}>{name}</button>)}<button type="button" className="secondary" onClick={() => setView({ lat: 0, lon: 0 })}>Zerar vista</button></div>
       {chosenContact ? <p role="status"><strong>{chosenContact.label}</strong> ({names[chosenContact.layer]}) · {chosenContact.lat.toFixed(3)}, {chosenContact.lon.toFixed(3)}{chosenContact.stale ? " · dado antigo" : ""} <button type="button" className="secondary" onClick={() => setSelected(null)}>Limpar seleção</button></p> : <p role="note">Clique num ponto ou use <em>Ver no globo</em> na lista para destacar um contato.</p>}
