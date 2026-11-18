@@ -1,9 +1,9 @@
-# Plugins (fase 10a): catálogo e aprovação por hash
+# Plugins (fases 10a–10b): aprovação por hash e execução revisada
 
 Em **Sistema → Plugins**, você aprova ou revoga plugins: arquivos `.py` que **você mesmo**
-coloca na pasta `plugins` da pasta de dados do perfil. Esta etapa **não executa plugins**.
-A execução (comandos revisados a cada chamada) é a etapa seguinte e está em
-[paridade](CAPABILITY_PARITY.md) como pendente.
+coloca na pasta `plugins` da pasta de dados do perfil. **Listar e aprovar nunca executam o
+plugin.** Executar um comando é uma ação separada, revisada e confirmada a cada chamada (seção
+[Executar um comando](#executar-um-comando)). Comandos na conversa ainda não existem.
 
 ## O que existe
 
@@ -36,13 +36,50 @@ A execução (comandos revisados a cada chamada) é a etapa seguinte e está em
   reconfere o hash e o manifesto na confirmação: se o arquivo mudou, nada é aprovado.
 - **Revogar:** remove só a aprovação; o arquivo fica onde está.
 
+## Executar um comando
+
+Em um plugin **aprovado**, cada comando do manifesto tem um formulário com os parâmetros
+declarados. **Revisar execução** mostra o plugin e o hash, o comando, os **argumentos exatos**, as
+permissões declaradas e o prazo; só depois da confirmação de uso único o código roda.
+
+- **Argumentos:** só os declarados, com o tipo exato (`str` até 2.000 caracteres sem NUL, `int`,
+  `float` finito, `bool`; um booleano não é um inteiro e nada é convertido) e até 8.000
+  caracteres no total.
+- **O que roda é o que foi conferido:** o Jarvis lê o arquivo **uma vez**, confere o hash com a
+  aprovação e envia o **texto do código** ao worker. O worker compila esse texto; o arquivo não
+  é lido de novo, então trocá-lo no meio não muda o que executa. Se a aprovação foi revogada ou o
+  arquivo, o manifesto ou as permissões mudaram desde a revisão, **nada executa**.
+- **Processo isolado:** `python -m jarvis_core.plugin_worker`, sem shell, com **ambiente mínimo**
+  (sem credenciais, tokens nem variáveis do Jarvis; só o necessário para o Python e o Windows), numa
+  **pasta de trabalho temporária** que também é `cwd`, `TMP`, `TEMP` e `TMPDIR`, e é apagada depois.
+  Prazo de **15 s** (o worker tem um cão de guarda próprio de 20 s); ao estourar, a **árvore de
+  processos é encerrada**. Em POSIX há limites de CPU, memória, arquivos abertos e tamanho de
+  arquivo; no Windows valem o prazo e o encerramento da árvore.
+- **Fronteira de permissões (melhor esforço):** um *audit hook* do Python, instalado antes do
+  código do plugin, nega o que o manifesto não declarou: `network` (conexão, bind, envio e
+  resolução de nomes), `write_files` (abrir para escrita, apagar, renomear, criar e alterar
+  fora da pasta de trabalho), `run_programs` (iniciar processos) e `native_code` (`ctypes`). A
+  negação aparece como `PermissionError` para o plugin. **Isto não é uma barreira contra código
+  malicioso:** ler arquivos **não** é restrito, e código nativo, extensões C e truques do
+  interpretador podem contornar um *audit hook*. A aprovação por hash e a revisão do código são
+  o controle real.
+- **Resultado:** texto, número, booleano, lista ou dicionário, até 8.000 caracteres. É **dado não
+  confiável**: aparece só na tela, em **Últimos resultados** (últimos 5, só em memória), nunca vai à
+  IA e nunca autoriza nada. Ruído em `print`, `stderr` e no descritor 1 é descartado e não quebra
+  o protocolo (o resultado vem numa linha marcada por um segredo aleatório da chamada).
+- **Um por vez:** uma execução em andamento bloqueia outra.
+- **Recibos:** a execução devolve `dispatched` (o Jarvis não verifica efeitos fora dele) com o
+  resultado na tela; erro do plugin é `failed` com o tipo do erro; estourar o prazo ou o processo
+  terminar sem devolver resultado é `uncertain` (ele pode ter causado efeitos) e **nunca** é
+  repetido; não conseguir iniciar o processo é `failed` sem efeito.
+
 ## Segurança e limites
 
 - **A aprovação é por hash:** vale para aquele conteúdo exato. Editar uma vírgula torna o
   plugin **Alterado** e anula a aprovação; é preciso revisar e aprovar de novo.
-- **Sem sandbox:** um plugin aprovado, quando for executável, rodará **com as permissões da sua
-  conta**. As permissões declaradas serão um limite de melhor esforço, não uma garantia contra
-  código malicioso. Aprove só o que você leu e entende.
+- **Sem sandbox:** um plugin aprovado roda **com as permissões da sua conta**. As permissões
+  declaradas são um limite de melhor esforço, não uma garantia contra código malicioso. Aprove só
+  o que você leu e entende.
 - **Nunca baixa nem instala:** o Jarvis não busca plugins na internet nem de outros projetos.
 - **Aprovações ficam fora do backup:** `plugin_approvals.json` (até 32 KB, 50 plugins) fica na
   pasta de dados do perfil, **não** nos backups de projeto. Restaurar um backup **não** restaura
@@ -56,5 +93,7 @@ A execução (comandos revisados a cada chamada) é a etapa seguinte e está em
 
 ## Não validado
 
-Testes sintéticos em Linux (catálogo, manifesto, hash, aprovação, limites e API). Nenhum plugin
-real foi usado, e Windows e a interface Tauri só têm validação de CI.
+Testes em Linux, com **workers reais**: catálogo, manifesto, hash, aprovação, limites, a matriz de
+permissões, ambiente mínimo, prazo com encerramento da árvore, ruído na saída e a API. Nenhum
+plugin real foi usado. **Windows** (sem os limites de recurso do POSIX, `taskkill`, `ctypes` e
+sockets) e a interface Tauri só têm validação de CI.
