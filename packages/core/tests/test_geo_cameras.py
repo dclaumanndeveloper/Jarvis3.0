@@ -212,3 +212,86 @@ class ImageWorkerTests(OfflineCase):
         with self.assertRaises(ValueError) as caught:
             geo.geo_runner.run_image("../etc/passwd")
         self.assertIn("inválida", str(caught.exception))
+
+
+BAY = (37.77, -122.42)
+
+
+def caltrans(index="1", slug="d4-sf-101", name="US-101 at Market", lat="37.78", lon="-122.41", service="true", url=None, epoch="1999999000"):
+    url = url or f"https://cwwp2.dot.ca.gov/data/d4/cctv/image/{slug}/{slug}.jpg"
+    return {
+        "cctv": {
+            "index": index, "inService": service,
+            "location": {"latitude": lat, "longitude": lon, "locationName": name},
+            "imageData": {"static": {"currentImageURL": url}},
+            "recordTimestamp": {"recordEpoch": epoch},
+        }
+    }
+
+
+class CaltransTests(OfflineCase):
+    def test_target_and_id_only_come_from_reviewed_shapes(self):
+        self.assertEqual(geo_image.image_target("C0450701"), ("weathercam.digitraffic.fi", "/C0450701.jpg"))
+        self.assertEqual(
+            geo_image.image_target("d4-sf-101/d4-sf-101"), ("cwwp2.dot.ca.gov", "/data/d4/cctv/image/d4-sf-101/d4-sf-101.jpg")
+        )
+        for bad in ("../x/y", "a/b/c", "A/b", "a/", "/b", "a b/c", "a/../b", None, 7, "x" * 90 + "/y"):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                geo_image.image_target(bad)
+        ok = "https://cwwp2.dot.ca.gov/data/d4/cctv/image/a-1/a-1.jpg"
+        self.assertEqual(geo_image.caltrans_id(ok), "a-1/a-1")
+        for bad in (
+            ok.replace("https", "http"), ok.replace("cwwp2.dot.ca.gov", "evil.example"), ok + "?x=1", ok + "#f",
+            ok.replace("cwwp2", "u:p@cwwp2"), ok.replace(".dot.ca.gov", ".dot.ca.gov:8443"), ok.replace("a-1.jpg", "a-1.png"),
+            ok.replace("/d4/", "/d5/"), "https://cwwp2.dot.ca.gov.evil.example/data/d4/cctv/image/a/a.jpg", None, 5,
+        ):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                geo_image.caltrans_id(bad)
+
+    def test_the_catalog_is_normalized_cut_to_the_radius_and_skips_inactive(self):
+        rows = [
+            caltrans("1", "d4-a"), caltrans("2", "d4-b", lat="38.5", lon="-121.5"), caltrans("3", "d4-c", lat="34.0", lon="-118.2"),
+            caltrans("4", "d4-d", service="false"), caltrans("5", "d4-e", url="https://evil.example/x.jpg"),
+            caltrans("6", "d4-f", lat="abc"), caltrans("7", "d4-g", epoch="9999999999"), "lixo",
+        ]
+        result = parse_contacts("cameras_ca", {"data": rows}, LATER, center=BAY)
+        self.assertEqual([c["id"] for c in result], ["d4-a/d4-a", "d4-b/d4-b"], "nearest first; far, inactive and malformed omitted")
+        self.assertEqual((result[0]["layer"], result[0]["source"], result[0]["label"]), ("cameras_ca", "Caltrans D4 câmeras", "US-101 at Market"))
+        self.assertEqual(validate_contacts("cameras_ca", result, LATER, BAY), result)
+        with self.assertRaises(ValueError):
+            parse_contacts("cameras_ca", {"data": "x"}, LATER, center=BAY)
+        with self.assertRaises(ValueError):
+            parse_contacts("cameras_ca", {"data": [caltrans(service="false")]}, LATER, center=BAY)
+
+    def test_an_image_review_for_a_caltrans_camera_names_the_caltrans_host(self):
+        panel = GeoPanel(
+            clock=lambda: 0.0, now=lambda: LATER,
+            runner=lambda layer, lat, lon, now: parse_contacts("cameras_ca", {"data": [caltrans()]}, now, center=(lat, lon)),
+            image_runner=lambda identity: jpeg(),
+        )
+        review = panel.prepare("refresh", {"layers": ["cameras_ca"], "latitude": 37.77, "longitude": -122.42})
+        self.assertEqual(review["preview"]["layers"][0]["host"], "cwwp2.dot.ca.gov")
+        panel(proposal("geo", "refresh", {"request_id": review["request_id"], "payload_hash": review["payload_hash"]}))
+        image = panel.prepare("image", {"camera_id": "d4-sf-101/d4-sf-101"})
+        item = image["preview"]["layers"][0]
+        self.assertEqual(item["url"], "https://cwwp2.dot.ca.gov/data/d4/cctv/image/d4-sf-101/d4-sf-101.jpg")
+        self.assertEqual((item["host"], item["layer"], item["source"]), ("cwwp2.dot.ca.gov", "cameras_ca", "Caltrans D4 câmeras"))
+        with self.assertRaises(GeoError):
+            panel.prepare("image", {"camera_id": "d4-other/d4-other"})
+        receipt = panel(proposal("geo", "refresh", {"request_id": image["request_id"], "payload_hash": image["payload_hash"]}))
+        self.assertEqual(receipt.state, EffectState.CONFIRMED, receipt.message)
+        self.assertIn("d4-sf-101/d4-sf-101", panel.status()["images"])
+
+    def test_the_worker_fetches_the_caltrans_image_from_its_fixed_host(self):
+        hosts = []
+        connection = FakeConnection(FakeResponse(headers={"Content-Type": "image/jpeg"}, body=jpeg()))
+
+        def connect(host):
+            hosts.append(host)
+            return connection
+
+        body = geo_worker.fetch_image("d4-sf-101/d4-sf-101", connect=connect, resolve=public)
+        self.assertEqual((hosts, connection.requests[0][1]), (["cwwp2.dot.ca.gov"], "/data/d4/cctv/image/d4-sf-101/d4-sf-101.jpg"))
+        self.assertEqual(body, jpeg())
+        with self.assertRaises(ValueError):
+            geo_worker.fetch_image("../../etc/passwd", connect=connect, resolve=public)
