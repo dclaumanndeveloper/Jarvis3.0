@@ -3,12 +3,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal } from "./core";
 
 type Session = { id: string; repository: string; branch: string; worktree: string; base: string; created_at: string; available: boolean };
-type Status = { git_ready: boolean; message: string; folder: string; sessions: Session[]; invalid_records: number };
-type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { repository: string; base: string; branch: string; worktree: string; current_branch: string; uncommitted: number; effect: string } };
+type Proposal = { id: string; session_id: string; branch: string; instruction: string; files: string[]; expires_in: number };
+type Status = { git_ready: boolean; message: string; folder: string; sessions: Session[]; invalid_records: number; proposals: Proposal[]; local_ai_ready: boolean };
+type Preview = { kind: "create" | "edit_generate" | "apply_edit"; repository?: string; base?: string; branch: string; worktree: string; current_branch?: string; uncommitted?: number; effect: string; instruction?: string; model?: string; files?: { path: string; size?: number; sha256?: string; diff?: string }[] };
+type Review = { request_id: string; payload_hash: string; expires_in: number; preview: Preview };
 
 export function Developer() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [repository, setRepository] = useState("");
+  const [repository, setRepository] = useState(""), [editSession, setEditSession] = useState(""), [paths, setPaths] = useState(""), [instruction, setInstruction] = useState("");
   const [review, setReview] = useState<Review | null>(null), [approval, setApproval] = useState<NoteProposal | null>(null);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [notice, setNotice] = useState("");
   const [deadline, setDeadline] = useState(0), [now, setNow] = useState(Date.now);
@@ -25,6 +27,7 @@ export function Developer() {
   }
   useEffect(() => { mounted.current = true; void refresh(); const timer = setInterval(() => setNow(Date.now()), 1000); return () => { mounted.current = false; clearInterval(timer); }; }, []);
 
+  function startReview(next: Review) { setReview(next); setApproval(null); setUncertain(false); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now()); }
   const expired = !!review && now > deadline;
   return <div className="view-grid"><section className="wide developer" aria-labelledby="developer-title">
     <h2 id="developer-title">Modo Desenvolvedor — cópia Git isolada</h2>
@@ -33,22 +36,34 @@ export function Developer() {
     {status && !status.git_ready && <p role="alert">{status.message}</p>}
     {status && <><p>Pasta das cópias: <code>{status.folder}</code>. Não entram no backup do Jarvis; faça backup dos seus repositórios à parte.</p>
       <h3>Sessões preparadas</h3>
-      {status.sessions.length === 0 ? <p>Nenhuma cópia preparada ainda.</p> : <ul className="profile-list">{status.sessions.map(item => <li key={item.id}><span><strong>{item.branch}</strong> · base {item.base.slice(0, 12)} · {item.created_at.slice(0, 19).replace("T", " ")} UTC<br /><small>{item.repository} → {item.worktree}{item.available ? "" : " · pasta ausente"}</small></span></li>)}</ul>}
+      {status.sessions.length === 0 ? <p>Nenhuma cópia preparada ainda.</p> : <ul className="profile-list">{status.sessions.map(item => <li key={item.id}><span><strong>{item.branch}</strong> · base {item.base.slice(0, 12)} · {item.created_at.slice(0, 19).replace("T", " ")} UTC<br /><small>{item.repository} → {item.worktree}{item.available ? "" : " · pasta ausente"}</small></span><button type="button" className="secondary" disabled={busy || !!review || !item.available || !status.local_ai_ready} onClick={() => setEditSession(item.id)}>Editar com IA local</button></li>)}</ul>}
+      {!status.local_ai_ready && status.sessions.length > 0 && <p role="note">Habilite a IA local em Sistema para propor edições.</p>}
       {status.invalid_records > 0 && <p role="note">{status.invalid_records} registro(s) de sessão inválido(s) foram ignorados, sem apagar ou reparar nada.</p>}</>}
-    <form onSubmit={event => { event.preventDefault(); void run(async () => { const next = await api<Review>("preview", { action: "prepare", repository: repository.trim() }); if (!mounted.current) return; setReview(next); setApproval(null); setUncertain(false); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now()); }); }}>
+    <form onSubmit={event => { event.preventDefault(); void run(async () => { const next = await api<Review>("preview", { action: "prepare", repository: repository.trim() }); if (mounted.current) startReview(next); }); }}>
       <label>Raiz do repositório Git (caminho absoluto)<input value={repository} maxLength={1000} disabled={busy || !!review} onChange={event => setRepository(event.target.value)} placeholder="C:\Projetos\meu-repo" /></label>
       <button type="submit" disabled={busy || !!review || !repository.trim() || (status !== null && !status.git_ready)}>Revisar preparo da cópia</button>
     </form>
-    {review && <aside className="proposal" aria-label="Revisão do preparo da cópia"><h3>Confirmar uma única operação</h3>
-      <dl><dt>Repositório</dt><dd>{review.preview.repository}</dd><dt>Commit-base</dt><dd>{review.preview.base}</dd><dt>Branch atual do original</dt><dd>{review.preview.current_branch}</dd><dt>Nova branch</dt><dd>{review.preview.branch}</dd><dt>Pasta da cópia</dt><dd>{review.preview.worktree}</dd><dt>Alterações não copiadas</dt><dd>{review.preview.uncommitted}</dd></dl>
+    {editSession && !review && <form onSubmit={event => { event.preventDefault(); void run(async () => { const next = await api<Review>("preview", { action: "prepare_edit", session_id: editSession, paths: paths.split("\n").map(item => item.trim()).filter(Boolean), instruction: instruction.trim() }); if (mounted.current) startReview(next); }); }}>
+      <h3>Editar com IA local</h3>
+      <p>Até 5 arquivos .py, .md, .toml ou .txt da cópia (até 20 KB cada, 50 KB no total), um caminho relativo por linha. O texto é enviado só ao modelo local, depois da sua confirmação; nada é escrito antes de você revisar o diff.</p>
+      <label>Arquivos<textarea value={paths} rows={4} maxLength={1200} disabled={busy} onChange={event => setPaths(event.target.value)} placeholder={"src/app.py\nREADME.md"} /></label>
+      <label>Instrução<textarea value={instruction} rows={3} maxLength={1000} disabled={busy} onChange={event => setInstruction(event.target.value)} /></label>
+      <button type="submit" disabled={busy || !paths.trim() || !instruction.trim()}>Revisar envio ao modelo</button>{" "}
+      <button type="button" className="secondary" disabled={busy} onClick={() => setEditSession("")}>Cancelar</button>
+    </form>}
+    {status && status.proposals.length > 0 && !review && <><h3>Propostas geradas</h3><ul className="profile-list">{status.proposals.map(item => <li key={item.id}><span><strong>{item.branch}</strong> · {item.files.join(", ")}<br /><small>{item.instruction} · expira em ~{Math.ceil(item.expires_in / 60)} min</small></span><button type="button" disabled={busy} onClick={() => void run(async () => { const next = await api<Review>("preview", { action: "apply_edit", edit_id: item.id }); if (mounted.current) startReview(next); })}>Revisar diff</button></li>)}</ul></>}
+    {review && <aside className="proposal" aria-label="Revisão do modo Desenvolvedor"><h3>Confirmar uma única operação</h3>
+      {review.preview.kind === "create" && <dl><dt>Repositório</dt><dd>{review.preview.repository}</dd><dt>Commit-base</dt><dd>{review.preview.base}</dd><dt>Branch atual do original</dt><dd>{review.preview.current_branch}</dd><dt>Nova branch</dt><dd>{review.preview.branch}</dd><dt>Pasta da cópia</dt><dd>{review.preview.worktree}</dd><dt>Alterações não copiadas</dt><dd>{review.preview.uncommitted}</dd></dl>}
+      {review.preview.kind === "edit_generate" && <dl><dt>Cópia</dt><dd>{review.preview.branch}</dd><dt>Modelo local</dt><dd>{review.preview.model}</dd><dt>Instrução</dt><dd>{review.preview.instruction}</dd><dt>Arquivos enviados</dt><dd>{review.preview.files?.map(file => `${file.path} (${file.size} bytes, ${file.sha256})`).join("; ")}</dd></dl>}
+      {review.preview.kind === "apply_edit" && <><dl><dt>Cópia</dt><dd>{review.preview.branch}</dd><dt>Instrução</dt><dd>{review.preview.instruction}</dd></dl>{review.preview.files?.map(file => <details key={file.path} open><summary>{file.path}</summary><pre className="diff" tabIndex={0}>{file.diff}</pre></details>)}</>}
       <p>{review.preview.effect}</p>
       <p>{expired ? "Revisão expirada. Descarte e prepare outra." : `Validade aproximada: ${Math.max(0, Math.ceil((deadline - now) / 1000))} segundos.`}</p>
       {!approval && <button disabled={busy || expired || uncertain} onClick={() => void run(async () => { const next = await api<NoteProposal>("propose", { request_id: review.request_id, payload_hash: review.payload_hash }); if (mounted.current) setApproval(next); })}>Preparar confirmação</button>}
       {approval && <><p>{approval.summary}</p><button disabled={busy || expired || uncertain} onClick={() => void run(async () => {
-        try { const receipt = await confirmNote(approval.approval_id); if (!mounted.current) return; setNotice(`${receipt.state === "confirmed" ? "Confirmado" : receipt.state === "failed" ? "Não concluído" : "Incerto"}: ${receipt.message}`); setReview(null); setApproval(null); await refresh(); }
-        catch { if (mounted.current) { setUncertain(true); setNotice("Resposta perdida: a cópia pode ter sido criada. Confira com `git worktree list` no repositório antes de repetir; essa confirmação não será reenviada."); } }
-      })}>Confirmar criação da cópia</button></>}
-      {" "}<button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => { await api("discard"); if (mounted.current) { setReview(null); setApproval(null); setUncertain(false); setNotice("Revisão descartada. Nada foi criado."); } })}>Descartar revisão</button>
+        try { const receipt = await confirmNote(approval.approval_id); if (!mounted.current) return; setNotice(`${receipt.state === "confirmed" ? "Confirmado" : receipt.state === "failed" ? "Não concluído" : "Incerto"}: ${receipt.message}`); setReview(null); setApproval(null); setEditSession(""); await refresh(); }
+        catch { if (mounted.current) { setUncertain(true); setNotice("Resposta perdida: a operação pode ter ocorrido. Confira a cópia (git status/git diff) antes de repetir; essa confirmação não será reenviada."); } }
+      })}>Confirmar</button></>}
+      {" "}<button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => { await api("discard"); if (mounted.current) { setReview(null); setApproval(null); setUncertain(false); setNotice("Revisão descartada. Nada foi alterado."); await refresh(); } })}>Descartar revisão</button>
     </aside>}
   </section></div>;
 }

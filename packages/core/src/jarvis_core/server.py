@@ -154,7 +154,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     telegram = Telegram(workspace, capabilities, productivity)
     capabilities.publish(CapabilityStatus("telegram", CapabilityState.READY, "Telegram: conexão não consultada ao iniciar; conectar e cada envio exigem revisão e confirmação."))
     runtime.register_executor("telegram", telegram)
-    developer = DeveloperMode(settings.data_dir)
+    developer = DeveloperMode(settings.data_dir, local_ai=local_ai)
     capabilities.publish(CapabilityStatus("developer", CapabilityState.READY, "Modo Desenvolvedor: nada é criado ao iniciar; preparar uma cópia Git exige revisão e confirmação."))
     runtime.register_executor("developer", developer)
     desktop = DesktopControl(capabilities)

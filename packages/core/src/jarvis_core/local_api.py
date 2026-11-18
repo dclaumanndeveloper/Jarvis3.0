@@ -713,7 +713,7 @@ class LocalApiServer:
                         parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
                         summary = service.summary(parameters)
                         turn = outer._runtime.receive("Operação do modo Desenvolvedor revisada")
-                        request = outer._runtime.request_approval(turn.id, ActionProposal("developer", "apply", parameters, summary))
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("developer", service.action(parameters), parameters, summary))
                     except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error) as error:
                         message = str(error)[:300] if isinstance(error, ValueError) and not isinstance(error, (KeyError, RuntimeError)) else ""
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_developer_review", "message": message or "Revisão do modo Desenvolvedor indisponível ou expirada."})

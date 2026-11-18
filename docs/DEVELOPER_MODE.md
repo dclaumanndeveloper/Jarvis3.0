@@ -1,8 +1,8 @@
-# Modo Desenvolvedor (fase 9a): cópia Git isolada
+# Modo Desenvolvedor (fases 9a–9b): cópia Git isolada e edição revisada
 
 Em **Desenvolvedor**, o Jarvis prepara uma cópia de trabalho (`git worktree`) de um
 repositório seu em uma **branch nova** `jarvis/dev-<id>`. É o primeiro degrau do modo
-Desenvolvedor do 2.0; as próximas etapas (arquivos, testes, commit, push e PR) ainda
+Desenvolvedor do 2.0; as próximas etapas (testes, commit, push e PR) ainda
 **não** existem e estão em [paridade](CAPABILITY_PARITY.md).
 
 ## Fluxo
@@ -16,6 +16,31 @@ Desenvolvedor do 2.0; as próximas etapas (arquivos, testes, commit, push e PR) 
 3. O executor revalida repositório, HEAD, branch e pasta, confere o resultado e grava o
    registro da sessão. Recibo `confirmed` só com HEAD e branch verificados; divergência
    antes da execução é `failed`; interrupção é `uncertain` e **nunca** é repetida.
+
+## Editar arquivos da cópia com a IA local (9b)
+
+Cada sessão tem **Editar com IA local**. São duas confirmações de uso único, e **nada
+vai ao disco antes da segunda**:
+
+1. **Enviar ao modelo.** Informe de 1 a 5 arquivos (`.py`, `.md`, `.toml`, `.txt`, UTF-8,
+   até 20 KB cada e 50 KB no total, caminhos relativos à cópia) e uma instrução de até
+   1.000 caracteres. A revisão mostra arquivos, tamanhos, hashes, modelo e instrução. Ao
+   confirmar, o texto exato dos arquivos vai **somente ao Ollama local em loopback**
+   (modelo de texto local, sem nuvem), em um subprocesso com prazo de 95 s. O Jarvis relê
+   os arquivos e o modelo: se algo mudou desde a revisão, nada é enviado.
+2. **Aplicar o diff.** A proposta fica só em memória (até 3, 15 min) e é validada: só
+   arquivos enviados, uma entrada por arquivo, até 20 KB, sem `\0`, ao menos uma
+   mudança e diff total até 60 KB (senão é recusada para ser revisável). CRLF é
+   preservado. A revisão mostra o diff completo; ao confirmar, cada arquivo só é
+   substituído se ainda tiver o hash revisado, via arquivo temporário e troca atômica, e
+   a escrita é conferida por hash. Qualquer divergência antes de escrever é `failed`
+   sem efeito; falha no meio é `uncertain`, lista o que foi escrito e nunca é repetida.
+
+Recusados: caminho absoluto, `..`, `.git`, nomes `.env*`, links simbólicos em qualquer
+componente, binários, não UTF-8, extensões fora da lista e duplicatas. Conteúdo de
+arquivos e saída do modelo são dados não confiáveis: o modelo não executa nada e só
+produz texto que você aprova linha a linha. Nada é commitado, testado ou enviado.
+Trocar de branch dentro da cópia bloqueia as operações.
 
 ## Limites e segurança
 
