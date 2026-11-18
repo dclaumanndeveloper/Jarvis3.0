@@ -1,18 +1,36 @@
-# Olho de Deus (fases 11a–11b): dados públicos, só sob revisão
+# Olho de Deus (fases 11a–11d): dados públicos, só sob revisão
 
-Na aba **Olho de Deus**, você consulta três camadas públicas e as vê num **globo** e em tabelas:
-**terremotos** (USGS), **ISS** (Where the ISS at?) e **voos** (adsb.lol). As outras camadas do 2.0
-ainda não existem (veja [paridade](CAPABILITY_PARITY.md)).
+Na aba **Olho de Deus**, você consulta seis camadas públicas e as vê num **globo** e em tabelas:
+**terremotos** (USGS), **ISS** (Where the ISS at?), **voos** (adsb.lol), **navios** (Fintraffic AIS) e
+**trânsito** (Fintraffic TMS) e **câmeras** (cadastro das câmeras rodoviárias da Fintraffic; a imagem
+é pedida à parte). As demais camadas do 2.0 ainda não existem (veja [paridade](CAPABILITY_PARITY.md)).
 
 ## Como funciona
 
-1. Marque as camadas (voos pedem latitude e longitude que **você** digita) e clique em **Revisar
+1. Marque as camadas (voos, navios e trânsito pedem latitude e longitude que **você** digita) e clique em **Revisar
    consulta**. A revisão mostra, camada por camada, o provedor, o **endereço exato** e **o que sai
    do computador**.
 2. **Confirmar** (uso único, 5 minutos) faz uma consulta por camada. Nada é repetido sozinho:
    não há atualização automática nem consulta ao abrir o app ou a aba.
 3. Os dados ficam **só na memória** (até 500 contatos por camada), marcados como "antigos" depois
    de 1 hora, e somem ao trocar de projeto, restaurar um backup ou fechar o app.
+
+## Câmeras: cadastro e imagem estática
+
+O cadastro (nome, posição, horário) vem como as demais camadas. **Nenhuma imagem é baixada junto.**
+Em cada câmera, **Pedir imagem** abre uma revisão própria com o endereço exato
+(`https://weathercam.digitraffic.fi/C0000000.jpg`, montado a partir do identificador `C` + 7 dígitos
+da câmera listada; nunca um endereço digitado ou vindo do provedor). Ao confirmar (uso único):
+
+- uma única imagem, por HTTPS, sem redirecionamento, sem cookies, sem compressão, DNS público;
+- JPEG ou PNG de até **2 MiB**, no máximo **4096 px por lado** e **12 milhões de pixels**,
+  conferidos pelo cabeçalho no worker e de novo no core; a imagem **não é decodificada, interpretada
+  por IA nem executada**, e só é mostrada como figura;
+- fica **só na memória** (até 4 imagens; as mais antigas saem) e some ao trocar de projeto, restaurar
+  um backup ou fechar o app; o provedor vê seu IP, o horário e qual câmera foi pedida.
+
+A imagem pode mostrar pessoas ou veículos e ser mais antiga que o cadastro. O player web de páginas de
+terceiros e câmeras de outras fontes (Caltrans, catálogo mundial) **não** foram migrados.
 
 ## O globo
 
@@ -36,9 +54,16 @@ ainda não existem (veja [paridade](CAPABILITY_PARITY.md)).
 | Terremotos | `earthquake.usgs.gov` (feed das últimas 24 h) | O seu endereço IP e o horário |
 | ISS | `api.wheretheiss.at` | O seu endereço IP e o horário |
 | Voos | `api.adsb.lol`, 250 milhas náuticas ao redor das coordenadas | O IP, o horário e as coordenadas digitadas (5 casas decimais) |
+| Navios | `meri.digitraffic.fi` (`/api/ais/v1/locations`, AIS da Finlândia) | O seu endereço IP e o horário; **as coordenadas não saem**: o recorte de 463 km é feito aqui |
+| Câmeras (cadastro) | `tie.digitraffic.fi` (`/api/weathercam/v1/stations`) | O seu endereço IP e o horário; **as coordenadas não saem** |
+| Câmeras (imagem) | `weathercam.digitraffic.fi`, uma imagem por revisão | O IP, o horário e qual câmera |
+| Trânsito | `tie.digitraffic.fi` (`/api/tms/v1/stations` e `.../stations/data`, dois pedidos) | O seu endereço IP e o horário; **as coordenadas não saem**: o recorte de 463 km é feito aqui |
 
-O Jarvis **nunca descobre a sua localização**: só as coordenadas que você digitar são enviadas, e só
-aos voos. Não há cookies, contas nem chaves.
+O Jarvis **nunca descobre a sua localização**: só as coordenadas que você digitar são usadas, e só os
+voos as recebem. Navios e trânsito baixam o conjunto da Finlândia e o Jarvis descarta, no seu
+computador, o que está a mais de 463 km do ponto (nada é gravado). Fora da Finlândia o resultado é
+vazio, o que é válido. Navios mostram MMSI (nove dígitos), posição e velocidade; trânsito mostra a
+velocidade média de 5 minutos por sentido, só de estações em coleta. Não há cookies, contas nem chaves.
 
 ## Segurança e limites
 
@@ -56,7 +81,9 @@ aos voos. Não há cookies, contas nem chaves.
   responder, o recibo é uma falha e nada é substituído. O recibo é `confirmed` só se ao menos uma camada
   trouxe dados válidos.
 - **Incompletude:** ADS-B é incompleto. Ausência de marcador não prova ausência de voo ou terremoto.
-- Uma consulta por vez; até 3 revisões pendentes; revisões e aprovações pendentes são descartadas ao
+- Cada camada regional tem até 500 contatos, os mais próximos primeiro; o recorte é feito **antes** do
+  limite e conferido de novo no core.
+- Uma consulta por vez; até 3 revisões pendentes, de 1 a 6 camadas cada; revisões e aprovações pendentes são descartadas ao
   trocar de projeto e ao restaurar um backup. Sem persistência nova.
 
 ## Não validado

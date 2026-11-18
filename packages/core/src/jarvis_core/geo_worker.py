@@ -1,5 +1,6 @@
 """One bounded layer request per subprocess. URLs come from a fixed table, never from the request."""
 
+import base64
 import http.client
 import json
 import os
@@ -8,17 +9,42 @@ import ssl
 import sys
 from threading import Timer
 
-from .geo import SOURCES, number, parse_contacts, path_for
+from .geo_image import IMAGE_HOST, image_info, image_path
+from .geo import REGIONAL, SOURCES, number, parse_contacts, path_for
 from .web_fetch import public_address
 
 MAX_BYTES = 4 * 1024 * 1024
 TIMEOUT = 15
 TYPES = {"application/json", "application/geo+json"}
+IMAGE_TYPES = {"image/jpeg", "image/png"}
 
 
 def fetch_json(host, path, *, connect=None, resolve=socket.getaddrinfo):
-    """HTTPS GET to a host from SOURCES: public DNS answers only, pinned IP, no redirects, bounded body."""
-    if host not in {source["host"] for source in SOURCES.values()} or not path.startswith("/"):
+    """HTTPS GET of JSON from a host in SOURCES."""
+    if host not in {source["host"] for source in SOURCES.values()}:
+        raise ValueError("Destino não permitido.")
+    body = _get(host, path, "application/json", TYPES, MAX_BYTES, "A fonte não retornou JSON.", connect, resolve)
+    try:
+        return json.loads(body)
+    except (ValueError, RecursionError):
+        raise ValueError("A resposta não é JSON válido.") from None
+
+
+def fetch_image(camera_id, *, connect=None, resolve=socket.getaddrinfo):
+    """One still image from the fixed camera host, at a path derived from a validated id."""
+    from .geo_image import MAX_IMAGE_BYTES
+
+    body = _get(
+        IMAGE_HOST, image_path(camera_id), "image/jpeg, image/png", IMAGE_TYPES, MAX_IMAGE_BYTES,
+        "A fonte não retornou uma imagem.", connect, resolve,
+    )
+    image_info(body)
+    return body
+
+
+def _get(host, path, accept, types, limit, type_message, connect, resolve):
+    """HTTPS GET: public DNS answers only, pinned IP, no redirects, no compression, bounded body."""
+    if not path.startswith("/"):
         raise ValueError("Destino não permitido.")
     answers = resolve(host, 443, type=socket.SOCK_STREAM)
     addresses = list(dict.fromkeys(item[4][0] for item in answers))
@@ -34,7 +60,7 @@ def fetch_json(host, path, *, connect=None, resolve=socket.getaddrinfo):
     try:
         connection.request(
             "GET", path,
-            headers={"User-Agent": "Jarvis3-EarthPanel/1.0", "Accept": "application/json", "Accept-Encoding": "identity", "Connection": "close"},
+            headers={"User-Agent": "Jarvis3-EarthPanel/1.0", "Accept": accept, "Accept-Encoding": "identity", "Connection": "close"},
         )
         response = connection.getresponse()
         if 300 <= response.status < 400:
@@ -43,15 +69,12 @@ def fetch_json(host, path, *, connect=None, resolve=socket.getaddrinfo):
             raise ValueError(f"A fonte respondeu HTTP {response.status}.")
         if response.getheader("Content-Encoding", "identity").lower() != "identity":
             raise ValueError("Conteúdo comprimido não suportado.")
-        if response.getheader("Content-Type", "").split(";", 1)[0].strip().lower() not in TYPES:
-            raise ValueError("A fonte não retornou JSON.")
-        body = response.read(MAX_BYTES + 1)
-        if len(body) > MAX_BYTES:
-            raise ValueError("Resposta excede 4 MiB; descartada.")
-        try:
-            return json.loads(body)
-        except (ValueError, RecursionError):
-            raise ValueError("A resposta não é JSON válido.") from None
+        if response.getheader("Content-Type", "").split(";", 1)[0].strip().lower() not in types:
+            raise ValueError(type_message)
+        body = response.read(limit + 1)
+        if len(body) > limit:
+            raise ValueError(f"Resposta excede {limit // (1024 * 1024)} MiB; descartada.")
+        return body
     finally:
         connection.close()
 
@@ -61,11 +84,13 @@ def fetch_layer(request, **kwargs):
     if layer not in SOURCES:
         raise ValueError("Camada inválida.")
     latitude = longitude = 0.0
-    if layer == "flights":
+    if layer in REGIONAL:
         latitude, longitude = number(request["latitude"], -90, 90), number(request["longitude"], -180, 180)
     now = number(request["now"], 0, 4_102_444_800)
-    payload = fetch_json(SOURCES[layer]["host"], path_for(layer, latitude, longitude), **kwargs)
-    return parse_contacts(layer, payload, now)
+    source = SOURCES[layer]
+    payload = fetch_json(source["host"], path_for(layer, latitude, longitude), **kwargs)
+    extra = fetch_json(source["host"], source["extra_path"], **kwargs) if "extra_path" in source else None
+    return parse_contacts(layer, payload, now, extra=extra, center=(latitude, longitude))
 
 
 def main():
@@ -74,7 +99,10 @@ def main():
     watchdog.start()
     try:
         request = json.loads(sys.stdin.buffer.read(4097))
-        output = {"contacts": fetch_layer(request)}
+        if "image" in request:
+            output = {"image_base64": base64.b64encode(fetch_image(request["image"])).decode("ascii")}
+        else:
+            output = {"contacts": fetch_layer(request)}
     except Exception as exc:  # only deliberate validation messages leave the worker
         output = {"error": str(exc)[:200] if isinstance(exc, ValueError) else "Falha de DNS, TLS ou rede."}
     try:

@@ -7,15 +7,18 @@ import { rotate, type View } from "./globeMath";
 type Contact = { id: string; layer: string; label: string; lat: number; lon: number; observed_at: number; detail: string; source: string };
 type Layer = { status: string; fetched_at: number; source: string; center: number[] | null; contacts: Contact[]; stale: boolean };
 type Source = { name: string; host: string; sends: string; scope: string };
-type Status = { sources: Record<string, Source>; layers: Record<string, Layer>; center: number[] | null; busy: boolean; max_contacts: number };
-type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { layers: { layer: string; source: string; host: string; url: string; scope: string; sends: string }[]; center: number[] | null; effect: string } };
+type Picture = { mime: string; base64: string; width: number; height: number; fetched_at: number };
+type Status = { sources: Record<string, Source>; layers: Record<string, Layer>; images: Record<string, { fetched_at: number }>; center: number[] | null; busy: boolean; max_contacts: number };
+type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { layers: { layer: string; source: string; host: string; url: string; extra_url: string | null; scope: string; sends: string }[]; center: number[] | null; effect: string } };
 
-const names: Record<string, string> = { earthquakes: "Terremotos", satellites: "ISS", flights: "Voos" };
-const order = ["earthquakes", "satellites", "flights"];
+const names: Record<string, string> = { earthquakes: "Terremotos", satellites: "ISS", flights: "Voos", ships: "Navios", traffic: "Trânsito", cameras: "Câmeras" };
+const order = ["earthquakes", "satellites", "flights", "ships", "traffic", "cameras"];
+const regional = ["flights", "ships", "traffic", "cameras"];
 
 export function Earth() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [chosen, setChosen] = useState<Record<string, boolean>>({ earthquakes: true, satellites: true, flights: false });
+  const [chosen, setChosen] = useState<Record<string, boolean>>({ earthquakes: true, satellites: true, flights: false, ships: false, traffic: false, cameras: false });
+  const [pictures, setPictures] = useState<Record<string, Picture>>({});
   const [latitude, setLatitude] = useState("-15.8"), [longitude, setLongitude] = useState("-47.9");
   const [review, setReview] = useState<Review | null>(null), [approval, setApproval] = useState<NoteProposal | null>(null);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [notice, setNotice] = useState("");
@@ -25,7 +28,13 @@ export function Earth() {
   const api = <T,>(action: string, parameters: object = {}) => invoke<T>("geo", { action, parameters });
 
   async function refresh() {
-    try { const next = await api<Status>("read"); if (mounted.current) setStatus(next); }
+    try {
+      const next = await api<Status>("read"); if (!mounted.current) return;
+      setStatus(next);
+      const loaded: Record<string, Picture> = {};
+      for (const id of Object.keys(next.images ?? {})) loaded[id] = await api<Picture>("image", { camera_id: id });
+      if (mounted.current) setPictures(loaded);
+    }
     catch { if (mounted.current) setNotice("Não foi possível consultar o estado do Olho de Deus."); }
   }
   async function run(work: () => Promise<void>) {
@@ -35,6 +44,7 @@ export function Earth() {
   useEffect(() => { mounted.current = true; void refresh(); const timer = setInterval(() => setNow(Date.now()), 1000); return () => { mounted.current = false; clearInterval(timer); }; }, []);
 
   const layers = order.filter(layer => chosen[layer]);
+  const needsCenter = layers.some(layer => regional.includes(layer));
   const globeContacts: GlobeContact[] = status ? order.flatMap(layer => (status.layers[layer]?.contacts ?? []).map(contact => ({ key: `${layer}:${contact.id}`, layer, id: contact.id, label: contact.label, lat: contact.lat, lon: contact.lon, stale: status.layers[layer].stale }))) : [];
   const chosenContact = globeContacts.find(contact => contact.key === selected) ?? null;
   const expired = !!review && now > deadline;
@@ -42,17 +52,17 @@ export function Earth() {
 
   return <div className="view-grid"><section className="wide earth" aria-labelledby="earth-title">
     <h2 id="earth-title">Olho de Deus — dados públicos, só sob revisão</h2>
-    <p>Cada atualização consulta fontes públicas <strong>uma vez</strong>, depois de você revisar os endereços e o que sai do computador. Não há atualização automática, o Jarvis nunca descobre a sua localização, só as coordenadas que você digitar são enviadas (e só aos voos), e os dados ficam só na memória. Os provedores veem o seu endereço IP. Dados recebidos <strong>não são confiáveis</strong> e não autorizam nada. Ausência de um marcador não prova ausência de voo ou terremoto.</p>
+    <p>Cada atualização consulta fontes públicas <strong>uma vez</strong>, depois de você revisar os endereços e o que sai do computador. Não há atualização automática, o Jarvis nunca descobre a sua localização, só as coordenadas que você digitar são usadas (enviadas apenas aos voos; navios e trânsito são recortados no seu computador), e os dados ficam só na memória. Os provedores veem o seu endereço IP. Dados recebidos <strong>não são confiáveis</strong> e não autorizam nada. Ausência de um marcador não prova ausência de voo ou terremoto.</p>
     {notice && <p role="status">{notice}</p>}
-    {!review && <form onSubmit={event => { event.preventDefault(); void run(async () => { const next = await api<Review>("preview", { action: "refresh", layers, latitude: chosen.flights ? Number(latitude) : null, longitude: chosen.flights ? Number(longitude) : null }); if (!mounted.current) return; setReview(next); setApproval(null); setUncertain(false); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now()); }); }}>
+    {!review && <form onSubmit={event => { event.preventDefault(); void run(async () => { const next = await api<Review>("preview", { action: "refresh", layers, latitude: needsCenter ? Number(latitude) : null, longitude: needsCenter ? Number(longitude) : null }); if (!mounted.current) return; setReview(next); setApproval(null); setUncertain(false); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now()); }); }}>
       <fieldset disabled={busy}><legend>Camadas</legend>
         {order.map(layer => <label key={layer} className="toggle"><input type="checkbox" checked={!!chosen[layer]} onChange={event => setChosen({ ...chosen, [layer]: event.target.checked })} /> {names[layer]}{status ? ` — ${status.sources[layer]?.scope ?? ""} (${status.sources[layer]?.name ?? ""})` : ""}</label>)}
-        {chosen.flights && <div className="inline-form"><label>Latitude<input value={latitude} inputMode="decimal" onChange={event => setLatitude(event.target.value)} /></label><label>Longitude<input value={longitude} inputMode="decimal" onChange={event => setLongitude(event.target.value)} /></label></div>}
+        {needsCenter && <div className="inline-form"><label>Latitude<input value={latitude} inputMode="decimal" onChange={event => setLatitude(event.target.value)} /></label><label>Longitude<input value={longitude} inputMode="decimal" onChange={event => setLongitude(event.target.value)} /></label></div>}
       </fieldset>
       <button type="submit" disabled={busy || layers.length === 0 || status?.busy}>Revisar consulta</button>
     </form>}
     {review && <aside className="proposal" aria-label="Revisão da consulta"><h3>Confirmar uma consulta</h3>
-      <ul>{review.preview.layers.map(item => <li key={item.layer}><strong>{names[item.layer]}</strong> — {item.source}, {item.scope}<br /><code>{item.url}</code><br /><small>Envia: {item.sends}</small></li>)}</ul>
+      <ul>{review.preview.layers.map(item => <li key={item.layer}><strong>{names[item.layer]}</strong> — {item.source}, {item.scope}<br /><code>{item.url}</code>{item.extra_url && <><br /><code>{item.extra_url}</code></>}<br /><small>Envia: {item.sends}</small></li>)}</ul>
       <p>{review.preview.effect}</p>
       <p>{expired ? "Revisão expirada. Descarte e prepare outra." : `Validade aproximada: ${Math.max(0, Math.ceil((deadline - now) / 1000))} segundos.`}</p>
       {!approval && <button disabled={busy || expired || uncertain} onClick={() => void run(async () => { const next = await api<NoteProposal>("propose", { request_id: review.request_id, payload_hash: review.payload_hash }); if (mounted.current) setApproval(next); })}>Preparar confirmação</button>}
@@ -64,14 +74,15 @@ export function Earth() {
     </aside>}
     {globeContacts.length > 0 && <section aria-label="Globo"><h3>Globo</h3>
       <Globe contacts={globeContacts} view={view} onView={setView} selected={selected} onSelect={setSelected} />
-      <p><span style={{ color: "#ff6b6b" }}>● terremotos</span> · <span style={{ color: "#ffd166" }}>● ISS</span> · <span style={{ color: "#6ee7ff" }}>● voos</span> · pontos esmaecidos são dados antigos. O contorno dos continentes é offline (Natural Earth, domínio público) e é só um desenho de referência.</p>
+      <p><span style={{ color: "#ff6b6b" }}>● terremotos</span> · <span style={{ color: "#ffd166" }}>● ISS</span> · <span style={{ color: "#6ee7ff" }}>● voos</span> · <span style={{ color: "#7bd88f" }}>● navios</span> · <span style={{ color: "#c792ea" }}>● trânsito</span> · <span style={{ color: "#ffb86c" }}>● câmeras</span> · pontos esmaecidos são dados antigos. O contorno dos continentes é offline (Natural Earth, domínio público) e é só um desenho de referência.</p>
       <div className="inline-form">{[["←", -20, 0], ["→", 20, 0], ["↑", 0, 20], ["↓", 0, -20]].map(([name, dx, dy]) => <button type="button" className="secondary" key={String(name)} aria-label={`Girar ${name}`} onClick={() => setView(rotate(view, Number(dx) * 6, Number(dy) * 6, 360))}>{name}</button>)}<button type="button" className="secondary" onClick={() => setView({ lat: 0, lon: 0 })}>Zerar vista</button></div>
       {chosenContact ? <p role="status"><strong>{chosenContact.label}</strong> ({names[chosenContact.layer]}) · {chosenContact.lat.toFixed(3)}, {chosenContact.lon.toFixed(3)}{chosenContact.stale ? " · dado antigo" : ""} <button type="button" className="secondary" onClick={() => setSelected(null)}>Limpar seleção</button></p> : <p role="note">Clique num ponto ou use <em>Ver no globo</em> na lista para destacar um contato.</p>}
     </section>}
     {status && order.filter(layer => status.layers[layer]).map(layer => { const item = status.layers[layer]; return <section key={layer} aria-label={names[layer]}>
       <h3>{names[layer]} — {item.source}</h3>
       <p>{item.contacts.length} contato(s), consultados há {age(item.fetched_at)}{item.stale ? " — dados antigos" : ""}{item.contacts.length >= status.max_contacts ? ` (limitado a ${status.max_contacts})` : ""}.</p>
-      <div className="table-scroll"><table><thead><tr><th scope="col">Nome</th><th scope="col">Latitude</th><th scope="col">Longitude</th><th scope="col">Observado há</th><th scope="col">Detalhe</th><th scope="col">Globo</th></tr></thead><tbody>{item.contacts.slice(0, 100).map(contact => <tr key={contact.id} className={item.stale ? "stale" : ""}><th scope="row">{contact.label}</th><td>{contact.lat.toFixed(3)}</td><td>{contact.lon.toFixed(3)}</td><td>{age(contact.observed_at)}</td><td>{contact.detail}</td><td><button type="button" className="secondary" onClick={() => { setSelected(`${layer}:${contact.id}`); setView({ lat: Math.max(-85, Math.min(85, contact.lat)), lon: contact.lon }); }}>Ver no globo</button></td></tr>)}</tbody></table></div>
-      {item.contacts.length > 100 && <p role="note">Mostrando os 100 primeiros.</p>}</section>; })}
+      <div className="table-scroll"><table><thead><tr><th scope="col">Nome</th><th scope="col">Latitude</th><th scope="col">Longitude</th><th scope="col">Observado há</th><th scope="col">Detalhe</th><th scope="col">Globo</th></tr></thead><tbody>{item.contacts.slice(0, 100).map(contact => <tr key={contact.id} className={item.stale ? "stale" : ""}><th scope="row">{contact.label}</th><td>{contact.lat.toFixed(3)}</td><td>{contact.lon.toFixed(3)}</td><td>{age(contact.observed_at)}</td><td>{contact.detail}</td><td><button type="button" className="secondary" onClick={() => { setSelected(`${layer}:${contact.id}`); setView({ lat: Math.max(-85, Math.min(85, contact.lat)), lon: contact.lon }); }}>Ver no globo</button>{layer === "cameras" && !review && <> <button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => { const next = await api<Review>("preview", { action: "image", camera_id: contact.id }); if (!mounted.current) return; setReview(next); setApproval(null); setUncertain(false); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now()); })}>Pedir imagem</button></>}</td></tr>)}</tbody></table></div>
+      {item.contacts.length > 100 && <p role="note">Mostrando os 100 primeiros.</p>}
+      {layer === "cameras" && Object.entries(pictures).map(([id, picture]) => <figure key={id}><img alt={`Imagem estática da câmera ${item.contacts.find(contact => contact.id === id)?.label ?? id}, obtida há ${age(picture.fetched_at)}`} src={`data:${picture.mime};base64,${picture.base64}`} width={Math.min(picture.width, 480)} /><figcaption>{item.contacts.find(contact => contact.id === id)?.label ?? id} · {picture.width}×{picture.height} · obtida há {age(picture.fetched_at)}. Imagem de terceiros, só na memória; pode mostrar pessoas ou veículos e ser mais antiga que o cadastro.</figcaption></figure>)}</section>; })}
   </section></div>;
 }

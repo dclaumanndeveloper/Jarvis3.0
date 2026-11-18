@@ -725,12 +725,14 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_review", "message": message or "Revisão de Telegram indisponível. Confira token, ID numérico do chat, cofre e validade de cinco minutos."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/geo/preview", "/v1/geo/proposals", "/v1/geo/discard"}:
+                if route.path in {"/v1/geo/preview", "/v1/geo/proposals", "/v1/geo/discard", "/v1/geo/image"}:
                     payload = self._body()
                     if payload is None: return
                     service = outer._geo
                     if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "geo_unavailable"})
                     try:
+                        if route.path.endswith("/image"):
+                            return self._json(HTTPStatus.OK, service.image(payload.get("camera_id")))
                         if route.path.endswith("/discard"):
                             service.discard()
                             for identifier, request in list(outer._note_requests.items()):
