@@ -1,8 +1,8 @@
-# Modo Desenvolvedor (fases 9a–9d): cópia Git isolada, edição, testes e commit local
+# Modo Desenvolvedor (fases 9a–9e): cópia Git isolada, edição, testes, commit e publicação
 
 Em **Desenvolvedor**, o Jarvis prepara uma cópia de trabalho (`git worktree`) de um
 repositório seu em uma **branch nova** `jarvis/dev-<id>`. É o primeiro degrau do modo
-Desenvolvedor do 2.0; as próximas etapas (push e PR rascunho) ainda
+Desenvolvedor do 2.0; as próximas etapas (PR rascunho e retomada) ainda
 **não** existem e estão em [paridade](CAPABILITY_PARITY.md).
 
 ## Fluxo
@@ -89,6 +89,30 @@ tudo o que será commitado; nada é enviado a lugar nenhum (sem push, sem rede).
   antes de existir commit é `failed` e o stage é desfeito (`git reset`); interrupção ou
   verificação final divergente é `uncertain` e **nunca** é repetida.
 - O histórico dos commits do app fica só em memória (últimos 10); o Git é a fonte de verdade.
+
+## Publicar a branch no GitHub (9e-1)
+
+**Publicar no GitHub** envia a branch da cópia (`jarvis/dev-<id>`) para o `origin` do
+repositório original. **É a única etapa que envia código para fora do computador**, com
+confirmação própria. O PR rascunho ainda **não** existe (próxima etapa).
+
+- **Pré-requisitos:** a cópia sem alterações pendentes e com pelo menos um commit novo
+  (até 50), o remoto `origin` apontando para `https://github.com/<dono>/<repo>` e o **GitHub
+  CLI (`gh`) instalado e com `gh auth login` feito**. SSH, outros hosts, portas, credenciais
+  na URL, redirecionamentos e remotos locais são recusados.
+- **Credenciais:** o Jarvis não guarda token nem lê o do `gh`. O Git roda com o `gh auth
+  git-credential` como único auxiliar de credenciais, só neste comando, com um ambiente que
+  leva apenas as pastas de configuração do `gh` (nunca `GH_TOKEN`/`GITHUB_TOKEN`). Sem login
+  no `gh`, o envio falha sem efeito.
+- **Revisão:** destino, branch nova, commit final, a lista dos commits e o resumo das
+  alterações. Diz que depois de publicado só dá para desfazer apagando a branch no GitHub.
+- **Execução:** relê a cópia (HEAD, árvore limpa, `origin`, lista de commits); se algo mudou,
+  nada é enviado. Antes de enviar, confere no GitHub que a branch **ainda não existe**
+  (nunca sobrescreve) e envia só `refs/heads/<branch>` com refspec explícita, **sem force**,
+  sem hooks e restrito a HTTPS.
+- **Recibos:** `confirmed` só se o GitHub passar a mostrar a branch exatamente no commit
+  enviado; falha com a branch ausente é `failed`; qualquer resultado que não dê para
+  verificar é `uncertain` e **nunca** é repetido.
 
 ## Limites e segurança
 

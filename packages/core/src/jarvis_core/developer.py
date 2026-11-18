@@ -26,6 +26,7 @@ from pathlib import Path
 
 from . import developer_commit as commit
 from . import developer_edit as edit
+from . import developer_publish as publish
 from . import developer_run as run
 from .receipts import EffectState, ExecutionReceipt
 
@@ -37,6 +38,7 @@ PROPOSAL_TTL = 900
 MAX_PROPOSALS = 3
 MAX_RUNS = 5
 MAX_COMMITS = 10
+PUSH_TIMEOUT = 120
 ID = re.compile(r"[0-9a-f]{12}")
 SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -78,7 +80,11 @@ class Git:
     def run(self, repository, *arguments, timeout=GIT_TIMEOUT, allow=(0,)):
         return self._execute(repository, arguments, timeout, allow)[1]
 
-    def _execute(self, repository, arguments, timeout, allow):
+    def run_env(self, repository, *arguments, env_extra, timeout=GIT_TIMEOUT, allow=(0,)):
+        """Like run, adding variables for one command (e.g. where the gh credential helper looks)."""
+        return self._execute(repository, arguments, timeout, allow, env_extra)[1]
+
+    def _execute(self, repository, arguments, timeout, allow, env_extra=None):
         command = [
             self.executable,
             "-c",
@@ -98,7 +104,7 @@ class Git:
                 command,
                 capture_output=True,
                 timeout=timeout,
-                env=git_environment(),
+                env={**git_environment(), **(env_extra or {})},
                 stdin=subprocess.DEVNULL,
                 shell=False,
                 check=False,
@@ -123,7 +129,7 @@ def _inside(path, parent):
 class DeveloperMode:
     """Executor for capability ``developer``."""
 
-    def __init__(self, data_dir, *, git=None, clock=time.monotonic, now=None, local_ai=None, edit_worker=None, identity=None, runner=None, test_timeout=run.TIMEOUT):
+    def __init__(self, data_dir, *, git=None, clock=time.monotonic, now=None, local_ai=None, edit_worker=None, identity=None, runner=None, test_timeout=run.TIMEOUT, publisher=None):
         data_dir = Path(data_dir)
         if not data_dir.is_absolute():
             raise ValueError("Pasta de dados deve ser absoluta.")
@@ -134,6 +140,7 @@ class DeveloperMode:
         self._proposals = {}
         self._runs = []
         self._commits = []
+        self._publisher = publisher or publish.Publisher()
         self._runner, self._test_timeout = runner, test_timeout
         self._local_ai, self._worker, self._identity = local_ai, edit_worker, identity
 
@@ -241,6 +248,8 @@ class DeveloperMode:
             return self._prepare_tests(payload)
         if action == "prepare_commit":
             return self._prepare_commit(payload)
+        if action == "prepare_push":
+            return self._prepare_push(payload)
         raise DeveloperError("Ação do modo Desenvolvedor inválida.")
 
     def _slot(self):
@@ -301,7 +310,7 @@ class DeveloperMode:
 
     def action(self, parameters):
         kind = self._draft(parameters)["request"].get("kind")
-        return {"edit_generate": "edit_generate", "apply_edit": "apply_edit", "run_tests": "run_tests", "commit": "commit"}.get(kind, "apply")
+        return {"edit_generate": "edit_generate", "apply_edit": "apply_edit", "run_tests": "run_tests", "commit": "commit", "push": "push"}.get(kind, "apply")
 
     def summary(self, parameters):
         item = self._draft(parameters)["request"]
@@ -309,6 +318,11 @@ class DeveloperMode:
             return (
                 f"Modo Desenvolvedor: enviar {len(item['files'])} arquivo(s) da cópia {item['branch']} e a "
                 f"instrução ao modelo local {item['model']} para gerar uma proposta. Nada será escrito."
+            )
+        if item.get("kind") == "push":
+            return (
+                f"Modo Desenvolvedor: ENVIAR a branch {item['branch']} ({len(item['commits'])} commit(s)) "
+                f"para {item['url'][:-4]} no GitHub. Sem force."
             )
         if item.get("kind") == "commit":
             return (
@@ -795,12 +809,137 @@ class DeveloperMode:
             {"state_verified": True, "commit": head},
         )
 
+    # --- publishing the branch (phase 9e-1) ------------------------------------
+
+    def _origin(self, worktree):
+        try:
+            url = self.git.run(worktree, "config", "--get", "remote.origin.url")
+        except DeveloperError:
+            raise DeveloperError("O repositório não tem o remoto 'origin'; nada a publicar.") from None
+        try:
+            return self._publisher.check_remote(url)
+        except publish.PublishError as error:
+            raise DeveloperError(str(error)) from None
+
+    def _own_commits(self, record, worktree):
+        out = self.git.run(worktree, "log", "--reverse", "--format=%H%x09%s", record["base"] + "..HEAD")
+        commits = [line.split("\t", 1) for line in out.splitlines() if line]
+        if not commits:
+            raise DeveloperError("A cópia não tem commits novos para publicar. Faça um commit antes.")
+        if len(commits) > 50:
+            raise DeveloperError("Mais de 50 commits na branch; divida a publicação.")
+        return commits
+
+    def _prepare_push(self, payload):
+        self._slot()
+        record, worktree = self._session(payload.get("session_id"))
+        if self.git.run(worktree, "status", "--porcelain"):
+            raise DeveloperError("A cópia tem alterações não commitadas; faça o commit antes de publicar.")
+        url, owner, repo = self._origin(worktree)
+        self._publisher.git_args()  # fails early when the credential tool is missing
+        commits = self._own_commits(record, worktree)
+        head = self.git.run(worktree, "rev-parse", "HEAD")
+        stat = self.git.run(worktree, "diff", "--stat", "--no-color", record["base"] + "..HEAD")
+        request = {
+            "kind": "push",
+            "session_id": record["id"],
+            "branch": record["branch"],
+            "worktree": str(worktree),
+            "base": record["base"],
+            "head": head,
+            "url": url,
+            "commits": [[sha, subject[:200]] for sha, subject in commits],
+        }
+        return self._seal(
+            request,
+            {
+                "kind": "push",
+                "branch": record["branch"],
+                "worktree": str(worktree),
+                "base": record["base"],
+                "head": head,
+                "remote": f"{owner}/{repo}",
+                "url": url,
+                "commits": [{"sha": sha[:12], "subject": subject[:200]} for sha, subject in commits],
+                "stat": stat[:4000],
+                "effect": (
+                    f"ENVIA o código desta branch para github.com/{owner}/{repo}, como a branch nova "
+                    f"{record['branch']}, usando o login do GitHub CLI (gh) que você já fez. Publica os "
+                    f"{len(commits)} commit(s) acima e todo o conteúdo deles; depois de publicado, "
+                    "não dá para desfazer sem apagar a branch no GitHub. Sem force e sem sobrescrever: se a "
+                    "branch já existir no remoto, nada é enviado. O Git roda sem hooks."
+                ),
+            },
+        )
+
+    def _push(self, request):
+        skipped = {"execution_skipped": True}
+        git, publisher = self.git, self._publisher
+        try:
+            record, worktree = self._session(request["session_id"])
+            if str(worktree) != request["worktree"] or git.run(worktree, "rev-parse", "HEAD") != request["head"]:
+                raise DeveloperError("A cópia mudou depois da revisão; nada foi enviado.")
+            if git.run(worktree, "status", "--porcelain"):
+                raise DeveloperError("A cópia tem alterações não commitadas; nada foi enviado.")
+            url, _, _ = self._origin(worktree)
+            if url != request["url"]:
+                raise DeveloperError("O remoto 'origin' mudou depois da revisão; nada foi enviado.")
+            commits = self._own_commits(record, worktree)
+            if [[sha, subject[:200]] for sha, subject in commits] != request["commits"]:
+                raise DeveloperError("Os commits mudaram depois da revisão; nada foi enviado.")
+            args, env = publisher.git_args(), publisher.env()
+            ref = "refs/heads/" + request["branch"]
+            if git.run_env(worktree, *args, "ls-remote", "--heads", url, ref, env_extra=env):
+                raise DeveloperError("A branch já existe no GitHub; nada foi enviado (sem sobrescrever).")
+        except (DeveloperError, publish.PublishError) as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+
+        def remote_head():
+            line = git.run_env(worktree, *args, "ls-remote", "--heads", url, ref, env_extra=env, timeout=60)
+            return line.split("\t", 1)[0] if line else ""
+
+        try:
+            git.run_env(
+                worktree, *args, "push", "--no-verify", url, f"{ref}:{ref}", env_extra=env, timeout=PUSH_TIMEOUT
+            )
+            error = None
+        except DeveloperError as failure:
+            error = failure
+        try:
+            seen = remote_head()
+        except DeveloperError:
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "Não foi possível confirmar no GitHub se a branch foi enviada. Confira a página do repositório "
+                "antes de repetir. Sem nova tentativa automática.",
+                {},
+            )
+        if seen == request["head"]:
+            return ExecutionReceipt(
+                EffectState.CONFIRMED,
+                f"Branch {request['branch']} publicada em {url[:-4]} no commit {seen[:12]}.",
+                {"state_verified": True, "remote_head": seen, "url": url},
+            )
+        if error is None or seen:
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "O GitHub mostra um estado diferente do esperado para a branch. Confira a página do repositório. "
+                "Sem nova tentativa automática.",
+                {},
+            )
+        return ExecutionReceipt(
+            EffectState.FAILED,
+            "O envio foi recusado ou falhou e a branch não existe no GitHub. Confira `gh auth status` e as "
+            "permissões do repositório.",
+            {},
+        )
+
     # --- execution ----------------------------------------------------------
 
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
         try:
-            if proposal.capability != "developer" or proposal.action not in {"apply", "edit_generate", "apply_edit", "run_tests", "commit"}:
+            if proposal.capability != "developer" or proposal.action not in {"apply", "edit_generate", "apply_edit", "run_tests", "commit", "push"}:
                 raise ValueError("Ação do modo Desenvolvedor inválida.")
             item = self._draft(proposal.parameters)
             kind = item["request"].get("kind", "apply")
@@ -818,6 +957,8 @@ class DeveloperMode:
             return self._run_tests(request)
         if kind == "commit":
             return self._commit(request)
+        if kind == "push":
+            return self._push(request)
         try:
             resolved, base, _, _ = self._inspect(request["repository"])
             if str(resolved) != request["repository"] or base != request["base"]:

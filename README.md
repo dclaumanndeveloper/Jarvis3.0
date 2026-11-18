@@ -126,7 +126,7 @@ de dados separadas, escolher a da próxima abertura, exportá-las em ZIP e exclu
 as credenciais do cofre. Memória possui
 [busca semântica opt-in](docs/SEMANTIC_MEMORY.md), ainda sem grafo. MCP, planos,
 reuniões e saúde possuem recortes locais documentados, não paridade integral.
-O [modo Desenvolvedor](docs/DEVELOPER_MODE.md) prepara cópias Git isoladas, propõe edições revisadas com a IA local, roda o pytest e faz commits locais revisados na cópia por enquanto.
+O [modo Desenvolvedor](docs/DEVELOPER_MODE.md) prepara cópias Git isoladas, propõe edições revisadas com a IA local, roda o pytest, faz commits locais revisados e publica a branch no GitHub por enquanto.
 Tarefas, agenda, projetos e
 rotinas atuais são funcionalidades locais menores que as equivalentes do 2.0.
 
