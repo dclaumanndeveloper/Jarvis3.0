@@ -1,9 +1,9 @@
-# Plugins (fases 10a–10b): aprovação por hash e execução revisada
+# Plugins (fases 10a–10c): aprovação por hash, execução revisada e conversa
 
 Em **Sistema → Plugins**, você aprova ou revoga plugins: arquivos `.py` que **você mesmo**
 coloca na pasta `plugins` da pasta de dados do perfil. **Listar e aprovar nunca executam o
 plugin.** Executar um comando é uma ação separada, revisada e confirmada a cada chamada (seção
-[Executar um comando](#executar-um-comando)). Comandos na conversa ainda não existem.
+[Executar um comando](#executar-um-comando)), também pela [conversa](#na-conversa).
 
 ## O que existe
 
@@ -72,6 +72,23 @@ permissões declaradas e o prazo; só depois da confirmação de uso único o c�
   resultado na tela; erro do plugin é `failed` com o tipo do erro; estourar o prazo ou o processo
   terminar sem devolver resultado é `uncertain` (ele pode ter causado efeitos) e **nunca** é
   repetido; não conseguir iniciar o processo é `failed` sem efeito.
+
+## Na conversa
+
+- `listar plugins` (também `liste os plugins`, `meus plugins`, `quais plugins tenho`) é uma
+  consulta **somente leitura**: mostra cada plugin com o estado e, se aprovado, os nomes dos
+  comandos. Não mostra código nem permissões e não executa nada.
+- `executar plugin <nome> <comando> chave=valor ...` (também `rodar`, `usar`, `execute`) prepara a
+  **mesma proposta revisada** do painel, com os argumentos exatos, o hash, as permissões
+  declaradas e o aviso de que executa código. Texto com espaços vai entre aspas
+  (`texto="olá mundo"`). Cada argumento é convertido pelo tipo do manifesto: `int` e `float`
+  só em formato numérico, `bool` só `true`/`false`/`sim`/`não`; repetido, não declarado ou
+  inválido vira esclarecimento, sem efeito.
+- **Só confirmar executa:** dizer "sim" não confirma; a confirmação é o botão da proposta, de
+  uso único, e ela é revalidada (aprovação, hash, manifesto e permissões) no momento de
+  executar. Descartar a proposta da conversa libera a revisão do catálogo.
+- O comando é para digitar: a gramática exige `chave=valor` e não foi pensada para voz. Um plano
+  agendado pode citar o comando, mas só como lembrete; nada executa sozinho.
 
 ## Segurança e limites
 

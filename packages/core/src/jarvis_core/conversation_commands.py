@@ -158,6 +158,13 @@ class ConversationCommands:
         r"(\d+)\s+(segundos?|minutos?|horas?)",
         re.I,
     )
+    _PLUGIN_READS = frozenset({"listar plugins", "liste os plugins", "meus plugins", "quais plugins tenho"})
+    _PLUGIN_RUN = re.compile(
+        r"^(?:execute|executar|rode|rodar|use|usar)\s+(?:o\s+)?plugin\s+([a-z][a-z0-9_]{0,39})\s+"
+        r"([a-z][a-z0-9_]{0,39})((?:\s+[a-z][a-z0-9_]*=(?:\"[^\"\n]*\"|[^\s\"]+))*)\s*[.!?]*$",
+        re.I,
+    )
+    _PLUGIN_ARG = re.compile(r"([a-z][a-z0-9_]*)=(?:\"([^\"\n]*)\"|([^\s\"]+))", re.I)
     _SESSION_READS = {
         "sessões de mídia",
         "sessoes de midia",
@@ -217,6 +224,7 @@ class ConversationCommands:
         "agende toda segunda às 09:00 abrir pasta downloads. "
         "Desfazer: desfazer a última ação (nota, tarefa, lembrete, volume ou som criados ou "
         "alterados por comando nesta sessão, em até 15 minutos), sempre com revisão. "
+        "Plugins (aprovados em Sistema → Plugins): listar plugins; executar plugin nome comando chave=valor (texto com espaços entre aspas). "
         "Energia (Windows): desligar o computador (60 s de prazo); reiniciar o computador (60 s); hibernar o computador (3 s, sem cancelar); suspender o computador (3 s, sem cancelar); "
         "cancelar desligamento. "
         "Lixeira (Windows): esvaziar a lixeira (mostra a contagem; apaga em definitivo). "
@@ -240,10 +248,12 @@ class ConversationCommands:
         media=None,
         desktop=None,
         system=None,
+        plugins=None,
     ):
         self.project_id = workspace.name
         self.capabilities, self.notes, self.tasks, self.agenda = capabilities, notes, tasks, agenda
         self.media, self.desktop, self.system = media, desktop, system
+        self.plugins = plugins
         self._undo = None  # RAM only: the single last confirmed, reversible command
         self.clock, self._pending = clock, {}
 
@@ -273,6 +283,8 @@ class ConversationCommands:
             or query in self._UNDO
             or self._TIMER.fullmatch(query) is not None
             or query in self._SESSION_READS
+            or query in self._PLUGIN_READS
+            or self._PLUGIN_RUN.match(text.strip()) is not None
             or query in {"ajuda comandos", "comandos locais", "sim", "confirmo", "pode executar"}
             or re.match(
                 r"^(?:buscar|busque) (?:notas|tarefas)\b|^(?:abrir|abra) nota\b", text, re.I
@@ -287,6 +299,7 @@ class ConversationCommands:
             "media": self.media,
             "desktop": self.desktop,
             "system_info": self.system,
+            "plugins": self.plugins,
         }[capability]
         if (
             service is None
@@ -990,6 +1003,16 @@ class ConversationCommands:
         if plan:
             text = self._plan_text(plan[1], plan[2], plan[3])
             query = text.casefold().rstrip(".!? ")
+        if query in self._PLUGIN_READS:
+            rows = [
+                f"• {item['id']} — {self._PLUGIN_STATES.get(item['state'], item['state'])}"
+                + (f"; comandos: {', '.join(item['commands'])}" if item["state"] == "approved" and item["commands"] else "")
+                for item in self._require("plugins").listing()[:30]
+            ]
+            return "Consulta local, sem executar nada. Plugins:\n" + ("\n".join(rows) if rows else "Nenhum plugin na pasta de plugins.")
+        run = self._PLUGIN_RUN.match(text.strip())
+        if run:
+            return self._plugin_proposal(run[1].casefold(), run[2].casefold(), run[3])
         if query in self._MEDIA_READS:
             state = self._require("media").status()
             return (
@@ -1171,6 +1194,56 @@ class ConversationCommands:
             "Comando incompleto/não suportado. Digite 'ajuda comandos' para os formatos aceitos."
         )
 
+    _PLUGIN_STATES = {
+        "approved": "aprovado", "new": "não aprovado", "changed": "alterado depois da aprovação",
+        "invalid": "inválido", "missing": "arquivo ausente",
+    }
+
+    @staticmethod
+    def _plugin_value(kind, raw, name):
+        try:
+            if kind == "str":
+                return raw
+            if kind == "int" and re.fullmatch(r"-?\d{1,16}", raw):
+                return int(raw)
+            if kind == "float" and re.fullmatch(r"-?\d{1,15}(?:\.\d{1,15})?", raw):
+                return float(raw)
+            if kind == "bool" and raw.casefold() in {"true", "sim", "false", "não", "nao"}:
+                return raw.casefold() in {"true", "sim"}
+        except ValueError:
+            pass
+        raise ValueError(f"O argumento {name} não é {kind} válido.")
+
+    def _plugin_proposal(self, name, command, raw_arguments):
+        catalog = self._require("plugins")
+        try:
+            spec = catalog.command_spec(name, command)
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
+        kinds = {p["name"]: p["type"] for p in spec["parameters"]}
+        arguments = {}
+        for found in self._PLUGIN_ARG.finditer(raw_arguments or ""):
+            key = found[1].casefold()
+            if key in arguments or key not in kinds:
+                raise ValueError(f"Argumento repetido ou não declarado: {key}.")
+            arguments[key] = self._plugin_value(kinds[key], found[2] if found[2] is not None else found[3], key)
+        review = catalog.prepare("call", {"name": name, "command": command, "arguments": arguments})
+        preview = review["preview"]
+        return self._seal(
+            "plugins",
+            "call",
+            {"request_id": review["request_id"], "payload_hash": review["payload_hash"]},
+            {
+                "operation": f"Executar o plugin {name}, comando {command}",
+                "plugin": name,
+                "command": command,
+                "arguments": preview["arguments"],
+                "hash": preview["sha256"][:12],
+                "permissions": sorted(preview["permission_labels"].values()),
+                "effect": preview["effect"],
+            },
+        )
+
     def _seal(self, capability, action, parameters, display, binding=None, extra=None):
         value = {
             "capability": capability,
@@ -1217,6 +1290,8 @@ class ConversationCommands:
     def _release(self, item):
         if item["value"]["capability"] == "agenda" and self.agenda:
             self.agenda.discard_review(item["value"]["parameters"])
+        if item["value"]["capability"] == "plugins" and self.plugins:
+            self.plugins.discard_review(item["value"]["parameters"])
 
     def _expire(self):
         for key, item in list(self._pending.items()):

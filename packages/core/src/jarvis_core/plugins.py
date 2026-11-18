@@ -408,6 +408,27 @@ class PluginCatalog:
                 return item
         raise PluginError("O plugin não declara esse comando.")
 
+    def command_spec(self, name, command):
+        """Read-only: the declared command of an approved, unchanged plugin (for the conversation)."""
+        approved, ok = self._read_approvals()
+        entry = approved.get(name) if ok and isinstance(name, str) else None
+        if entry is None:
+            raise PluginError("Esse plugin não está aprovado. Aprove-o em Sistema → Plugins.")
+        source, digest = self._load(name)
+        if digest != entry["sha256"]:
+            raise PluginError("O plugin mudou depois da aprovação; revise e aprove de novo em Sistema → Plugins.")
+        return self._spec(parse_manifest(source), command)
+
+    def listing(self):
+        """Read-only summary for the conversation; never imports or runs a plugin."""
+        return [
+            {"id": p["id"], "state": p["state"], "commands": [c["name"] for c in (p["manifest"] or {}).get("commands", [])]}
+            for p in self.status()["plugins"]
+        ]
+
+    def discard_review(self, parameters):
+        self._pending.pop(parameters.get("request_id"), None)
+
     def _prepare_call(self, payload):
         approved, _ = self._read_approvals()
         name = payload.get("name")
