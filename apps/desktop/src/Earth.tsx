@@ -7,16 +7,18 @@ import { rotate, type View } from "./globeMath";
 type Contact = { id: string; layer: string; label: string; lat: number; lon: number; observed_at: number; detail: string; source: string };
 type Layer = { status: string; fetched_at: number; source: string; center: number[] | null; contacts: Contact[]; stale: boolean };
 type Source = { name: string; host: string; sends: string; scope: string };
-type Status = { sources: Record<string, Source>; layers: Record<string, Layer>; center: number[] | null; busy: boolean; max_contacts: number };
+type Picture = { mime: string; base64: string; width: number; height: number; fetched_at: number };
+type Status = { sources: Record<string, Source>; layers: Record<string, Layer>; images: Record<string, { fetched_at: number }>; center: number[] | null; busy: boolean; max_contacts: number };
 type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { layers: { layer: string; source: string; host: string; url: string; extra_url: string | null; scope: string; sends: string }[]; center: number[] | null; effect: string } };
 
-const names: Record<string, string> = { earthquakes: "Terremotos", satellites: "ISS", flights: "Voos", ships: "Navios", traffic: "Trânsito" };
-const order = ["earthquakes", "satellites", "flights", "ships", "traffic"];
-const regional = ["flights", "ships", "traffic"];
+const names: Record<string, string> = { earthquakes: "Terremotos", satellites: "ISS", flights: "Voos", ships: "Navios", traffic: "Trânsito", cameras: "Câmeras" };
+const order = ["earthquakes", "satellites", "flights", "ships", "traffic", "cameras"];
+const regional = ["flights", "ships", "traffic", "cameras"];
 
 export function Earth() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [chosen, setChosen] = useState<Record<string, boolean>>({ earthquakes: true, satellites: true, flights: false, ships: false, traffic: false });
+  const [chosen, setChosen] = useState<Record<string, boolean>>({ earthquakes: true, satellites: true, flights: false, ships: false, traffic: false, cameras: false });
+  const [pictures, setPictures] = useState<Record<string, Picture>>({});
   const [latitude, setLatitude] = useState("-15.8"), [longitude, setLongitude] = useState("-47.9");
   const [review, setReview] = useState<Review | null>(null), [approval, setApproval] = useState<NoteProposal | null>(null);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [notice, setNotice] = useState("");
@@ -26,7 +28,13 @@ export function Earth() {
   const api = <T,>(action: string, parameters: object = {}) => invoke<T>("geo", { action, parameters });
 
   async function refresh() {
-    try { const next = await api<Status>("read"); if (mounted.current) setStatus(next); }
+    try {
+      const next = await api<Status>("read"); if (!mounted.current) return;
+      setStatus(next);
+      const loaded: Record<string, Picture> = {};
+      for (const id of Object.keys(next.images ?? {})) loaded[id] = await api<Picture>("image", { camera_id: id });
+      if (mounted.current) setPictures(loaded);
+    }
     catch { if (mounted.current) setNotice("Não foi possível consultar o estado do Olho de Deus."); }
   }
   async function run(work: () => Promise<void>) {
@@ -66,14 +74,15 @@ export function Earth() {
     </aside>}
     {globeContacts.length > 0 && <section aria-label="Globo"><h3>Globo</h3>
       <Globe contacts={globeContacts} view={view} onView={setView} selected={selected} onSelect={setSelected} />
-      <p><span style={{ color: "#ff6b6b" }}>● terremotos</span> · <span style={{ color: "#ffd166" }}>● ISS</span> · <span style={{ color: "#6ee7ff" }}>● voos</span> · <span style={{ color: "#7bd88f" }}>● navios</span> · <span style={{ color: "#c792ea" }}>● trânsito</span> · pontos esmaecidos são dados antigos. O contorno dos continentes é offline (Natural Earth, domínio público) e é só um desenho de referência.</p>
+      <p><span style={{ color: "#ff6b6b" }}>● terremotos</span> · <span style={{ color: "#ffd166" }}>● ISS</span> · <span style={{ color: "#6ee7ff" }}>● voos</span> · <span style={{ color: "#7bd88f" }}>● navios</span> · <span style={{ color: "#c792ea" }}>● trânsito</span> · <span style={{ color: "#ffb86c" }}>● câmeras</span> · pontos esmaecidos são dados antigos. O contorno dos continentes é offline (Natural Earth, domínio público) e é só um desenho de referência.</p>
       <div className="inline-form">{[["←", -20, 0], ["→", 20, 0], ["↑", 0, 20], ["↓", 0, -20]].map(([name, dx, dy]) => <button type="button" className="secondary" key={String(name)} aria-label={`Girar ${name}`} onClick={() => setView(rotate(view, Number(dx) * 6, Number(dy) * 6, 360))}>{name}</button>)}<button type="button" className="secondary" onClick={() => setView({ lat: 0, lon: 0 })}>Zerar vista</button></div>
       {chosenContact ? <p role="status"><strong>{chosenContact.label}</strong> ({names[chosenContact.layer]}) · {chosenContact.lat.toFixed(3)}, {chosenContact.lon.toFixed(3)}{chosenContact.stale ? " · dado antigo" : ""} <button type="button" className="secondary" onClick={() => setSelected(null)}>Limpar seleção</button></p> : <p role="note">Clique num ponto ou use <em>Ver no globo</em> na lista para destacar um contato.</p>}
     </section>}
     {status && order.filter(layer => status.layers[layer]).map(layer => { const item = status.layers[layer]; return <section key={layer} aria-label={names[layer]}>
       <h3>{names[layer]} — {item.source}</h3>
       <p>{item.contacts.length} contato(s), consultados há {age(item.fetched_at)}{item.stale ? " — dados antigos" : ""}{item.contacts.length >= status.max_contacts ? ` (limitado a ${status.max_contacts})` : ""}.</p>
-      <div className="table-scroll"><table><thead><tr><th scope="col">Nome</th><th scope="col">Latitude</th><th scope="col">Longitude</th><th scope="col">Observado há</th><th scope="col">Detalhe</th><th scope="col">Globo</th></tr></thead><tbody>{item.contacts.slice(0, 100).map(contact => <tr key={contact.id} className={item.stale ? "stale" : ""}><th scope="row">{contact.label}</th><td>{contact.lat.toFixed(3)}</td><td>{contact.lon.toFixed(3)}</td><td>{age(contact.observed_at)}</td><td>{contact.detail}</td><td><button type="button" className="secondary" onClick={() => { setSelected(`${layer}:${contact.id}`); setView({ lat: Math.max(-85, Math.min(85, contact.lat)), lon: contact.lon }); }}>Ver no globo</button></td></tr>)}</tbody></table></div>
-      {item.contacts.length > 100 && <p role="note">Mostrando os 100 primeiros.</p>}</section>; })}
+      <div className="table-scroll"><table><thead><tr><th scope="col">Nome</th><th scope="col">Latitude</th><th scope="col">Longitude</th><th scope="col">Observado há</th><th scope="col">Detalhe</th><th scope="col">Globo</th></tr></thead><tbody>{item.contacts.slice(0, 100).map(contact => <tr key={contact.id} className={item.stale ? "stale" : ""}><th scope="row">{contact.label}</th><td>{contact.lat.toFixed(3)}</td><td>{contact.lon.toFixed(3)}</td><td>{age(contact.observed_at)}</td><td>{contact.detail}</td><td><button type="button" className="secondary" onClick={() => { setSelected(`${layer}:${contact.id}`); setView({ lat: Math.max(-85, Math.min(85, contact.lat)), lon: contact.lon }); }}>Ver no globo</button>{layer === "cameras" && !review && <> <button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => { const next = await api<Review>("preview", { action: "image", camera_id: contact.id }); if (!mounted.current) return; setReview(next); setApproval(null); setUncertain(false); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now()); })}>Pedir imagem</button></>}</td></tr>)}</tbody></table></div>
+      {item.contacts.length > 100 && <p role="note">Mostrando os 100 primeiros.</p>}
+      {layer === "cameras" && Object.entries(pictures).map(([id, picture]) => <figure key={id}><img alt={`Imagem estática da câmera ${item.contacts.find(contact => contact.id === id)?.label ?? id}, obtida há ${age(picture.fetched_at)}`} src={`data:${picture.mime};base64,${picture.base64}`} width={Math.min(picture.width, 480)} /><figcaption>{item.contacts.find(contact => contact.id === id)?.label ?? id} · {picture.width}×{picture.height} · obtida há {age(picture.fetched_at)}. Imagem de terceiros, só na memória; pode mostrar pessoas ou veículos e ser mais antiga que o cadastro.</figcaption></figure>)}</section>; })}
   </section></div>;
 }
