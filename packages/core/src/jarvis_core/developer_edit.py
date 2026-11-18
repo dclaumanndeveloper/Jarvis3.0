@@ -72,6 +72,16 @@ def read_text(worktree: Path, relative: str) -> tuple[str, str]:
     return text, sha(data)
 
 
+def read_text_any(worktree: Path, relative: str) -> tuple[str, str]:
+    """Like read_text, for already validated paths of any extension and up to 1 MB."""
+    path = locate(worktree, relative)
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8"), sha(data)
+    except UnicodeDecodeError as error:
+        raise EditError(f"{relative} não é UTF-8.") from error
+
+
 def read_files(worktree: Path, paths) -> list[dict]:
     if not isinstance(paths, list) or not 1 <= len(paths) <= MAX_FILES:
         raise EditError("Informe de 1 a 5 arquivos.")
