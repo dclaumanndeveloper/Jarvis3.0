@@ -1,12 +1,13 @@
-# Olho de Deus (fases 11a–11b): dados públicos, só sob revisão
+# Olho de Deus (fases 11a–11c): dados públicos, só sob revisão
 
-Na aba **Olho de Deus**, você consulta três camadas públicas e as vê num **globo** e em tabelas:
-**terremotos** (USGS), **ISS** (Where the ISS at?) e **voos** (adsb.lol). As outras camadas do 2.0
-ainda não existem (veja [paridade](CAPABILITY_PARITY.md)).
+Na aba **Olho de Deus**, você consulta cinco camadas públicas e as vê num **globo** e em tabelas:
+**terremotos** (USGS), **ISS** (Where the ISS at?), **voos** (adsb.lol), **navios** (Fintraffic AIS) e
+**trânsito** (Fintraffic TMS). Câmeras e as demais camadas do 2.0 ainda não existem (veja
+[paridade](CAPABILITY_PARITY.md)).
 
 ## Como funciona
 
-1. Marque as camadas (voos pedem latitude e longitude que **você** digita) e clique em **Revisar
+1. Marque as camadas (voos, navios e trânsito pedem latitude e longitude que **você** digita) e clique em **Revisar
    consulta**. A revisão mostra, camada por camada, o provedor, o **endereço exato** e **o que sai
    do computador**.
 2. **Confirmar** (uso único, 5 minutos) faz uma consulta por camada. Nada é repetido sozinho:
@@ -36,9 +37,14 @@ ainda não existem (veja [paridade](CAPABILITY_PARITY.md)).
 | Terremotos | `earthquake.usgs.gov` (feed das últimas 24 h) | O seu endereço IP e o horário |
 | ISS | `api.wheretheiss.at` | O seu endereço IP e o horário |
 | Voos | `api.adsb.lol`, 250 milhas náuticas ao redor das coordenadas | O IP, o horário e as coordenadas digitadas (5 casas decimais) |
+| Navios | `meri.digitraffic.fi` (`/api/ais/v1/locations`, AIS da Finlândia) | O seu endereço IP e o horário; **as coordenadas não saem**: o recorte de 463 km é feito aqui |
+| Trânsito | `tie.digitraffic.fi` (`/api/tms/v1/stations` e `.../stations/data`, dois pedidos) | O seu endereço IP e o horário; **as coordenadas não saem**: o recorte de 463 km é feito aqui |
 
-O Jarvis **nunca descobre a sua localização**: só as coordenadas que você digitar são enviadas, e só
-aos voos. Não há cookies, contas nem chaves.
+O Jarvis **nunca descobre a sua localização**: só as coordenadas que você digitar são usadas, e só os
+voos as recebem. Navios e trânsito baixam o conjunto da Finlândia e o Jarvis descarta, no seu
+computador, o que está a mais de 463 km do ponto (nada é gravado). Fora da Finlândia o resultado é
+vazio, o que é válido. Navios mostram MMSI (nove dígitos), posição e velocidade; trânsito mostra a
+velocidade média de 5 minutos por sentido, só de estações em coleta. Não há cookies, contas nem chaves.
 
 ## Segurança e limites
 
@@ -56,7 +62,9 @@ aos voos. Não há cookies, contas nem chaves.
   responder, o recibo é uma falha e nada é substituído. O recibo é `confirmed` só se ao menos uma camada
   trouxe dados válidos.
 - **Incompletude:** ADS-B é incompleto. Ausência de marcador não prova ausência de voo ou terremoto.
-- Uma consulta por vez; até 3 revisões pendentes; revisões e aprovações pendentes são descartadas ao
+- Cada camada regional tem até 500 contatos, os mais próximos primeiro; o recorte é feito **antes** do
+  limite e conferido de novo no core.
+- Uma consulta por vez; até 3 revisões pendentes, de 1 a 5 camadas cada; revisões e aprovações pendentes são descartadas ao
   trocar de projeto e ao restaurar um backup. Sem persistência nova.
 
 ## Não validado

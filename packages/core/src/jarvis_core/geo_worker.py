@@ -8,7 +8,7 @@ import ssl
 import sys
 from threading import Timer
 
-from .geo import SOURCES, number, parse_contacts, path_for
+from .geo import REGIONAL, SOURCES, number, parse_contacts, path_for
 from .web_fetch import public_address
 
 MAX_BYTES = 4 * 1024 * 1024
@@ -61,11 +61,13 @@ def fetch_layer(request, **kwargs):
     if layer not in SOURCES:
         raise ValueError("Camada inválida.")
     latitude = longitude = 0.0
-    if layer == "flights":
+    if layer in REGIONAL:
         latitude, longitude = number(request["latitude"], -90, 90), number(request["longitude"], -180, 180)
     now = number(request["now"], 0, 4_102_444_800)
-    payload = fetch_json(SOURCES[layer]["host"], path_for(layer, latitude, longitude), **kwargs)
-    return parse_contacts(layer, payload, now)
+    source = SOURCES[layer]
+    payload = fetch_json(source["host"], path_for(layer, latitude, longitude), **kwargs)
+    extra = fetch_json(source["host"], source["extra_path"], **kwargs) if "extra_path" in source else None
+    return parse_contacts(layer, payload, now, extra=extra, center=(latitude, longitude))
 
 
 def main():
