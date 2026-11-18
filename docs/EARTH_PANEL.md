@@ -1,7 +1,7 @@
-# Olho de Deus (fase 11a): dados públicos, só sob revisão
+# Olho de Deus (fases 11a–11b): dados públicos, só sob revisão
 
-Na aba **Olho de Deus**, você consulta três camadas públicas e as vê em tabelas: **terremotos**
-(USGS), **ISS** (Where the ISS at?) e **voos** (adsb.lol). O globo e as outras camadas do 2.0
+Na aba **Olho de Deus**, você consulta três camadas públicas e as vê num **globo** e em tabelas:
+**terremotos** (USGS), **ISS** (Where the ISS at?) e **voos** (adsb.lol). As outras camadas do 2.0
 ainda não existem (veja [paridade](CAPABILITY_PARITY.md)).
 
 ## Como funciona
@@ -13,6 +13,21 @@ ainda não existem (veja [paridade](CAPABILITY_PARITY.md)).
    não há atualização automática nem consulta ao abrir o app ou a aba.
 3. Os dados ficam **só na memória** (até 500 contatos por camada), marcados como "antigos" depois
    de 1 hora, e somem ao trocar de projeto, restaurar um backup ou fechar o app.
+
+## O globo
+
+- **Desenho:** projeção ortográfica em canvas, com um contorno dos continentes **embutido e
+  offline** (Natural Earth `ne_110m_land`, **domínio público**; a origem e o hash do arquivo de
+  origem estão registrados em `earthLand.json`). É só um desenho de referência, não uma fonte
+  cartográfica. O contorno é carregado apenas quando um globo é exibido.
+- **Como usar:** arraste para girar, ou use as setas do teclado com o globo em foco (ou os botões
+  ←, →, ↑, ↓); **Zerar vista** volta ao padrão. Clique num ponto para selecioná-lo; na tabela,
+  **Ver no globo** destaca o contato e centraliza a vista nele. Pontos de dados antigos ficam
+  esmaecidos; só aparecem os do lado visível da Terra.
+- **Acessível:** o globo tem um nome que diz quantos contatos estão visíveis, e **tudo o que ele
+  mostra também está nas tabelas**, que são a alternativa por texto e teclado.
+- **Sem rede própria:** o globo só desenha dados já consultados sob revisão; girar, selecionar e
+  centralizar nunca fazem consulta.
 
 ## O que sai do computador
 
@@ -46,5 +61,8 @@ aos voos. Não há cookies, contas nem chaves.
 
 ## Não validado
 
-Testes em Linux com respostas simuladas e um worker real que só exercita a validação (sem rede): a
-resposta real dos provedores, a cobertura, a disponibilidade e o Windows não foram observados.
+Testes em Linux com respostas simuladas e um worker real que só exercita a validação (sem rede). A
+matemática do globo tem testes Node, e o desenho foi conferido no Chromium com o Tauri simulado (a
+especificação e2e `earth.spec.mjs` cobre o canvas, a seleção e a ausência de atualização automática).
+A resposta real dos provedores, a cobertura, o desempenho com 500 pontos, a WebView do Tauri e o
+Windows não foram observados.
