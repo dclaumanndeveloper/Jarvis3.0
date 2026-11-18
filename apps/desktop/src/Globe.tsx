@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { nearest, project, rotate, toLimb, validRing, type View } from "./globeMath";
+import { nearest, project, rotate, toLimb, unproject, validRing, type View } from "./globeMath";
 
 export type GlobeContact = { key: string; layer: string; id: string; label: string; lat: number; lon: number; stale: boolean };
-type Props = { contacts: GlobeContact[]; view: View; onView: (view: View) => void; selected: string | null; onSelect: (key: string | null) => void };
+type Props = { contacts: GlobeContact[]; view: View; onView: (view: View) => void; selected: string | null; onSelect: (key: string | null) => void; center?: [number, number] | null; picking?: boolean; onPick?: (lat: number, lon: number) => void };
 
 const colors: Record<string, string> = { earthquakes: "#ff6b6b", satellites: "#ffd166", flights: "#6ee7ff", ships: "#7bd88f", traffic: "#c792ea", cameras: "#ffb86c" };
 
-export function Globe({ contacts, view, onView, selected, onSelect }: Props) {
+export function Globe({ contacts, view, onView, selected, onSelect, center: chosen = null, picking = false, onPick }: Props) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const drag = useRef<{ x: number; y: number; moved: number } | null>(null);
   const [rings, setRings] = useState<[number, number][][]>([]);
@@ -57,12 +57,20 @@ export function Globe({ contacts, view, onView, selected, onSelect }: Props) {
         if (contact.key === selected) { context.globalAlpha = 1; context.strokeStyle = "#ffffff"; context.lineWidth = 2; context.beginPath(); context.arc(x, y, 10, 0, Math.PI * 2); context.stroke(); }
       }
       context.globalAlpha = 1;
+      if (chosen) {
+        const point = project(chosen[0], chosen[1], view);
+        if (point.z > 0) {
+          const [x, y] = at(point.x, point.y);
+          context.strokeStyle = "#ffffff"; context.lineWidth = 2;
+          context.beginPath(); context.arc(x, y, 7, 0, Math.PI * 2); context.moveTo(x - 12, y); context.lineTo(x + 12, y); context.moveTo(x, y - 12); context.lineTo(x, y + 12); context.stroke();
+        }
+      }
     };
     draw();
     const observer = new ResizeObserver(draw);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [contacts, view, selected, rings]);
+  }, [contacts, view, selected, rings, chosen]);
 
   function geometry() {
     const element = canvas.current!;
@@ -73,13 +81,18 @@ export function Globe({ contacts, view, onView, selected, onSelect }: Props) {
     const { radius, center } = geometry();
     const rect = canvas.current!.getBoundingClientRect();
     const x = (event.clientX - rect.left - center) / radius, y = -(event.clientY - rect.top - center) / radius;
+    if (picking && onPick) {
+      const spot = unproject(x, y, view);
+      if (spot) onPick(spot.lat, spot.lon);
+      return;
+    }
     const projected = contacts.map(contact => ({ contact, ...project(contact.lat, contact.lon, view) }));
     onSelect(nearest(projected, x, y, 14 / radius)?.contact.key ?? null);
   }
 
   return <canvas ref={canvas} className="globe" role="img" tabIndex={0}
-    aria-label={`Globo: ${visible} de ${contacts.length} contato(s) visíveis. Arraste ou use as setas para girar; a lista abaixo tem os mesmos dados.`}
-    style={{ width: "min(100%, 520px)", aspectRatio: "1", touchAction: "none", cursor: "grab", display: "block" }}
+    aria-label={`Globo: ${visible} de ${contacts.length} contato(s) visíveis. Arraste ou use as setas para girar; a lista abaixo tem os mesmos dados.${picking ? " Clique no globo para escolher o ponto central; também é possível escolher uma cidade ou digitar as coordenadas." : ""}`}
+    style={{ width: "min(100%, 520px)", aspectRatio: "1", touchAction: "none", cursor: picking ? "crosshair" : "grab", display: "block" }}
     onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); drag.current = { x: event.clientX, y: event.clientY, moved: 0 }; }}
     onPointerMove={event => { const state = drag.current; if (!state) return; const dx = event.clientX - state.x, dy = event.clientY - state.y; state.x = event.clientX; state.y = event.clientY; state.moved += Math.abs(dx) + Math.abs(dy); onView(rotate(view, dx, dy, geometry().radius)); }}
     onPointerUp={event => { const state = drag.current; drag.current = null; if (state && state.moved < 4) pick(event); }}

@@ -84,3 +84,21 @@ test('reviewing is the only way to ask for a refresh and shows what leaves the c
   expect(calls).not.toContain('propose');
   await page.getByRole('button', { name: 'Descartar revisão' }).click();
 });
+
+test('the center can be chosen from a city list or by clicking the globe, with no network action', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Olho de Deus/ }).click();
+  await page.getByLabel(/Voos/).check();
+  await page.getByLabel('Cidade').selectOption('Helsinque');
+  await expect(page.getByLabel('Latitude')).toHaveValue('60.17');
+  await expect(page.getByLabel('Longitude')).toHaveValue('24.94');
+  await page.getByRole('button', { name: 'Escolher no globo' }).click();
+  const globe = page.getByRole('img', { name: /Globo/ });
+  const box = await globe.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  expect(Math.abs(Number(await page.getByLabel('Latitude').inputValue()) - 60.17)).toBeLessThan(1.5);
+  expect(Math.abs(Number(await page.getByLabel('Longitude').inputValue()) - 24.94)).toBeLessThan(1.5);
+  await expect(page.getByRole('button', { name: 'Escolher no globo' })).toBeVisible();
+  const actions = await page.evaluate(() => window.calls.filter(c => c.command === 'geo').map(c => c.args.action));
+  expect(actions.every(action => action === 'read'), `only reads: ${actions}`).toBe(true);
+});
