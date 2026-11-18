@@ -130,9 +130,13 @@ class ExecutionTests(RunCase):
 
     def test_timeout_kills_the_process_tree_and_is_uncertain(self):
         child = self.root / "filho-vivo"
+        # The path goes through repr(): Windows temp paths contain sequences such as \\U that would
+        # otherwise be read as escapes and break the stub.
         self.stub(body=(
             "import subprocess, sys, time\n"
-            f"subprocess.Popen([sys.executable, '-c', \"import time, pathlib\\ntime.sleep(8)\\npathlib.Path(r'{child}').write_text('vivo')\"])\n"
+            f"child = {str(child)!r}\n"
+            "code = 'import time, pathlib\\ntime.sleep(8)\\npathlib.Path(' + repr(child) + ').write_text(\"vivo\")'\n"
+            "subprocess.Popen([sys.executable, '-c', code])\n"
             "time.sleep(60)\n"
         ))
         started = time.monotonic()
