@@ -17,6 +17,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from copy import deepcopy
@@ -24,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import developer_edit as edit
+from . import developer_run as run
 from .receipts import EffectState, ExecutionReceipt
 
 GIT_TIMEOUT = 60
@@ -32,6 +34,7 @@ MAX_RECORD = 32 * 1024
 REVIEW_TTL = 300
 PROPOSAL_TTL = 900
 MAX_PROPOSALS = 3
+MAX_RUNS = 5
 ID = re.compile(r"[0-9a-f]{12}")
 SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -118,7 +121,7 @@ def _inside(path, parent):
 class DeveloperMode:
     """Executor for capability ``developer``."""
 
-    def __init__(self, data_dir, *, git=None, clock=time.monotonic, now=None, local_ai=None, edit_worker=None, identity=None):
+    def __init__(self, data_dir, *, git=None, clock=time.monotonic, now=None, local_ai=None, edit_worker=None, identity=None, runner=None, test_timeout=run.TIMEOUT):
         data_dir = Path(data_dir)
         if not data_dir.is_absolute():
             raise ValueError("Pasta de dados deve ser absoluta.")
@@ -127,6 +130,8 @@ class DeveloperMode:
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._pending = {}
         self._proposals = {}
+        self._runs = []
+        self._runner, self._test_timeout = runner, test_timeout
         self._local_ai, self._worker, self._identity = local_ai, edit_worker, identity
 
     @property
@@ -188,6 +193,8 @@ class DeveloperMode:
             "invalid_records": invalid,
             "proposals": self._proposal_list(),
             "local_ai_ready": self._ai_ready(),
+            "runs": self._runs_list(),
+            "python": sys.executable,
         }
 
     # --- review -------------------------------------------------------------
@@ -226,6 +233,8 @@ class DeveloperMode:
             return self._prepare_edit(payload)
         if action == "apply_edit":
             return self._prepare_apply(payload)
+        if action == "prepare_tests":
+            return self._prepare_tests(payload)
         raise DeveloperError("Ação do modo Desenvolvedor inválida.")
 
     def _slot(self):
@@ -286,7 +295,7 @@ class DeveloperMode:
 
     def action(self, parameters):
         kind = self._draft(parameters)["request"].get("kind")
-        return {"edit_generate": "edit_generate", "apply_edit": "apply_edit"}.get(kind, "apply")
+        return {"edit_generate": "edit_generate", "apply_edit": "apply_edit", "run_tests": "run_tests"}.get(kind, "apply")
 
     def summary(self, parameters):
         item = self._draft(parameters)["request"]
@@ -294,6 +303,11 @@ class DeveloperMode:
             return (
                 f"Modo Desenvolvedor: enviar {len(item['files'])} arquivo(s) da cópia {item['branch']} e a "
                 f"instrução ao modelo local {item['model']} para gerar uma proposta. Nada será escrito."
+            )
+        if item.get("kind") == "run_tests":
+            return (
+                f"Modo Desenvolvedor: executar o pytest na cópia {item['branch']} com {item['python']}. "
+                "Isso executa código do repositório; sem shell, sem credenciais, limite de 120 s."
             )
         if item.get("kind") == "apply_edit":
             return (
@@ -309,8 +323,11 @@ class DeveloperMode:
         self._pending.clear()
         self._proposals.clear()
 
-    reset = discard
-    close = discard
+    def reset(self):
+        self.discard()
+        self._runs = []
+
+    close = reset
 
     # --- edit proposals (phase 9b) --------------------------------------------
 
@@ -544,12 +561,119 @@ class DeveloperMode:
             {"state_verified": True, "files": written},
         )
 
+    # --- test runs (phase 9c) ------------------------------------------------
+
+    def _fingerprint(self, worktree):
+        """Identify the exact code that would run: HEAD, tracked diff and untracked file contents."""
+        git = self.git
+        digest = hashlib.sha256()
+        digest.update(git.run(worktree, "rev-parse", "HEAD").encode())
+        digest.update(git.run(worktree, "diff", "HEAD", "--binary", "--no-ext-diff", "--no-textconv").encode("utf-8", "replace"))
+        names = [n for n in git.run(worktree, "ls-files", "-o", "--exclude-standard").splitlines() if n]
+        if len(names) > 2000:
+            raise DeveloperError("Arquivos novos demais na cópia para identificar o que será executado.")
+        for name in sorted(names):
+            path = worktree / name
+            digest.update(name.encode("utf-8", "replace"))
+            if path.is_symlink() or not path.is_file():
+                digest.update(b"?")
+            elif path.stat().st_size > 1_000_000:
+                digest.update(str(path.stat().st_size).encode())
+            else:
+                digest.update(hashlib.sha256(path.read_bytes()).digest())
+        return digest.hexdigest()
+
+    def _runs_list(self):
+        return [{key: value for key, value in run.items()} for run in reversed(self._runs)]
+
+    def _prepare_tests(self, payload):
+        self._slot()
+        record, worktree = self._session(payload.get("session_id"))
+        python = run.clean_python(payload.get("python"), [self.root])
+        target = run.clean_target(worktree, payload.get("target"))
+        request = {
+            "kind": "run_tests",
+            "session_id": record["id"],
+            "branch": record["branch"],
+            "worktree": str(worktree),
+            "python": python,
+            "target": target,
+            "fingerprint": self._fingerprint(worktree),
+            "timeout": self._test_timeout,
+        }
+        return self._seal(
+            request,
+            {
+                "kind": "run_tests",
+                "branch": record["branch"],
+                "worktree": str(worktree),
+                "python": python,
+                "target": target or "(todos os testes que o pytest encontrar)",
+                "timeout": self._test_timeout,
+                "effect": (
+                    "EXECUTA CÓDIGO DO REPOSITÓRIO: roda `python -m pytest -q` na cópia, o que importa e "
+                    "executa os testes, conftest e plugins dela, incluindo o que você ou o modelo editou. "
+                    "Sem shell e sem credenciais no ambiente, com limite de 120 s (a árvore de processos "
+                    "é encerrada ao estourar) e saída limitada. Não há isolamento de rede nem de disco: "
+                    "esse código pode acessar a rede e seus arquivos. Só confirme se confia no conteúdo "
+                    "da cópia."
+                ),
+            },
+        )
+
+    def _run_tests(self, request):
+        skipped = {"execution_skipped": True}
+        try:
+            record, worktree = self._session(request["session_id"])
+            if str(worktree) != request["worktree"] or self._fingerprint(worktree) != request["fingerprint"]:
+                raise DeveloperError("A cópia mudou depois da revisão; nada foi executado.")
+            python = run.clean_python(request["python"], [self.root])
+            target = run.clean_target(worktree, request["target"])
+        except (DeveloperError, run.RunError) as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+        try:
+            result = (self._runner or run.run_pytest)(worktree, python, target, timeout=request["timeout"])
+        except run.RunError as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+        entry = {
+            "session_id": record["id"],
+            "branch": record["branch"],
+            "target": target,
+            "exit_code": result["exit_code"],
+            "timed_out": result["timed_out"],
+            "seconds": result["seconds"],
+            "truncated": result["truncated"],
+            "output": result["output"],
+            "finished_at": self._now().isoformat(),
+        }
+        self._runs = (self._runs + [entry])[-MAX_RUNS:]
+        if result["timed_out"]:
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                f"O pytest excedeu {request['timeout']} s e a árvore de processos foi encerrada. O código "
+                "dos testes pode ter causado efeitos fora da cópia. Sem nova tentativa automática.",
+                {"timed_out": True},
+            )
+        code = result["exit_code"]
+        if code in (0, 1):
+            verdict = "passaram" if code == 0 else "falharam"
+            return ExecutionReceipt(
+                EffectState.CONFIRMED,
+                f"Execução concluída em {result['seconds']} s: testes {verdict} (código {code}). Veja a saída abaixo.",
+                {"state_verified": True, "exit_code": code},
+            )
+        return ExecutionReceipt(
+            EffectState.FAILED,
+            f"O pytest terminou com o código {code} (erro de uso, interrupção ou nenhum teste). Veja a saída.",
+            {"exit_code": code},
+        )
+
     # --- execution ----------------------------------------------------------
 
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
         try:
-            if proposal.capability != "developer" or proposal.action not in {"apply", "edit_generate", "apply_edit"}:
+            if proposal.capability != "developer" or proposal.action not in {"apply", "edit_generate", "apply_edit", "run_tests"}:
                 raise ValueError("Ação do modo Desenvolvedor inválida.")
             item = self._draft(proposal.parameters)
             kind = item["request"].get("kind", "apply")
@@ -563,6 +687,8 @@ class DeveloperMode:
             return self._generate(request)
         if kind == "apply_edit":
             return self._write(request)
+        if kind == "run_tests":
+            return self._run_tests(request)
         try:
             resolved, base, _, _ = self._inspect(request["repository"])
             if str(resolved) != request["repository"] or base != request["base"]:

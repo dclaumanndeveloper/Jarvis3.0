@@ -4,13 +4,14 @@ import { confirmNote, type NoteProposal } from "./core";
 
 type Session = { id: string; repository: string; branch: string; worktree: string; base: string; created_at: string; available: boolean };
 type Proposal = { id: string; session_id: string; branch: string; instruction: string; files: string[]; expires_in: number };
-type Status = { git_ready: boolean; message: string; folder: string; sessions: Session[]; invalid_records: number; proposals: Proposal[]; local_ai_ready: boolean };
-type Preview = { kind: "create" | "edit_generate" | "apply_edit"; repository?: string; base?: string; branch: string; worktree: string; current_branch?: string; uncommitted?: number; effect: string; instruction?: string; model?: string; files?: { path: string; size?: number; sha256?: string; diff?: string }[] };
+type Run = { session_id: string; branch: string; target: string; exit_code: number | null; timed_out: boolean; seconds: number; truncated: boolean; output: string; finished_at: string };
+type Status = { git_ready: boolean; message: string; folder: string; sessions: Session[]; invalid_records: number; proposals: Proposal[]; local_ai_ready: boolean; runs: Run[]; python: string };
+type Preview = { kind: "create" | "edit_generate" | "apply_edit" | "run_tests"; repository?: string; base?: string; branch: string; worktree: string; current_branch?: string; uncommitted?: number; effect: string; instruction?: string; model?: string; files?: { path: string; size?: number; sha256?: string; diff?: string }[]; python?: string; target?: string; timeout?: number };
 type Review = { request_id: string; payload_hash: string; expires_in: number; preview: Preview };
 
 export function Developer() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [repository, setRepository] = useState(""), [editSession, setEditSession] = useState(""), [paths, setPaths] = useState(""), [instruction, setInstruction] = useState("");
+  const [repository, setRepository] = useState(""), [editSession, setEditSession] = useState(""), [paths, setPaths] = useState(""), [instruction, setInstruction] = useState(""), [testSession, setTestSession] = useState(""), [python, setPython] = useState(""), [target, setTarget] = useState("");
   const [review, setReview] = useState<Review | null>(null), [approval, setApproval] = useState<NoteProposal | null>(null);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [notice, setNotice] = useState("");
   const [deadline, setDeadline] = useState(0), [now, setNow] = useState(Date.now);
@@ -36,7 +37,7 @@ export function Developer() {
     {status && !status.git_ready && <p role="alert">{status.message}</p>}
     {status && <><p>Pasta das cópias: <code>{status.folder}</code>. Não entram no backup do Jarvis; faça backup dos seus repositórios à parte.</p>
       <h3>Sessões preparadas</h3>
-      {status.sessions.length === 0 ? <p>Nenhuma cópia preparada ainda.</p> : <ul className="profile-list">{status.sessions.map(item => <li key={item.id}><span><strong>{item.branch}</strong> · base {item.base.slice(0, 12)} · {item.created_at.slice(0, 19).replace("T", " ")} UTC<br /><small>{item.repository} → {item.worktree}{item.available ? "" : " · pasta ausente"}</small></span><button type="button" className="secondary" disabled={busy || !!review || !item.available || !status.local_ai_ready} onClick={() => setEditSession(item.id)}>Editar com IA local</button></li>)}</ul>}
+      {status.sessions.length === 0 ? <p>Nenhuma cópia preparada ainda.</p> : <ul className="profile-list">{status.sessions.map(item => <li key={item.id}><span><strong>{item.branch}</strong> · base {item.base.slice(0, 12)} · {item.created_at.slice(0, 19).replace("T", " ")} UTC<br /><small>{item.repository} → {item.worktree}{item.available ? "" : " · pasta ausente"}</small></span><button type="button" className="secondary" disabled={busy || !!review || !item.available || !status.local_ai_ready} onClick={() => setEditSession(item.id)}>Editar com IA local</button><button type="button" className="secondary" disabled={busy || !!review || !item.available} onClick={() => setTestSession(item.id)}>Rodar testes</button></li>)}</ul>}
       {!status.local_ai_ready && status.sessions.length > 0 && <p role="note">Habilite a IA local em Sistema para propor edições.</p>}
       {status.invalid_records > 0 && <p role="note">{status.invalid_records} registro(s) de sessão inválido(s) foram ignorados, sem apagar ou reparar nada.</p>}</>}
     <form onSubmit={event => { event.preventDefault(); void run(async () => { const next = await api<Review>("preview", { action: "prepare", repository: repository.trim() }); if (mounted.current) startReview(next); }); }}>
@@ -51,16 +52,26 @@ export function Developer() {
       <button type="submit" disabled={busy || !paths.trim() || !instruction.trim()}>Revisar envio ao modelo</button>{" "}
       <button type="button" className="secondary" disabled={busy} onClick={() => setEditSession("")}>Cancelar</button>
     </form>}
+    {testSession && !review && <form onSubmit={event => { event.preventDefault(); void run(async () => { const next = await api<Review>("preview", { action: "prepare_tests", session_id: testSession, python: python.trim(), target: target.trim() }); if (mounted.current) startReview(next); }); }}>
+      <h3>Rodar testes (pytest)</h3>
+      <p role="note"><strong>Executa código do repositório.</strong> Pode acessar a rede e seus arquivos. Só use em cópias em que você confia, inclusive no que a IA editou.</p>
+      <label>Interpretador Python (caminho absoluto; vazio usa {status?.python})<input value={python} maxLength={1000} disabled={busy} onChange={event => setPython(event.target.value)} /></label>
+      <label>Alvo opcional (arquivo ou pasta relativa, ex.: tests)<input value={target} maxLength={200} disabled={busy} onChange={event => setTarget(event.target.value)} /></label>
+      <button type="submit" disabled={busy}>Revisar execução</button>{" "}
+      <button type="button" className="secondary" disabled={busy} onClick={() => setTestSession("")}>Cancelar</button>
+    </form>}
+    {status && status.runs.length > 0 && <><h3>Últimas execuções de teste</h3>{status.runs.map(item => <details key={item.finished_at + item.branch}><summary>{item.branch} · {item.timed_out ? "tempo esgotado" : `código ${item.exit_code}`} · {item.seconds} s{item.target ? ` · ${item.target}` : ""}</summary>{item.truncated && <p role="note">Saída truncada.</p>}<pre className="diff" tabIndex={0}>{item.output}</pre></details>)}</>}
     {status && status.proposals.length > 0 && !review && <><h3>Propostas geradas</h3><ul className="profile-list">{status.proposals.map(item => <li key={item.id}><span><strong>{item.branch}</strong> · {item.files.join(", ")}<br /><small>{item.instruction} · expira em ~{Math.ceil(item.expires_in / 60)} min</small></span><button type="button" disabled={busy} onClick={() => void run(async () => { const next = await api<Review>("preview", { action: "apply_edit", edit_id: item.id }); if (mounted.current) startReview(next); })}>Revisar diff</button></li>)}</ul></>}
     {review && <aside className="proposal" aria-label="Revisão do modo Desenvolvedor"><h3>Confirmar uma única operação</h3>
       {review.preview.kind === "create" && <dl><dt>Repositório</dt><dd>{review.preview.repository}</dd><dt>Commit-base</dt><dd>{review.preview.base}</dd><dt>Branch atual do original</dt><dd>{review.preview.current_branch}</dd><dt>Nova branch</dt><dd>{review.preview.branch}</dd><dt>Pasta da cópia</dt><dd>{review.preview.worktree}</dd><dt>Alterações não copiadas</dt><dd>{review.preview.uncommitted}</dd></dl>}
       {review.preview.kind === "edit_generate" && <dl><dt>Cópia</dt><dd>{review.preview.branch}</dd><dt>Modelo local</dt><dd>{review.preview.model}</dd><dt>Instrução</dt><dd>{review.preview.instruction}</dd><dt>Arquivos enviados</dt><dd>{review.preview.files?.map(file => `${file.path} (${file.size} bytes, ${file.sha256})`).join("; ")}</dd></dl>}
       {review.preview.kind === "apply_edit" && <><dl><dt>Cópia</dt><dd>{review.preview.branch}</dd><dt>Instrução</dt><dd>{review.preview.instruction}</dd></dl>{review.preview.files?.map(file => <details key={file.path} open><summary>{file.path}</summary><pre className="diff" tabIndex={0}>{file.diff}</pre></details>)}</>}
+      {review.preview.kind === "run_tests" && <dl><dt>Cópia</dt><dd>{review.preview.branch}</dd><dt>Interpretador</dt><dd>{review.preview.python}</dd><dt>Alvo</dt><dd>{review.preview.target}</dd><dt>Limite</dt><dd>{review.preview.timeout} s</dd></dl>}
       <p>{review.preview.effect}</p>
       <p>{expired ? "Revisão expirada. Descarte e prepare outra." : `Validade aproximada: ${Math.max(0, Math.ceil((deadline - now) / 1000))} segundos.`}</p>
       {!approval && <button disabled={busy || expired || uncertain} onClick={() => void run(async () => { const next = await api<NoteProposal>("propose", { request_id: review.request_id, payload_hash: review.payload_hash }); if (mounted.current) setApproval(next); })}>Preparar confirmação</button>}
       {approval && <><p>{approval.summary}</p><button disabled={busy || expired || uncertain} onClick={() => void run(async () => {
-        try { const receipt = await confirmNote(approval.approval_id); if (!mounted.current) return; setNotice(`${receipt.state === "confirmed" ? "Confirmado" : receipt.state === "failed" ? "Não concluído" : "Incerto"}: ${receipt.message}`); setReview(null); setApproval(null); setEditSession(""); await refresh(); }
+        try { const receipt = await confirmNote(approval.approval_id); if (!mounted.current) return; setNotice(`${receipt.state === "confirmed" ? "Confirmado" : receipt.state === "failed" ? "Não concluído" : "Incerto"}: ${receipt.message}`); setReview(null); setApproval(null); setEditSession(""); setTestSession(""); await refresh(); }
         catch { if (mounted.current) { setUncertain(true); setNotice("Resposta perdida: a operação pode ter ocorrido. Confira a cópia (git status/git diff) antes de repetir; essa confirmação não será reenviada."); } }
       })}>Confirmar</button></>}
       {" "}<button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => { await api("discard"); if (mounted.current) { setReview(null); setApproval(null); setUncertain(false); setNotice("Revisão descartada. Nada foi alterado."); await refresh(); } })}>Descartar revisão</button>

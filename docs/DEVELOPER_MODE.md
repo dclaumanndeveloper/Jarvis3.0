@@ -1,8 +1,8 @@
-# Modo Desenvolvedor (fases 9a–9b): cópia Git isolada e edição revisada
+# Modo Desenvolvedor (fases 9a–9c): cópia Git isolada, edição revisada e testes
 
 Em **Desenvolvedor**, o Jarvis prepara uma cópia de trabalho (`git worktree`) de um
 repositório seu em uma **branch nova** `jarvis/dev-<id>`. É o primeiro degrau do modo
-Desenvolvedor do 2.0; as próximas etapas (testes, commit, push e PR) ainda
+Desenvolvedor do 2.0; as próximas etapas (commit, push e PR) ainda
 **não** existem e estão em [paridade](CAPABILITY_PARITY.md).
 
 ## Fluxo
@@ -41,6 +41,29 @@ componente, binários, não UTF-8, extensões fora da lista e duplicatas. Conte�
 arquivos e saída do modelo são dados não confiáveis: o modelo não executa nada e só
 produz texto que você aprova linha a linha. Nada é commitado, testado ou enviado.
 Trocar de branch dentro da cópia bloqueia as operações.
+
+## Rodar testes na cópia (9c)
+
+**Rodar testes** em uma sessão executa `python -m pytest -q -p no:cacheprovider [alvo]` na
+cópia, com **confirmação própria**. **Isto executa código do repositório** (testes,
+`conftest.py`, plugins, e o que você ou a IA editou) e **não há isolamento de rede nem de
+disco**: esse código pode usar a rede e ler seus arquivos. A revisão diz isso e mostra o
+interpretador, o alvo e o limite.
+
+- **Interpretador:** caminho absoluto de um `python` existente (vazio usa o do Jarvis); nome
+  `python*`, fora da pasta das cópias. O `pytest` e as dependências do projeto precisam
+  estar nele; senão o resultado é erro de uso, com a saída visível.
+- **Alvo opcional:** arquivo ou pasta relativa à cópia, sem `..`, links, `.git`, `-` inicial,
+  `::` ou caracteres de shell.
+- **Execução:** sem shell, `stdin` vazio, diretório da cópia, ambiente mínimo (sem
+  credenciais, tokens, `HOME` nem variáveis do Jarvis), limite de 120 s com encerramento da
+  **árvore de processos**, saída lida até 256 KB (guarda os últimos 64 KB, marcando truncada).
+- **O que foi aprovado é o que roda:** a revisão fixa uma impressão digital do HEAD, do diff
+  e dos arquivos novos da cópia; se algo mudou antes de confirmar, nada é executado.
+- **Recibos:** testes que passam (0) ou falham (1) são `confirmed` com a saída; outros
+  códigos (uso, interrupção, nenhum teste) são `failed` com a saída; estourar o prazo é
+  `uncertain`, pois o código pode ter causado efeitos fora da cópia, e **nunca** é repetido.
+- As últimas 5 execuções ficam só em memória e somem ao reiniciar ou restaurar um backup.
 
 ## Limites e segurança
 
