@@ -1,4 +1,4 @@
-"""Public observations for the Earth panel ("Olho de Deus"): earthquakes, the ISS and flights.
+"""Public observations for the Earth panel ("Olho de Deus"): earthquakes, the ISS, flights, ships and traffic.
 
 Every refresh is a reviewed, one-use request. Nothing here polls, runs at startup, persists data or
 discovers the computer's location; only coordinates the user typed leave the computer, and only to the
@@ -8,7 +8,9 @@ fixed hosts listed in ``SOURCES``. Provider records are untrusted data and never
 from __future__ import annotations
 
 import math
+import re
 import secrets
+from datetime import datetime
 import time
 from copy import deepcopy
 
@@ -16,6 +18,8 @@ from .receipts import EffectState, ExecutionReceipt
 from . import geo_runner
 
 MAX_CONTACTS = 500
+RADIUS_KM = 463
+MAX_LAYERS = 5
 REVIEW_TTL = 300
 STALE_AFTER = 3600
 SOURCES = {
@@ -40,8 +44,25 @@ SOURCES = {
         "sends": "as coordenadas escolhidas, com 5 casas decimais, além do seu endereço IP",
         "scope": "aeronaves ADS-B em 250 milhas náuticas (cerca de 463 km) ao redor das coordenadas",
     },
+    "ships": {
+        "name": "Fintraffic AIS",
+        "host": "meri.digitraffic.fi",
+        "path": "/api/ais/v1/locations",
+        "sends": "nada além do seu endereço IP; o recorte ao redor das coordenadas é feito neste computador",
+        "scope": "embarcações AIS da cobertura finlandesa, em até 463 km das coordenadas (fora da Finlândia o resultado tende a ser vazio)",
+    },
+    "traffic": {
+        "name": "Fintraffic TMS",
+        "host": "tie.digitraffic.fi",
+        "path": "/api/tms/v1/stations",
+        "extra_path": "/api/tms/v1/stations/data",
+        "sends": "nada além do seu endereço IP; o recorte ao redor das coordenadas é feito neste computador",
+        "scope": "medidores de velocidade média em 5 min das estradas finlandesas, em até 463 km das coordenadas (fora da Finlândia o resultado tende a ser vazio)",
+    },
 }
-LAYER_ORDER = ("earthquakes", "satellites", "flights")
+LAYER_ORDER = ("earthquakes", "satellites", "flights", "ships", "traffic")
+REGIONAL = frozenset({"flights", "ships", "traffic"})  # need the coordinates the user typed
+LOCAL_FILTER = frozenset({"ships", "traffic"})  # the 463 km cut is made here, not by the provider
 
 
 class GeoError(ValueError):
@@ -57,6 +78,23 @@ def number(value, minimum, maximum):
     return float(value)
 
 
+def moment(value, now):
+    """Timestamps from providers: epoch seconds or timezone-aware ISO text."""
+    if isinstance(value, str):
+        date = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if date.tzinfo is None:
+            raise ValueError("Horário sem fuso.")
+        value = date.timestamp()
+    return number(value, 0, now + 300)
+
+
+def distance_km(lat, lon, center_lat, center_lon):
+    lat, center = math.radians(lat), math.radians(center_lat)
+    dlat, dlon = lat - center, math.radians(lon - center_lon)
+    a = math.sin(dlat / 2) ** 2 + math.cos(lat) * math.cos(center) * math.sin(dlon / 2) ** 2
+    return 12742 * math.asin(math.sqrt(min(1, max(0, a))))
+
+
 def label(value):
     return "".join(c for c in str(value or "")[:160] if c.isprintable()).strip()
 
@@ -65,13 +103,26 @@ def path_for(layer, latitude, longitude):
     return SOURCES[layer]["path"].format(lat=f"{latitude:.5f}", lon=f"{longitude:.5f}")
 
 
-def parse_contacts(layer, payload, now):
-    """Normalize provider records; a malformed record is omitted, never trusted."""
+def parse_contacts(layer, payload, now, *, extra=None, center=None):
+    """Normalize provider records; a malformed record is omitted, never trusted.
+
+    ``extra`` carries the second response of ``traffic`` (measurements); ``center`` is the
+    (latitude, longitude) used to cut ``ships`` and ``traffic`` to ``RADIUS_KM`` here.
+    """
     if not isinstance(payload, dict):
         raise ValueError("Resposta inválida.")
+    measurements = {}
+    if layer == "traffic":
+        if not isinstance(extra, dict) or not isinstance(extra.get("stations"), list):
+            raise ValueError("Medições inválidas.")
+        measurements = {
+            row["id"]: row for row in extra["stations"] if isinstance(row, dict) and isinstance(row.get("id"), int)
+        }
+    if layer in LOCAL_FILTER and center is None:
+        raise ValueError("Coordenadas ausentes.")
     if layer == "flights":
         records = payload.get("ac", payload.get("aircraft"))
-    elif layer == "earthquakes":
+    elif layer in ("earthquakes", "ships", "traffic"):
         records = payload.get("features")
     elif layer == "satellites":
         records = [payload] if payload.get("id") == 25544 else None
@@ -92,6 +143,37 @@ def parse_contacts(layer, payload, now):
                 identity = label(record["hex"])
                 name = label(record.get("flight") or identity)
                 detail = f"ADS-B · posição há {age:.0f} s"
+            elif layer == "ships":
+                lon, lat, *_ = record["geometry"]["coordinates"]
+                props = record["properties"]
+                mmsi = str(props["mmsi"])
+                if not re.fullmatch(r"[1-9]\d{8}", mmsi):
+                    raise ValueError("MMSI inválido.")
+                observed = moment(number(props["timestampExternal"], 0, (now + 300) * 1000) / 1000, now)
+                speed = number(props["sog"], 0, 102.2)
+                identity, name = mmsi, f"MMSI {mmsi}"
+                detail = f"AIS · velocidade {speed:g} nós · cobertura finlandesa"
+            elif layer == "traffic":
+                lon, lat, *_ = record["geometry"]["coordinates"]
+                props = record["properties"]
+                if props.get("collectionStatus") != "GATHERING":
+                    continue
+                data = measurements.get(props["id"], {})
+                speeds = [
+                    item for item in data.get("sensorValues", [])
+                    if isinstance(item, dict)
+                    and re.fullmatch(r"KESKINOPEUS_5MIN_LIUKUVA_SUUNTA[12]", str(item.get("name", "")))
+                    and item.get("unit") == "km/h"
+                ]
+                if not speeds:
+                    continue
+                values = [number(item["value"], 0, 250) for item in speeds]
+                observed = min(moment(item["measuredTime"], now) for item in speeds)
+                identity = str(props["id"])
+                name = label(props.get("name") or identity)
+                detail = "Velocidade média medida em 5 min · sentidos " + " · ".join(
+                    f"{item['name'][-1]}: {value:g} km/h" for item, value in zip(speeds, values)
+                )
             elif layer == "earthquakes":
                 lon, lat, *_ = record["geometry"]["coordinates"]
                 props = record["properties"]
@@ -117,14 +199,19 @@ def parse_contacts(layer, payload, now):
             )
         except (KeyError, TypeError, ValueError, IndexError):
             continue
-        if len(contacts) >= MAX_CONTACTS:
+        if len(contacts) >= MAX_CONTACTS and layer not in LOCAL_FILTER:
             break
     if records and not contacts:
         raise ValueError("Nenhuma observação válida.")
+    if layer in LOCAL_FILTER:
+        near = sorted(
+            ((distance_km(c["lat"], c["lon"], center[0], center[1]), c) for c in contacts), key=lambda pair: pair[0]
+        )
+        contacts = [c for distance, c in near if distance <= RADIUS_KM][:MAX_CONTACTS]
     return contacts
 
 
-def validate_contacts(layer, contacts, now):
+def validate_contacts(layer, contacts, now, center=None):
     """The core never trusts the worker's output either: same limits, same fields."""
     if not isinstance(contacts, list) or len(contacts) > MAX_CONTACTS:
         raise ValueError("Contatos inválidos.")
@@ -133,13 +220,16 @@ def validate_contacts(layer, contacts, now):
     for item in contacts:
         if not isinstance(item, dict) or set(item) != keys or item["layer"] != layer:
             raise ValueError("Contato inválido.")
+        lat, lon = number(item["lat"], -90, 90), number(item["lon"], -180, 180)
+        if layer in LOCAL_FILTER and (center is None or distance_km(lat, lon, center[0], center[1]) > RADIUS_KM + 1):
+            raise ValueError("Contato fora do raio consultado.")
         result.append(
             {
                 "id": label(item["id"]),
                 "layer": layer,
                 "label": label(item["label"]),
-                "lat": number(item["lat"], -90, 90),
-                "lon": number(item["lon"], -180, 180),
+                "lat": lat,
+                "lon": lon,
                 "observed_at": number(item["observed_at"], 0, now + 300),
                 "detail": label(item["detail"]),
                 "source": SOURCES[layer]["name"],
@@ -196,19 +286,19 @@ class GeoPanel:
         layers = payload.get("layers")
         if (
             not isinstance(layers, list)
-            or not 1 <= len(layers) <= 3
+            or not 1 <= len(layers) <= MAX_LAYERS
             or len(set(map(str, layers))) != len(layers)
             or any(layer not in SOURCES for layer in layers)
         ):
-            raise GeoError("Escolha de 1 a 3 camadas: terremotos, ISS ou voos.")
+            raise GeoError("Escolha de 1 a 5 camadas: terremotos, ISS, voos, navios ou trânsito.")
         layers = [layer for layer in LAYER_ORDER if layer in layers]
         latitude = longitude = None
-        if "flights" in layers:
+        if REGIONAL.intersection(layers):
             try:
                 latitude = round(number(payload.get("latitude"), -90, 90), 5)
                 longitude = round(number(payload.get("longitude"), -180, 180), 5)
             except ValueError:
-                raise GeoError("Informe latitude (-90 a 90) e longitude (-180 a 180) para consultar voos.") from None
+                raise GeoError("Informe latitude (-90 a 90) e longitude (-180 a 180) para voos, navios ou trânsito.") from None
         request = {"layers": layers, "latitude": latitude, "longitude": longitude}
         request_id = secrets.token_hex(16)
         signature = geo_runner.digest({"id": request_id, "request": request})
@@ -223,8 +313,9 @@ class GeoPanel:
                         "layer": layer,
                         "source": SOURCES[layer]["name"],
                         "host": SOURCES[layer]["host"],
-                        "url": "https://" + SOURCES[layer]["host"] + path_for(layer, latitude or 0, longitude or 0)
-                        if layer == "flights" else "https://" + SOURCES[layer]["host"] + SOURCES[layer]["path"],
+                        "url": "https://" + SOURCES[layer]["host"] + path_for(layer, latitude or 0, longitude or 0),
+                        "extra_url": "https://" + SOURCES[layer]["host"] + SOURCES[layer]["extra_path"]
+                        if "extra_path" in SOURCES[layer] else None,
                         "scope": SOURCES[layer]["scope"],
                         "sends": SOURCES[layer]["sends"],
                     }
@@ -234,7 +325,8 @@ class GeoPanel:
                 "effect": (
                     "Consulta cada fonte acima, uma vez, por HTTPS, sem redirecionamentos e sem cookies. Cada provedor "
                     "vê o seu endereço IP e o horário da consulta"
-                    + (f"; os voos recebem também as coordenadas {latitude}, {longitude}" if latitude is not None else "")
+                    + (f"; os voos recebem também as coordenadas {latitude}, {longitude}" if "flights" in layers else "")
+                    + ("; navios e trânsito são recortados aqui, sem enviar as coordenadas" if LOCAL_FILTER.intersection(layers) else "")
                     + ". Nada é gravado em disco, nada é repetido sozinho e a localização do computador nunca é "
                     "descoberta. Os dados recebidos não são confiáveis e não autorizam nada."
                 ),
@@ -291,10 +383,11 @@ class GeoPanel:
                 try:
                     now = self._now()
                     raw = (self._runner or geo_runner.run_layer)(layer, request["latitude"], request["longitude"], now)
-                    contacts = validate_contacts(layer, raw, now)
+                    center = (request["latitude"], request["longitude"]) if layer in LOCAL_FILTER else None
+                    contacts = validate_contacts(layer, raw, now, center)
                     results[layer] = {
                         "status": "ok", "fetched_at": now, "source": SOURCES[layer]["name"], "contacts": contacts,
-                        "center": [request["latitude"], request["longitude"]] if layer == "flights" else None,
+                        "center": [request["latitude"], request["longitude"]] if layer in REGIONAL else None,
                     }
                 except (ValueError, OSError, TypeError, KeyError):
                     failures.append(SOURCES[layer]["name"])
@@ -302,7 +395,7 @@ class GeoPanel:
             self._busy = False
         for layer, value in results.items():
             self._data[layer] = value
-        if request["latitude"] is not None and "flights" in results:
+        if request["latitude"] is not None and REGIONAL.intersection(results):
             self._center = [request["latitude"], request["longitude"]]
         if not results:
             return ExecutionReceipt(
