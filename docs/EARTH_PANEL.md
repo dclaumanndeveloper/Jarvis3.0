@@ -51,6 +51,11 @@ terceiros e câmeras de outras fontes (Caltrans, catálogo mundial) **não** for
   esmaecidos; só aparecem os do lado visível da Terra.
 - **Acessível:** o globo tem um nome que diz quantos contatos estão visíveis, e **tudo o que ele
   mostra também está nas tabelas**, que são a alternativa por texto e teclado.
+- **Zoom e camadas:** os botões **+** e **−** (ou as teclas `+` e `-` com o globo em foco) aproximam de 1× a 6×;
+  **Zerar vista** volta ao padrão. **Mostrar no globo** esconde ou mostra uma camada já consultada,
+  sem consulta e sem apagar dados das tabelas.
+- **Tabelas:** o filtro procura no nome e no detalhe; a ordem pode ser por mais recentes, nome ou
+  distância do ponto central (o ponto digitado, escolhido da lista ou clicado no globo).
 - **Sem rede própria:** o globo só desenha dados já consultados sob revisão; girar, selecionar e
   centralizar nunca fazem consulta.
 

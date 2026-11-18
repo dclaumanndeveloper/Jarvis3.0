@@ -26,6 +26,18 @@ export function project(lat: number, lon: number, view: View): Projected {
   };
 }
 
+export const MIN_ZOOM = 1, MAX_ZOOM = 6;
+
+export function clampZoom(value: number): number {
+  return Number.isFinite(value) ? Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value)) : MIN_ZOOM;
+}
+
+/** Great-circle distance in kilometres. */
+export function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const a = Math.sin(((lat2 - lat1) * RAD) / 2) ** 2 + Math.cos(lat1 * RAD) * Math.cos(lat2 * RAD) * Math.sin(((lon2 - lon1) * RAD) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, a))));
+}
+
 /** Inverse of `project` for a point inside the disc (x, y in unit-sphere coordinates); null outside the globe. */
 export function unproject(x: number, y: number, view: View): View | null {
   const rho2 = x * x + y * y;

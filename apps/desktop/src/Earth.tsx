@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal } from "./core";
 import { Globe, type GlobeContact } from "./Globe";
-import { rotate, type View } from "./globeMath";
+import { clampZoom, distanceKm, rotate, type View } from "./globeMath";
 import { places } from "./places";
 
 type Contact = { id: string; layer: string; label: string; lat: number; lon: number; observed_at: number; detail: string; source: string };
@@ -20,6 +20,8 @@ export function Earth() {
   const [status, setStatus] = useState<Status | null>(null);
   const [chosen, setChosen] = useState<Record<string, boolean>>({ earthquakes: true, satellites: true, flights: false, ships: false, traffic: false, cameras: false });
   const [picking, setPicking] = useState(false);
+  const [zoom, setZoom] = useState(1), [hidden, setHidden] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState(""), [sort, setSort] = useState<"recent" | "name" | "distance">("recent");
   const [pictures, setPictures] = useState<Record<string, Picture>>({});
   const [latitude, setLatitude] = useState("-15.8"), [longitude, setLongitude] = useState("-47.9");
   const [review, setReview] = useState<Review | null>(null), [approval, setApproval] = useState<NoteProposal | null>(null);
@@ -47,7 +49,16 @@ export function Earth() {
 
   const layers = order.filter(layer => chosen[layer]);
   const needsCenter = layers.some(layer => regional.includes(layer));
-  const globeContacts: GlobeContact[] = status ? order.flatMap(layer => (status.layers[layer]?.contacts ?? []).map(contact => ({ key: `${layer}:${contact.id}`, layer, id: contact.id, label: contact.label, lat: contact.lat, lon: contact.lon, stale: status.layers[layer].stale }))) : [];
+  const point = latitude.trim() !== "" && longitude.trim() !== "" && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude)) && Math.abs(Number(latitude)) <= 90 && Math.abs(Number(longitude)) <= 180 ? [Number(latitude), Number(longitude)] as [number, number] : null;
+  const rows = (contacts: Contact[]) => {
+    const needle = filter.trim().toLocaleLowerCase();
+    const kept = needle ? contacts.filter(contact => `${contact.label} ${contact.detail}`.toLocaleLowerCase().includes(needle)) : contacts.slice();
+    if (sort === "name") kept.sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+    else if (sort === "distance" && point) kept.sort((a, b) => distanceKm(a.lat, a.lon, point[0], point[1]) - distanceKm(b.lat, b.lon, point[0], point[1]));
+    else kept.sort((a, b) => b.observed_at - a.observed_at);
+    return kept;
+  };
+  const globeContacts: GlobeContact[] = status ? order.filter(layer => !hidden[layer]).flatMap(layer => (status.layers[layer]?.contacts ?? []).map(contact => ({ key: `${layer}:${contact.id}`, layer, id: contact.id, label: contact.label, lat: contact.lat, lon: contact.lon, stale: status.layers[layer].stale }))) : [];
   const chosenContact = globeContacts.find(contact => contact.key === selected) ?? null;
   const expired = !!review && now > deadline;
   const age = (seconds: number) => { const s = Math.max(0, Math.round(now / 1000 - seconds)); return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`; };
@@ -75,16 +86,18 @@ export function Earth() {
       {" "}<button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => { await api("discard"); if (mounted.current) { setReview(null); setApproval(null); setUncertain(false); setNotice("Revisão descartada. Nada foi consultado."); } })}>Descartar revisão</button>
     </aside>}
     {(globeContacts.length > 0 || needsCenter) && <section aria-label="Globo"><h3>Globo</h3>
-      <Globe contacts={globeContacts} view={view} onView={setView} selected={selected} onSelect={setSelected} center={needsCenter && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude)) && latitude.trim() !== "" && longitude.trim() !== "" ? [Number(latitude), Number(longitude)] : null} picking={picking && needsCenter} onPick={(lat, lon) => { setLatitude(lat.toFixed(2)); setLongitude(lon.toFixed(2)); setPicking(false); }} />
+      <Globe contacts={globeContacts} view={view} onView={setView} selected={selected} onSelect={setSelected} center={needsCenter ? point : null} zoom={zoom} onZoom={setZoom} picking={picking && needsCenter} onPick={(lat, lon) => { setLatitude(lat.toFixed(2)); setLongitude(lon.toFixed(2)); setPicking(false); }} />
       <p><span style={{ color: "#ff6b6b" }}>● terremotos</span> · <span style={{ color: "#ffd166" }}>● ISS</span> · <span style={{ color: "#6ee7ff" }}>● voos</span> · <span style={{ color: "#7bd88f" }}>● navios</span> · <span style={{ color: "#c792ea" }}>● trânsito</span> · <span style={{ color: "#ffb86c" }}>● câmeras</span> · pontos esmaecidos são dados antigos. O contorno dos continentes é offline (Natural Earth, domínio público) e é só um desenho de referência.</p>
-      <div className="inline-form">{[["←", -20, 0], ["→", 20, 0], ["↑", 0, 20], ["↓", 0, -20]].map(([name, dx, dy]) => <button type="button" className="secondary" key={String(name)} aria-label={`Girar ${name}`} onClick={() => setView(rotate(view, Number(dx) * 6, Number(dy) * 6, 360))}>{name}</button>)}<button type="button" className="secondary" onClick={() => setView({ lat: 0, lon: 0 })}>Zerar vista</button></div>
+      {status && Object.keys(status.layers).length > 0 && <fieldset><legend>Mostrar no globo</legend>{order.filter(layer => status.layers[layer]).map(layer => <label key={layer} className="toggle"><input type="checkbox" checked={!hidden[layer]} onChange={event => setHidden({ ...hidden, [layer]: !event.target.checked })} /> {names[layer]}</label>)}<small> Só esconde ou mostra dados já consultados; não faz consulta.</small></fieldset>}
+      <div className="inline-form">{[["←", -20, 0], ["→", 20, 0], ["↑", 0, 20], ["↓", 0, -20]].map(([name, dx, dy]) => <button type="button" className="secondary" key={String(name)} aria-label={`Girar ${name}`} onClick={() => setView(rotate(view, Number(dx) * 6, Number(dy) * 6, 360))}>{name}</button>)}<button type="button" className="secondary" aria-label="Aproximar" disabled={zoom >= 6} onClick={() => setZoom(clampZoom(zoom * 1.5))}>+</button><button type="button" className="secondary" aria-label="Afastar" disabled={zoom <= 1} onClick={() => setZoom(clampZoom(zoom / 1.5))}>−</button><button type="button" className="secondary" onClick={() => { setView({ lat: 0, lon: 0 }); setZoom(1); }}>Zerar vista</button></div>
       {chosenContact ? <p role="status"><strong>{chosenContact.label}</strong> ({names[chosenContact.layer]}) · {chosenContact.lat.toFixed(3)}, {chosenContact.lon.toFixed(3)}{chosenContact.stale ? " · dado antigo" : ""} <button type="button" className="secondary" onClick={() => setSelected(null)}>Limpar seleção</button></p> : <p role="note">Clique num ponto ou use <em>Ver no globo</em> na lista para destacar um contato.</p>}
     </section>}
-    {status && order.filter(layer => status.layers[layer]).map(layer => { const item = status.layers[layer]; return <section key={layer} aria-label={names[layer]}>
+    {status && Object.keys(status.layers).length > 0 && <div className="inline-form" role="group" aria-label="Controles das tabelas"><label>Filtrar<input value={filter} placeholder="nome ou detalhe" onChange={event => setFilter(event.target.value)} /></label><label>Ordem<select value={sort} onChange={event => setSort(event.target.value as "recent" | "name" | "distance")}><option value="recent">Mais recentes</option><option value="name">Nome</option><option value="distance" disabled={!point}>Distância do ponto central</option></select></label></div>}
+    {status && order.filter(layer => status.layers[layer]).map(layer => { const item = status.layers[layer]; const shown = rows(item.contacts); return <section key={layer} aria-label={names[layer]}>
       <h3>{names[layer]} — {item.source}</h3>
-      <p>{item.contacts.length} contato(s), consultados há {age(item.fetched_at)}{item.stale ? " — dados antigos" : ""}{item.contacts.length >= status.max_contacts ? ` (limitado a ${status.max_contacts})` : ""}.</p>
-      <div className="table-scroll"><table><thead><tr><th scope="col">Nome</th><th scope="col">Latitude</th><th scope="col">Longitude</th><th scope="col">Observado há</th><th scope="col">Detalhe</th><th scope="col">Globo</th></tr></thead><tbody>{item.contacts.slice(0, 100).map(contact => <tr key={contact.id} className={item.stale ? "stale" : ""}><th scope="row">{contact.label}</th><td>{contact.lat.toFixed(3)}</td><td>{contact.lon.toFixed(3)}</td><td>{age(contact.observed_at)}</td><td>{contact.detail}</td><td><button type="button" className="secondary" onClick={() => { setSelected(`${layer}:${contact.id}`); setView({ lat: Math.max(-85, Math.min(85, contact.lat)), lon: contact.lon }); }}>Ver no globo</button>{layer === "cameras" && !review && <> <button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => { const next = await api<Review>("preview", { action: "image", camera_id: contact.id }); if (!mounted.current) return; setReview(next); setApproval(null); setUncertain(false); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now()); })}>Pedir imagem</button></>}</td></tr>)}</tbody></table></div>
-      {item.contacts.length > 100 && <p role="note">Mostrando os 100 primeiros.</p>}
+      <p>{item.contacts.length} contato(s){shown.length !== item.contacts.length ? ` (${shown.length} após o filtro)` : ""}, consultados há {age(item.fetched_at)}{item.stale ? " — dados antigos" : ""}{item.contacts.length >= status.max_contacts ? ` (limitado a ${status.max_contacts})` : ""}.</p>
+      <div className="table-scroll"><table><thead><tr><th scope="col">Nome</th><th scope="col">Latitude</th><th scope="col">Longitude</th><th scope="col">Observado há</th><th scope="col">Detalhe</th><th scope="col">Globo</th></tr></thead><tbody>{shown.slice(0, 100).map(contact => <tr key={contact.id} className={item.stale ? "stale" : ""}><th scope="row">{contact.label}</th><td>{contact.lat.toFixed(3)}</td><td>{contact.lon.toFixed(3)}</td><td>{age(contact.observed_at)}</td><td>{contact.detail}</td><td><button type="button" className="secondary" onClick={() => { setSelected(`${layer}:${contact.id}`); setView({ lat: Math.max(-85, Math.min(85, contact.lat)), lon: contact.lon }); }}>Ver no globo</button>{layer === "cameras" && !review && <> <button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => { const next = await api<Review>("preview", { action: "image", camera_id: contact.id }); if (!mounted.current) return; setReview(next); setApproval(null); setUncertain(false); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now()); })}>Pedir imagem</button></>}</td></tr>)}</tbody></table></div>
+      {shown.length > 100 && <p role="note">Mostrando os 100 primeiros.</p>}
       {layer === "cameras" && Object.entries(pictures).map(([id, picture]) => <figure key={id}><img alt={`Imagem estática da câmera ${item.contacts.find(contact => contact.id === id)?.label ?? id}, obtida há ${age(picture.fetched_at)}`} src={`data:${picture.mime};base64,${picture.base64}`} width={Math.min(picture.width, 480)} /><figcaption>{item.contacts.find(contact => contact.id === id)?.label ?? id} · {picture.width}×{picture.height} · obtida há {age(picture.fetched_at)}. Imagem de terceiros, só na memória; pode mostrar pessoas ou veículos e ser mais antiga que o cadastro.</figcaption></figure>)}</section>; })}
   </section></div>;
 }
