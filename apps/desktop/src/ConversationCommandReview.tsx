@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { finishConversationCommand, type ConversationCommand, type NoteReceipt } from "./core";
 
 const capabilities: Record<string, string> = { notes: "Nota", tasks: "Tarefa", agenda: "Compromisso/lembrete", media: "Volume e mídia", desktop: "Abrir no computador" };
-const actions: Record<string, string> = { create: "Criar", complete: "Concluir", delete: "Excluir", apply: "Alterar agenda", set_volume: "Definir volume", set_mute: "Silenciar/ativar som", key: "Enviar tecla de mídia", session: "Controlar sessão de mídia", open_search: "Abrir busca no YouTube", open_folder: "Abrir pasta", open_download: "Abrir último download", open_site: "Abrir site", open_app: "Abrir aplicativo", screenshot: "Capturar tela", lock_screen: "Bloquear tela" };
+const actions: Record<string, string> = { create: "Criar", complete: "Concluir", reopen: "Reabrir", delete: "Excluir", apply: "Alterar agenda", set_volume: "Definir volume", set_mute: "Silenciar/ativar som", key: "Enviar tecla de mídia", session: "Controlar sessão de mídia", open_search: "Abrir busca no YouTube", open_folder: "Abrir pasta", open_download: "Abrir último download", open_site: "Abrir site", open_app: "Abrir aplicativo", screenshot: "Capturar tela", lock_screen: "Bloquear tela" };
 
 export function ConversationCommandReview({ command, expiresAt, disabled, onFinished }: { command: ConversationCommand; expiresAt: number; disabled: boolean; onFinished: (receipt: NoteReceipt | null) => Promise<void> }) {
   const deadline = expiresAt;
