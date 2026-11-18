@@ -114,3 +114,41 @@ def run_gh(arguments, *, stdin: bytes | None = None, timeout: float = GH_TIMEOUT
     except OSError:
         raise PublishError("Não foi possível executar o GitHub CLI.") from None
     return completed.returncode, completed.stdout[:GH_OUTPUT_LIMIT].decode("utf-8", "replace").strip()
+
+
+CHECK_LIMIT = 50
+_GOOD = {"SUCCESS"}
+_BAD = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
+_NEUTRAL = {"NEUTRAL", "SKIPPED", "STALE"}
+_CHECK_URL = re.compile(r"https://github\.com/[A-Za-z0-9._/#?=&%-]{1,300}")
+
+
+def normalize_checks(rollup) -> dict:
+    """Reduce a `statusCheckRollup` to safe, bounded data. Anything unexpected becomes 'pending'."""
+    if not isinstance(rollup, list):
+        raise ValueError("rollup")
+    items = []
+    for entry in rollup[:CHECK_LIMIT]:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name") if isinstance(entry.get("name"), str) else entry.get("context")
+        if not isinstance(name, str):
+            continue
+        name = "".join(c for c in name if c.isprintable())[:100]
+        if not name:
+            continue
+        if entry.get("__typename") == "StatusContext" or "context" in entry:
+            raw = entry.get("state")
+        else:
+            raw = entry.get("conclusion") if entry.get("status") == "COMPLETED" else None
+        raw = raw.upper() if isinstance(raw, str) else ""
+        state = "success" if raw in _GOOD else "failure" if raw in _BAD else "neutral" if raw in _NEUTRAL else "pending"
+        link = entry.get("detailsUrl") or entry.get("targetUrl")
+        items.append({
+            "name": name,
+            "state": state,
+            "url": link if isinstance(link, str) and _CHECK_URL.fullmatch(link) else None,
+        })
+    counts = {key: sum(1 for item in items if item["state"] == key) for key in ("success", "failure", "pending", "neutral")}
+    overall = "failure" if counts["failure"] else "pending" if counts["pending"] else "success" if counts["success"] else "none"
+    return {"overall": overall, "counts": counts, "items": items, "truncated": len(rollup) > CHECK_LIMIT}

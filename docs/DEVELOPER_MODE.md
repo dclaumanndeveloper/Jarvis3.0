@@ -146,6 +146,10 @@ confirmação, e **nunca escrevem nem repetem nada**:
 - **Local:** commit atual, commits à frente da base e alterações não commitadas.
 - **No GitHub** (só quando você clica nesse botão): se a branch existe no remoto e se está no
   mesmo commit da cópia, e os PRs dessa branch (número, estado, se é rascunho, link).
+  Para cada PR **aberto** (até 3) mostra também os **checks**: resumo (todos passaram, há
+  falhas ou em andamento), a contagem e cada check com estado e link do `github.com`. Falha
+  tem prioridade; conclusão desconhecida conta como pendente, nunca como sucesso; até 50
+  checks. Se não for possível ler, aparece um aviso e **nunca** um verde presumido.
   Usa o mesmo `origin` HTTPS validado e o login do `gh`; erros (sem `gh`, sem login, sem
   rede, remoto inválido) aparecem como aviso, sem derrubar a tela.
 

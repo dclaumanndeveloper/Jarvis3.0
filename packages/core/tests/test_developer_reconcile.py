@@ -47,10 +47,14 @@ class ReconcileTests(PRCase):
         self.assertEqual(remote["errors"], [])
         self.assertEqual(
             remote["pull_requests"],
-            [{"number": 7, "url": PR_URL, "state": "OPEN", "draft": True},
-             {"number": None, "url": None, "state": None, "draft": False}],
+            [{"number": 7, "url": PR_URL, "state": "OPEN", "draft": True,
+              "checks": {"overall": "success", "counts": {"success": 1, "failure": 0, "pending": 0, "neutral": 0},
+                         "items": [{"name": "core", "state": "success", "url": "https://github.com/local/remoto/actions/runs/1"}],
+                         "truncated": False}},
+             {"number": None, "url": None, "state": None, "draft": False, "checks": None}],
         )
-        self.assertEqual([c[0][:2] for c in self.fake.calls], [["pr", "list"]])
+        self.assertEqual([c[0][:2] for c in self.fake.calls], [["pr", "list"], ["pr", "view"]])
+        self.assertEqual(self.fake.calls[1][0][:3], ["pr", "view", "7"])
         self.assertEqual(self.snapshot(), before)
 
     def test_remote_check_sees_a_branch_that_differs_or_is_missing(self):
@@ -104,3 +108,84 @@ class ReconcileTests(PRCase):
         self.assertEqual(result["commits_ahead"], 1)
         # nothing in memory (reviews, proposals, runs, commits) survives; the session file is enough.
         self.assertEqual((fresh.status()["runs"], fresh.status()["commits"], fresh.status()["proposals"]), ([], [], []))
+
+
+def _rollup(*entries):
+    return 0, json.dumps({"statusCheckRollup": list(entries)})
+
+
+def _run(name, status="COMPLETED", conclusion=None, url="https://github.com/local/remoto/actions/runs/2"):
+    return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion, "detailsUrl": url}
+
+
+class ChecksTests(PRCase):
+    def checks(self):
+        remote = self.mode.prepare("reconcile", {"session_id": self.session["id"], "remote": True})["remote"]
+        return remote, remote["pull_requests"][0]["checks"]
+
+    def open_pr(self, number=7, state="OPEN"):
+        self.fake.listing = (0, json.dumps([{"number": number, "url": PR_URL, "state": state, "isDraft": True}]))
+
+    def test_checks_are_summarised_and_any_failure_wins(self):
+        self.open_pr()
+        self.fake.rollup = _rollup(
+            _run("core (ubuntu)", conclusion="SUCCESS"),
+            _run("core (windows)", conclusion="FAILURE"),
+            _run("rust", status="IN_PROGRESS"),
+            _run("docs", conclusion="SKIPPED"),
+            _run("odd", conclusion="SOMETHING_NEW"),
+            {"__typename": "StatusContext", "context": "ci/legado", "state": "ERROR", "targetUrl": "https://github.com/local/remoto/x"},
+            {"__typename": "StatusContext", "context": "ci/outro", "state": "PENDING", "targetUrl": "https://evil.example/x"},
+        )
+        remote, checks = self.checks()
+        self.assertEqual(remote["errors"], [])
+        self.assertEqual(checks["overall"], "failure")
+        self.assertEqual(checks["counts"], {"success": 1, "failure": 2, "pending": 3, "neutral": 1})
+        states = {item["name"]: item["state"] for item in checks["items"]}
+        self.assertEqual(states["odd"], "pending", "unknown conclusions are never reported as success")
+        self.assertEqual(states["ci/legado"], "failure")
+        self.assertIsNone(next(i for i in checks["items"] if i["name"] == "ci/outro")["url"], "only github.com links")
+
+    def test_overall_pending_success_and_none(self):
+        self.open_pr()
+        self.fake.rollup = _rollup(_run("a", conclusion="SUCCESS"), _run("b", status="QUEUED"))
+        self.assertEqual(self.checks()[1]["overall"], "pending")
+        self.fake.rollup = _rollup(_run("a", conclusion="SUCCESS"), _run("b", conclusion="NEUTRAL"))
+        self.assertEqual(self.checks()[1]["overall"], "success")
+        self.fake.rollup = _rollup()
+        self.assertEqual(self.checks()[1]["overall"], "none")
+
+    def test_names_are_bounded_entries_without_names_are_skipped_and_the_list_is_capped(self):
+        self.open_pr()
+        self.fake.rollup = _rollup(
+            _run("x" * 300, conclusion="SUCCESS"), _run("a\x00b\x1bc", conclusion="SUCCESS"),
+            {"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS"}, "lixo", 5, None,
+            *[_run(f"c{i}", conclusion="SUCCESS") for i in range(60)],
+        )
+        _, checks = self.checks()
+        # Only the first 50 raw entries are read; 4 of them are invalid and skipped.
+        self.assertEqual(len(checks["items"]), 46)
+        self.assertTrue(checks["truncated"])
+        self.assertEqual(len(checks["items"][0]["name"]), 100)
+        self.assertEqual(checks["items"][1]["name"], "abc")
+
+    def test_only_open_pull_requests_get_their_checks_read(self):
+        for state in ("CLOSED", "MERGED"):
+            self.open_pr(state=state)
+            self.fake.calls.clear()
+            _, checks = self.checks()
+            self.assertIsNone(checks)
+            self.assertEqual([c[0][:2] for c in self.fake.calls], [["pr", "list"]])
+
+    def test_a_failing_read_is_reported_not_raised_and_never_shown_as_green(self):
+        self.open_pr()
+        for bad in ((1, ""), (0, "not json"), (0, json.dumps({"statusCheckRollup": "x"})), (0, json.dumps([1]))):
+            self.fake.rollup = bad
+            remote, checks = self.checks()
+            self.assertIsNone(checks)
+            self.assertTrue(any("checks do PR 7" in m for m in remote["errors"]), bad)
+
+    def test_normalizer_rejects_non_lists(self):
+        with self.assertRaises(ValueError):
+            publish.normalize_checks({"a": 1})
+        self.assertEqual(publish.normalize_checks([])["overall"], "none")
