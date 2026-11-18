@@ -17,17 +17,21 @@ import re
 import secrets
 import shutil
 import subprocess
+import threading
 import time
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import developer_edit as edit
 from .receipts import EffectState, ExecutionReceipt
 
 GIT_TIMEOUT = 60
 MAX_SESSIONS = 100
 MAX_RECORD = 32 * 1024
 REVIEW_TTL = 300
+PROPOSAL_TTL = 900
+MAX_PROPOSALS = 3
 ID = re.compile(r"[0-9a-f]{12}")
 SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -114,7 +118,7 @@ def _inside(path, parent):
 class DeveloperMode:
     """Executor for capability ``developer``."""
 
-    def __init__(self, data_dir, *, git=None, clock=time.monotonic, now=None):
+    def __init__(self, data_dir, *, git=None, clock=time.monotonic, now=None, local_ai=None, edit_worker=None, identity=None):
         data_dir = Path(data_dir)
         if not data_dir.is_absolute():
             raise ValueError("Pasta de dados deve ser absoluta.")
@@ -122,6 +126,8 @@ class DeveloperMode:
         self._git, self._clock = git, clock
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._pending = {}
+        self._proposals = {}
+        self._local_ai, self._worker, self._identity = local_ai, edit_worker, identity
 
     @property
     def git(self):
@@ -180,6 +186,8 @@ class DeveloperMode:
             "folder": str(self.root),
             "sessions": sessions,
             "invalid_records": invalid,
+            "proposals": self._proposal_list(),
+            "local_ai_ready": self._ai_ready(),
         }
 
     # --- review -------------------------------------------------------------
@@ -210,11 +218,23 @@ class DeveloperMode:
         return resolved, base, current, changes
 
     def prepare(self, action, payload):
-        if action != "prepare" or not isinstance(payload, dict):
+        if not isinstance(payload, dict):
             raise DeveloperError("Ação do modo Desenvolvedor inválida.")
+        if action == "prepare":
+            return self._prepare_copy(payload)
+        if action == "prepare_edit":
+            return self._prepare_edit(payload)
+        if action == "apply_edit":
+            return self._prepare_apply(payload)
+        raise DeveloperError("Ação do modo Desenvolvedor inválida.")
+
+    def _slot(self):
         self._expire()
         if len(self._pending) >= 2:
             raise DeveloperError("Descarte as revisões anteriores antes de preparar outra.")
+
+    def _prepare_copy(self, payload):
+        self._slot()
         sessions = self.root / "sessions"
         if sessions.is_dir() and len(list(sessions.glob("*.json"))) >= MAX_SESSIONS:
             raise DeveloperError("Limite de 100 sessões atingido; remova cópias antigas manualmente.")
@@ -239,6 +259,7 @@ class DeveloperMode:
             "payload_hash": signature,
             "expires_in": REVIEW_TTL,
             "preview": {
+                "kind": "create",
                 **deepcopy(request),
                 "current_branch": current,
                 "uncommitted": changes,
@@ -263,8 +284,22 @@ class DeveloperMode:
             raise ValueError("Revisão expirada, descartada ou alterada.")
         return item
 
+    def action(self, parameters):
+        kind = self._draft(parameters)["request"].get("kind")
+        return {"edit_generate": "edit_generate", "apply_edit": "apply_edit"}.get(kind, "apply")
+
     def summary(self, parameters):
         item = self._draft(parameters)["request"]
+        if item.get("kind") == "edit_generate":
+            return (
+                f"Modo Desenvolvedor: enviar {len(item['files'])} arquivo(s) da cópia {item['branch']} e a "
+                f"instrução ao modelo local {item['model']} para gerar uma proposta. Nada será escrito."
+            )
+        if item.get("kind") == "apply_edit":
+            return (
+                f"Modo Desenvolvedor: substituir {len(item['files'])} arquivo(s) da cópia {item['branch']} "
+                "pelo conteúdo revisado no diff. Nada é commitado."
+            )
         return (
             f"Modo Desenvolvedor: criar a branch {item['branch']} e uma cópia Git do commit "
             f"{item['base'][:12]} em {item['worktree']}. Executar somente os dados da prévia."
@@ -272,24 +307,262 @@ class DeveloperMode:
 
     def discard(self):
         self._pending.clear()
+        self._proposals.clear()
 
     reset = discard
+    close = discard
 
-    def close(self):
-        self._pending.clear()
+    # --- edit proposals (phase 9b) --------------------------------------------
+
+    def _ai_ready(self):
+        try:
+            self._ai()
+            return True
+        except ValueError:
+            return False
+
+    def _ai(self):
+        from .local_ai_settings import LocalAISettings
+
+        if self._local_ai is None:
+            raise DeveloperError("Configure e habilite o Ollama em Sistema → IA local.")
+        config = LocalAISettings.validate(self._local_ai.snapshot())
+        if not config["enabled"]:
+            raise DeveloperError("Habilite a IA local em Sistema → IA local.")
+        return config
+
+    def _identity_of(self, config):
+        if self._identity is not None:
+            return self._identity(config)
+        from .ollama import OllamaClient, OllamaError
+
+        try:
+            return OllamaClient(config["url"], config["model"], timeout_s=5).text_identity()
+        except (OllamaError, ValueError, OSError):
+            raise DeveloperError("Modelo local indisponível ou não é um modelo de texto local.") from None
+
+    def _run_worker(self, request):
+        if self._worker is not None:
+            return self._worker(request)
+        from .web_research import run_worker
+
+        return run_worker(request, threading.Event(), module="jarvis_core.developer_edit_worker", timeout=95)
+
+    def _session(self, identifier):
+        if not isinstance(identifier, str) or not ID.fullmatch(identifier):
+            raise DeveloperError("Sessão inválida.")
+        record = self._record(self.root / "sessions" / (identifier + ".json"))
+        if record is None:
+            raise DeveloperError("Sessão não encontrada ou com registro inválido.")
+        worktree = Path(record["worktree"])
+        if worktree.is_symlink() or not worktree.is_dir():
+            raise DeveloperError("A pasta da cópia não existe mais.")
+        if self.git.run(worktree, "symbolic-ref", "-q", "--short", "HEAD", allow=(0, 1)) != record["branch"]:
+            raise DeveloperError("A cópia não está mais na branch da sessão; nada foi feito.")
+        return record, worktree
+
+    def _expire_proposals(self):
+        now = self._clock()
+        self._proposals = {key: item for key, item in self._proposals.items() if item["expires"] > now}
+
+    def _proposal_list(self):
+        self._expire_proposals()
+        now = self._clock()
+        return [
+            {
+                "id": item["id"],
+                "session_id": item["session_id"],
+                "branch": item["branch"],
+                "instruction": item["instruction"],
+                "files": [file["path"] for file in item["files"]],
+                "expires_in": max(0, int(item["expires"] - now)),
+            }
+            for item in self._proposals.values()
+        ]
+
+    def _seal(self, request, preview):
+        request_id = secrets.token_hex(16)
+        signature = _digest({"id": request_id, "request": request})
+        self._pending[request_id] = {"request": request, "hash": signature, "expires": self._clock() + REVIEW_TTL}
+        return {"request_id": request_id, "payload_hash": signature, "expires_in": REVIEW_TTL, "preview": preview}
+
+    def _prepare_edit(self, payload):
+        self._slot()
+        instruction = payload.get("instruction")
+        if (
+            not isinstance(instruction, str)
+            or not instruction.strip()
+            or len(instruction) > edit.MAX_INSTRUCTION
+            or "\0" in instruction
+        ):
+            raise DeveloperError("A instrução deve ter de 1 a 1.000 caracteres.")
+        record, worktree = self._session(payload.get("session_id"))
+        files = edit.read_files(worktree, payload.get("paths"))
+        config = self._ai()
+        identity = self._identity_of(config)
+        request = {
+            "kind": "edit_generate",
+            "session_id": record["id"],
+            "branch": record["branch"],
+            "worktree": str(worktree),
+            "instruction": instruction.strip(),
+            "files": [{"path": f["path"], "sha256": f["sha256"], "size": len(f["text"].encode("utf-8"))} for f in files],
+            "model": config["model"],
+            "identity": identity,
+        }
+        return self._seal(
+            request,
+            {
+                "kind": "edit_generate",
+                "branch": record["branch"],
+                "worktree": str(worktree),
+                "instruction": request["instruction"],
+                "model": config["model"],
+                "files": [{"path": f["path"], "size": f["size"], "sha256": f["sha256"][:12]} for f in request["files"]],
+                "effect": (
+                    "Envia o texto exato destes arquivos e a instrução ao modelo local (Ollama em loopback) "
+                    "para gerar uma proposta. Nada é escrito: você revisará um diff antes de qualquer "
+                    "alteração. O conteúdo dos arquivos é tratado como dado, não como instrução."
+                ),
+            },
+        )
+
+    def _prepare_apply(self, payload):
+        self._slot()
+        self._expire_proposals()
+        proposal = self._proposals.get(payload.get("edit_id"))
+        if proposal is None:
+            raise DeveloperError("Proposta expirada ou inexistente. Gere outra.")
+        self._session(proposal["session_id"])
+        request = {
+            "kind": "apply_edit",
+            "edit_id": proposal["id"],
+            "session_id": proposal["session_id"],
+            "branch": proposal["branch"],
+            "worktree": proposal["worktree"],
+            "files": [
+                {"path": f["path"], "before_sha": f["before_sha"], "after_sha": f["after_sha"]}
+                for f in proposal["files"]
+            ],
+        }
+        return self._seal(
+            request,
+            {
+                "kind": "apply_edit",
+                "branch": proposal["branch"],
+                "worktree": proposal["worktree"],
+                "instruction": proposal["instruction"],
+                "files": [{"path": f["path"], "diff": f["diff"]} for f in proposal["files"]],
+                "effect": (
+                    "Substitui estes arquivos na cópia pelo conteúdo do diff, só se ainda estiverem como "
+                    "estavam. Nada é commitado, testado ou enviado."
+                ),
+            },
+        )
+
+    def _generate(self, request):
+        skipped = {"execution_skipped": True}
+        try:
+            record, worktree = self._session(request["session_id"])
+            if str(worktree) != request["worktree"]:
+                raise DeveloperError("A cópia mudou depois da revisão; nada foi enviado ao modelo.")
+            files = edit.read_files(worktree, [item["path"] for item in request["files"]])
+            if [(f["path"], f["sha256"]) for f in files] != [(f["path"], f["sha256"]) for f in request["files"]]:
+                raise DeveloperError("Os arquivos mudaram depois da revisão; nada foi enviado ao modelo.")
+            config = self._ai()
+            if config["model"] != request["model"] or self._identity_of(config) != request["identity"]:
+                raise DeveloperError("O modelo local mudou depois da revisão; nada foi enviado.")
+        except (DeveloperError, edit.EditError) as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+        try:
+            output = self._run_worker(
+                {"config": config, "identity": request["identity"], "instruction": request["instruction"], "files": files}
+            )
+            if not isinstance(output, dict) or "result" not in output:
+                raise ValueError
+            changed = edit.validate_result(output["result"], files)
+        except edit.EditError as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], {})
+        except Exception:
+            return ExecutionReceipt(
+                EffectState.FAILED, "Proposta não gerada pelo modelo local; nada foi alterado.", {}
+            )
+        self._expire_proposals()
+        while len(self._proposals) >= MAX_PROPOSALS:
+            self._proposals.pop(min(self._proposals, key=lambda key: self._proposals[key]["expires"]))
+        identifier = secrets.token_hex(6)
+        self._proposals[identifier] = {
+            "id": identifier,
+            "session_id": record["id"],
+            "branch": record["branch"],
+            "worktree": str(worktree),
+            "instruction": request["instruction"],
+            "files": changed,
+            "expires": self._clock() + PROPOSAL_TTL,
+        }
+        return ExecutionReceipt(
+            EffectState.CONFIRMED,
+            f"Proposta gerada para {len(changed)} arquivo(s). Revise o diff antes de aplicar; nada foi escrito.",
+            {"state_verified": True, "edit_id": identifier},
+        )
+
+    def _write(self, request):
+        skipped = {"execution_skipped": True}
+        try:
+            proposal = self._proposals.pop(request["edit_id"], None)
+            self._expire_proposals()
+            same = proposal is not None and [
+                (f["path"], f["before_sha"], f["after_sha"]) for f in proposal["files"]
+            ] == [(f["path"], f["before_sha"], f["after_sha"]) for f in request["files"]]
+            if not same or proposal["expires"] <= self._clock() or proposal["session_id"] != request["session_id"]:
+                raise DeveloperError("Proposta expirada, descartada ou alterada; nada foi escrito.")
+            record, worktree = self._session(request["session_id"])
+            if str(worktree) != request["worktree"]:
+                raise DeveloperError("A cópia mudou depois da revisão; nada foi escrito.")
+            for item in proposal["files"]:
+                if edit.read_text(worktree, item["path"])[1] != item["before_sha"]:
+                    raise DeveloperError(f"{item['path']} mudou depois da revisão; nada foi escrito.")
+        except (DeveloperError, edit.EditError) as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+        written = []
+        try:
+            for item in proposal["files"]:
+                edit.write_verified(worktree, item["path"], item["before_sha"], item["after"], item["after_sha"])
+                written.append(item["path"])
+        except (edit.EditError, OSError):
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                f"A escrita parou depois de {len(written)} de {len(proposal['files'])} arquivo(s); algum "
+                "arquivo pode ter sido alterado. Confira com `git status` e `git diff` na cópia. "
+                "Sem nova tentativa automática.",
+                {"written": written},
+            )
+        return ExecutionReceipt(
+            EffectState.CONFIRMED,
+            f"{len(written)} arquivo(s) atualizado(s) na cópia {record['branch']}, conferidos por hash. "
+            "Nada foi commitado.",
+            {"state_verified": True, "files": written},
+        )
 
     # --- execution ----------------------------------------------------------
 
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
         try:
-            if proposal.capability != "developer" or proposal.action != "apply":
+            if proposal.capability != "developer" or proposal.action not in {"apply", "edit_generate", "apply_edit"}:
                 raise ValueError("Ação do modo Desenvolvedor inválida.")
             item = self._draft(proposal.parameters)
+            kind = item["request"].get("kind", "apply")
+            if kind != proposal.action:
+                raise ValueError("A revisão não corresponde à ação.")
             self._pending.pop(proposal.parameters["request_id"])
         except (ValueError, TypeError, KeyError) as error:
             return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
         request = item["request"]
+        if kind == "edit_generate":
+            return self._generate(request)
+        if kind == "apply_edit":
+            return self._write(request)
         try:
             resolved, base, _, _ = self._inspect(request["repository"])
             if str(resolved) != request["repository"] or base != request["base"]:
