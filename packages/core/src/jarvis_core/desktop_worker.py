@@ -16,7 +16,17 @@ import time
 import zlib
 from pathlib import Path
 
-from .desktop import APPS, CLOSABLE, FOLDERS, POWER_DELAYS, safe_download, site_url, user_folder
+from .desktop import (
+    APPS,
+    CLOSABLE,
+    FOLDERS,
+    POWER_DELAYS,
+    SLEEP_ACTIONS,
+    SLEEP_DELAY,
+    safe_download,
+    site_url,
+    user_folder,
+)
 
 _STATE = {"applied": False}
 
@@ -241,6 +251,53 @@ def power(action, *, run=subprocess.run, system_root=None):
     return {"ok": True}
 
 
+_HIBERNATE_CODE = (
+    "import subprocess, sys, time\n"
+    "time.sleep(float(sys.argv[2]))\n"
+    "subprocess.run([sys.argv[1], '/h'], shell=False, check=False)\n"
+)
+_SUSPEND_CODE = (
+    "import ctypes, sys, time\n"
+    "time.sleep(float(sys.argv[1]))\n"
+    "ctypes.WinDLL('powrprof').SetSuspendState(False, False, False)\n"
+)
+
+
+def sleep_system(action, *, popen=subprocess.Popen, system_root=None, python=None):
+    """Hibernate or suspend a few seconds from now, from a detached helper.
+
+    The helper is started with fixed code and fixed arguments (no shell, nothing from the request) so
+    this worker can answer, and the core can record the receipt, before the computer goes down. A
+    refusal to start the helper means nothing was scheduled. Whether Windows then hibernates or sleeps
+    is not observable from here.
+    """
+    if action not in SLEEP_ACTIONS:
+        raise ValueError("Pedido inválido.")
+    if action == "hibernate":
+        root = Path(system_root or os.environ.get("SystemRoot", r"C:\Windows"))
+        tool = root / "System32" / "shutdown.exe"
+        if not tool.is_file():
+            raise OSError("shutdown.exe")
+        arguments = ["-c", _HIBERNATE_CODE, str(tool), str(SLEEP_DELAY)]
+    else:
+        arguments = ["-c", _SUSPEND_CODE, str(SLEEP_DELAY)]
+    command = [python or sys.executable, *arguments]
+    detached = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    _STATE["applied"] = True
+    try:
+        try:
+            popen(command, shell=False, close_fds=True, creationflags=detached | 0x01000000, stdin=subprocess.DEVNULL,
+                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # CREATE_BREAKAWAY_FROM_JOB
+        except OSError:
+            # Some job objects forbid breakaway; the helper may then end with this worker.
+            popen(command, shell=False, close_fds=True, creationflags=detached, stdin=subprocess.DEVNULL,
+                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        _STATE["applied"] = False
+        raise
+    return {"ok": True}
+
+
 def _query_trash():
     import ctypes
     from ctypes import wintypes
@@ -302,6 +359,8 @@ def operate(value):
         and value["action"] in POWER_DELAYS
     ):
         return power(value["action"])
+    if isinstance(value, dict) and set(value) == {"action"} and value["action"] in SLEEP_ACTIONS:
+        return sleep_system(value["action"])
     if value == {"action": "trash_status"}:
         return {"ok": True, **_query_trash()}
     if (
