@@ -1,8 +1,8 @@
-# Modo Desenvolvedor (fases 9a–9c): cópia Git isolada, edição revisada e testes
+# Modo Desenvolvedor (fases 9a–9d): cópia Git isolada, edição, testes e commit local
 
 Em **Desenvolvedor**, o Jarvis prepara uma cópia de trabalho (`git worktree`) de um
 repositório seu em uma **branch nova** `jarvis/dev-<id>`. É o primeiro degrau do modo
-Desenvolvedor do 2.0; as próximas etapas (commit, push e PR) ainda
+Desenvolvedor do 2.0; as próximas etapas (push e PR rascunho) ainda
 **não** existem e estão em [paridade](CAPABILITY_PARITY.md).
 
 ## Fluxo
@@ -64,6 +64,31 @@ interpretador, o alvo e o limite.
   códigos (uso, interrupção, nenhum teste) são `failed` com a saída; estourar o prazo é
   `uncertain`, pois o código pode ter causado efeitos fora da cópia, e **nunca** é repetido.
 - As últimas 5 execuções ficam só em memória e somem ao reiniciar ou restaurar um backup.
+
+## Commit local na cópia (9d)
+
+**Fazer commit** cria **um** commit local na branch da cópia, com confirmação própria. A
+revisão mostra a mensagem, o autor, a base, a lista de arquivos e o **diff completo** de
+tudo o que será commitado; nada é enviado a lugar nenhum (sem push, sem rede).
+
+- **O que entra:** todas as alterações de texto da cópia, as já em stage, as não rastreadas
+  e as remoções (até 50 arquivos, 1 MB cada, diff total até 60 KB). Arquivos ignorados pelo
+  `.gitignore` ficam de fora. Se nada mudou, não há o que commitar.
+- **Recusado:** nomes de segredo (`.env*`, `id_rsa*`, `*.pem`, `*.key`, `credentials*`,
+  `.npmrc`, `.netrc`…), binários, não UTF-8, links simbólicos, repositórios aninhados, nomes
+  com caracteres de controle e mudanças de tipo. A mensagem tem de 1 a 2.000 caracteres,
+  primeira linha até 100, sem caracteres de controle; é gravada **literalmente**.
+- **Autor fixo:** `Jarvis (modo Desenvolvedor) <jarvis-dev@localhost.invalid>`. A
+  configuração de identidade do Git do usuário não é lida (o ambiente do Git é mínimo); o
+  usuário pode reescrever o autor depois, ao publicar.
+- **Execução:** sem shell, `--no-verify` e `--no-gpg-sign`, hooks do repositório desligados.
+  Antes de commitar, relê a cópia: se algum arquivo, o HEAD, a branch ou o conjunto de
+  alterações mudou desde a revisão, **nada é commitado**. Confere o que foi para o stage e,
+  depois, o pai, a mensagem e a árvore limpa.
+- **Recibos:** `confirmed` só com tudo conferido (guarda o hash do commit). Recusa do Git
+  antes de existir commit é `failed` e o stage é desfeito (`git reset`); interrupção ou
+  verificação final divergente é `uncertain` e **nunca** é repetida.
+- O histórico dos commits do app fica só em memória (últimos 10); o Git é a fonte de verdade.
 
 ## Limites e segurança
 
