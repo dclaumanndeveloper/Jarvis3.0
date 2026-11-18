@@ -4,8 +4,9 @@ import { confirmNote, type NoteProposal } from "./core";
 
 type Manifest = { name: string; version: string; description: string; author: string; permissions: string[]; commands: { name: string; description: string; parameters: { name: string; type: string; required: boolean; description: string }[] }[] };
 type Item = { id: string; state: "new" | "approved" | "changed" | "invalid" | "missing"; reason: string; sha256: string | null; size: number | null; manifest: Manifest | null };
-type Status = { folder: string; plugins: Item[]; ignored_files: number; approvals_ok: boolean; limits: { max_source: number; max_approved: number }; permissions: Record<string, string> };
-type Preview = { kind: "approve" | "revoke"; name: string; effect: string; sha256?: string; size?: number; manifest?: Manifest; permission_labels?: Record<string, string>; source?: string; replaces?: boolean };
+type Result = { plugin: string; command: string; seconds: number | null; ok: boolean; truncated: boolean; at: string; output: string; error: string };
+type Status = { results: Result[]; busy: boolean; folder: string; plugins: Item[]; ignored_files: number; approvals_ok: boolean; limits: { max_source: number; max_approved: number }; permissions: Record<string, string> };
+type Preview = { kind: "approve" | "revoke" | "call"; command?: string; description?: string; arguments?: Record<string, unknown>; timeout?: number; name: string; effect: string; sha256?: string; size?: number; manifest?: Manifest; permission_labels?: Record<string, string>; source?: string; replaces?: boolean };
 type Review = { request_id: string; payload_hash: string; expires_in: number; preview: Preview };
 
 const stateLabel: Record<Item["state"], string> = { new: "Não aprovado", approved: "Aprovado", changed: "Alterado depois da aprovação", invalid: "Inválido", missing: "Arquivo ausente" };
@@ -15,6 +16,7 @@ export function Plugins() {
   const [review, setReview] = useState<Review | null>(null), [approval, setApproval] = useState<NoteProposal | null>(null);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [notice, setNotice] = useState("");
   const [deadline, setDeadline] = useState(0), [now, setNow] = useState(Date.now);
+  const [inputs, setInputs] = useState<Record<string, string>>({});
   const mounted = useRef(false);
   const api = <T,>(action: string, parameters: object = {}) => invoke<T>("plugins", { action, parameters });
 
@@ -28,23 +30,42 @@ export function Plugins() {
   }
   useEffect(() => { mounted.current = true; void refresh(); const timer = setInterval(() => setNow(Date.now()), 1000); return () => { mounted.current = false; clearInterval(timer); }; }, []);
 
+  function argumentsFor(item: Item, command: Manifest["commands"][number]) {
+    const values: Record<string, unknown> = {};
+    for (const parameter of command.parameters) {
+      const raw = inputs[`${item.id}.${command.name}.${parameter.name}`] ?? "";
+      if (parameter.type === "bool") values[parameter.name] = raw === "true";
+      else if (raw === "" && !parameter.required) continue;
+      else if (parameter.type === "int") values[parameter.name] = raw.trim() === "" ? Number.NaN : Number(raw);
+      else if (parameter.type === "float") values[parameter.name] = raw.trim() === "" ? Number.NaN : Number(raw);
+      else values[parameter.name] = raw;
+    }
+    return values;
+  }
   function startReview(next: Review) { setReview(next); setApproval(null); setUncertain(false); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now()); }
   const expired = !!review && now > deadline;
 
   return <div className="view-grid"><section className="wide plugins" aria-labelledby="plugins-title">
     <h2 id="plugins-title">Plugins — código de terceiros, aprovado arquivo a arquivo</h2>
-    <p>Um plugin é um arquivo <code>.py</code> que <strong>você</strong> coloca na pasta de plugins. O Jarvis nunca baixa nem instala plugins e <strong>não executa nada ao listar ou aprovar</strong>: lê o arquivo e o manifesto <code>PLUGIN</code> sem importá-lo. Aprovar autoriza <em>aquele arquivo exato</em> (pelo hash); qualquer alteração anula a aprovação. Esta etapa só aprova; a execução vem depois, com confirmação a cada chamada. Plugins rodam como o seu usuário: <strong>não há sandbox contra código malicioso</strong>.</p>
+    <p>Um plugin é um arquivo <code>.py</code> que <strong>você</strong> coloca na pasta de plugins. O Jarvis nunca baixa nem instala plugins e <strong>não executa nada ao listar ou aprovar</strong>: lê o arquivo e o manifesto <code>PLUGIN</code> sem importá-lo. Aprovar autoriza <em>aquele arquivo exato</em> (pelo hash); qualquer alteração anula a aprovação. Cada execução tem a própria revisão e confirmação, com os argumentos à mostra. Plugins rodam como o seu usuário: <strong>não há sandbox contra código malicioso</strong>.</p>
     {notice && <p role="status">{notice}</p>}
     {status && <>
       <p>Pasta: <code>{status.folder}</code> (arquivos de até {Math.round(status.limits.max_source / 1024)} KB, para poderem ser lidos por inteiro).{status.ignored_files > 0 ? ` ${status.ignored_files} arquivo(s) ignorado(s) por nome ou tipo.` : ""}</p>
       {!status.approvals_ok && <p role="alert">O arquivo de aprovações está inválido: <strong>todos os plugins ficam negados</strong>. Corrija ou apague <code>plugin_approvals.json</code> na pasta de dados.</p>}
       {status.plugins.length === 0 ? <p>Nenhum plugin encontrado na pasta.</p> : <ul className="profile-list">{status.plugins.map(item => <li key={item.id}><span><strong>{item.manifest?.name || item.id}</strong> <code>{item.id}.py</code> · {stateLabel[item.state]}{item.sha256 ? ` · ${item.sha256.slice(0, 12)}` : ""}<br /><small>{item.manifest ? `${item.manifest.description || "Sem descrição"} · ${item.manifest.commands.length} comando(s) · permissões: ${item.manifest.permissions.length ? item.manifest.permissions.map(p => status.permissions[p] ?? p).join("; ") : "nenhuma"}` : item.reason}</small></span>
+        {item.state === "approved" && item.manifest && item.manifest.commands.map(command => <form key={command.name} onSubmit={event => { event.preventDefault(); void run(async () => { const next = await api<Review>("preview", { action: "call", name: item.id, command: command.name, arguments: argumentsFor(item, command) }); if (mounted.current) startReview(next); }); }}>
+          <fieldset disabled={busy || !!review || status.busy}><legend><code>{command.name}</code> — {command.description || "sem descrição"}</legend>
+            {command.parameters.map(parameter => <label key={parameter.name}>{parameter.name} ({parameter.type}{parameter.required ? "" : ", opcional"}){parameter.description ? ` — ${parameter.description}` : ""}
+              {parameter.type === "bool" ? <input type="checkbox" checked={inputs[`${item.id}.${command.name}.${parameter.name}`] === "true"} onChange={event => setInputs({ ...inputs, [`${item.id}.${command.name}.${parameter.name}`]: String(event.target.checked) })} /> : <input value={inputs[`${item.id}.${command.name}.${parameter.name}`] ?? ""} maxLength={2000} inputMode={parameter.type === "str" ? "text" : "decimal"} onChange={event => setInputs({ ...inputs, [`${item.id}.${command.name}.${parameter.name}`]: event.target.value })} />}</label>)}
+            <button type="submit">Revisar execução</button></fieldset></form>)}
         {(item.state === "new" || item.state === "changed") && item.manifest && <button type="button" disabled={busy || !!review} onClick={() => void run(async () => { const next = await api<Review>("preview", { action: "approve", name: item.id }); if (mounted.current) startReview(next); })}>Revisar código e aprovar</button>}
         {(item.state === "approved" || item.state === "changed" || item.state === "missing") && <button type="button" className="secondary" disabled={busy || !!review} onClick={() => void run(async () => { const next = await api<Review>("preview", { action: "revoke", name: item.id }); if (mounted.current) startReview(next); })}>Revogar aprovação</button>}</li>)}</ul>}</>}
-    {review && <aside className="proposal" aria-label="Revisão de plugin"><h3>{review.preview.kind === "approve" ? `Aprovar ${review.preview.name}` : `Revogar ${review.preview.name}`}</h3>
+    {status && status.results.length > 0 && <><h3>Últimos resultados (dados do plugin, não confiáveis)</h3>{status.results.map(item => <details key={item.at + item.command}><summary>{item.plugin}.{item.command} · {item.ok ? "devolveu um resultado" : "falhou"}{item.seconds !== null ? ` · ${item.seconds} s` : ""}</summary>{item.error && <p role="alert">{item.error}</p>}<pre className="diff" tabIndex={0}>{item.output}</pre></details>)}</>}
+    {review && <aside className="proposal" aria-label="Revisão de plugin"><h3>{review.preview.kind === "approve" ? `Aprovar ${review.preview.name}` : review.preview.kind === "call" ? `Executar ${review.preview.name}.${review.preview.command}` : `Revogar ${review.preview.name}`}</h3>
       {review.preview.kind === "approve" && review.preview.manifest && <><dl><dt>Hash SHA-256</dt><dd><code>{review.preview.sha256}</code></dd><dt>Tamanho</dt><dd>{review.preview.size} bytes</dd><dt>Permissões declaradas</dt><dd>{Object.values(review.preview.permission_labels ?? {}).join("; ") || "nenhuma"}</dd><dt>Comandos</dt><dd><ul>{review.preview.manifest.commands.map(command => <li key={command.name}><code>{command.name}</code>({command.parameters.map(p => `${p.name}: ${p.type}${p.required ? "" : "?"}`).join(", ")}) — {command.description}</li>)}</ul></dd></dl>
         {review.preview.replaces && <p role="alert">Já havia uma aprovação para outra versão deste arquivo; ela será substituída.</p>}
         <h4>Código-fonte completo</h4><pre className="diff" tabIndex={0}>{review.preview.source}</pre></>}
+      {review.preview.kind === "call" && <><p role="alert"><strong>Isto executa o código do plugin no seu computador.</strong></p><dl><dt>Plugin</dt><dd>{review.preview.name} <code>{review.preview.sha256?.slice(0, 12)}</code></dd><dt>Comando</dt><dd><code>{review.preview.command}</code> — {review.preview.description}</dd><dt>Argumentos</dt><dd><pre className="diff" tabIndex={0}>{JSON.stringify(review.preview.arguments, null, 2)}</pre></dd><dt>Permissões declaradas</dt><dd>{Object.values(review.preview.permission_labels ?? {}).join("; ") || "nenhuma"}</dd><dt>Prazo</dt><dd>{review.preview.timeout} s</dd></dl></>}
       <p>{review.preview.effect}</p>
       <p>{expired ? "Revisão expirada. Descarte e prepare outra." : `Validade aproximada: ${Math.max(0, Math.ceil((deadline - now) / 1000))} segundos.`}</p>
       {!approval && <button disabled={busy || expired || uncertain} onClick={() => void run(async () => { const next = await api<NoteProposal>("propose", { request_id: review.request_id, payload_hash: review.payload_hash }); if (mounted.current) setApproval(next); })}>Preparar confirmação</button>}
