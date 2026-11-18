@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { nearest, project, rotate, toLimb, unproject, validRing, type View } from "./globeMath";
+import { clampZoom, nearest, project, rotate, toLimb, unproject, validRing, type View } from "./globeMath";
 
 export type GlobeContact = { key: string; layer: string; id: string; label: string; lat: number; lon: number; stale: boolean };
-type Props = { contacts: GlobeContact[]; view: View; onView: (view: View) => void; selected: string | null; onSelect: (key: string | null) => void; center?: [number, number] | null; picking?: boolean; onPick?: (lat: number, lon: number) => void };
+type Props = { contacts: GlobeContact[]; view: View; onView: (view: View) => void; selected: string | null; onSelect: (key: string | null) => void; center?: [number, number] | null; picking?: boolean; zoom?: number; onZoom?: (zoom: number) => void; onPick?: (lat: number, lon: number) => void };
 
 const colors: Record<string, string> = { earthquakes: "#ff6b6b", satellites: "#ffd166", flights: "#6ee7ff", ships: "#7bd88f", traffic: "#c792ea", cameras: "#ffb86c" };
 
-export function Globe({ contacts, view, onView, selected, onSelect, center: chosen = null, picking = false, onPick }: Props) {
+export function Globe({ contacts, view, onView, selected, onSelect, center: chosen = null, picking = false, onPick, zoom = 1, onZoom }: Props) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const drag = useRef<{ x: number; y: number; moved: number } | null>(null);
   const [rings, setRings] = useState<[number, number][][]>([]);
@@ -28,7 +28,7 @@ export function Globe({ contacts, view, onView, selected, onSelect, center: chos
       const context = element.getContext("2d");
       if (!context) return;
       context.setTransform(scale, 0, 0, scale, 0, 0);
-      const radius = size / 2 - 6, center = size / 2;
+      const radius = (size / 2 - 6) * zoom, center = size / 2;
       const at = (x: number, y: number) => [center + x * radius, center - y * radius] as const;
       context.clearRect(0, 0, size, size);
       context.fillStyle = "#0b1730";
@@ -70,12 +70,12 @@ export function Globe({ contacts, view, onView, selected, onSelect, center: chos
     const observer = new ResizeObserver(draw);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [contacts, view, selected, rings, chosen]);
+  }, [contacts, view, selected, rings, chosen, zoom]);
 
   function geometry() {
     const element = canvas.current!;
     const size = Math.max(200, Math.min(element.clientWidth || 480, 720));
-    return { size, radius: size / 2 - 6, center: size / 2 };
+    return { size, radius: (size / 2 - 6) * zoom, center: size / 2 };
   }
   function pick(event: React.PointerEvent<HTMLCanvasElement>) {
     const { radius, center } = geometry();
@@ -91,13 +91,14 @@ export function Globe({ contacts, view, onView, selected, onSelect, center: chos
   }
 
   return <canvas ref={canvas} className="globe" role="img" tabIndex={0}
-    aria-label={`Globo: ${visible} de ${contacts.length} contato(s) visíveis. Arraste ou use as setas para girar; a lista abaixo tem os mesmos dados.${picking ? " Clique no globo para escolher o ponto central; também é possível escolher uma cidade ou digitar as coordenadas." : ""}`}
+    aria-label={`Globo: ${visible} de ${contacts.length} contato(s) visíveis. Arraste ou use as setas para girar e + e - para aproximar; a lista abaixo tem os mesmos dados.${picking ? " Clique no globo para escolher o ponto central; também é possível escolher uma cidade ou digitar as coordenadas." : ""}`}
     style={{ width: "min(100%, 520px)", aspectRatio: "1", touchAction: "none", cursor: picking ? "crosshair" : "grab", display: "block" }}
     onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); drag.current = { x: event.clientX, y: event.clientY, moved: 0 }; }}
     onPointerMove={event => { const state = drag.current; if (!state) return; const dx = event.clientX - state.x, dy = event.clientY - state.y; state.x = event.clientX; state.y = event.clientY; state.moved += Math.abs(dx) + Math.abs(dy); onView(rotate(view, dx, dy, geometry().radius)); }}
     onPointerUp={event => { const state = drag.current; drag.current = null; if (state && state.moved < 4) pick(event); }}
     onPointerCancel={() => { drag.current = null; }}
-    onKeyDown={event => { const step = 10; const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }; const move = moves[event.key]; if (!move) return; event.preventDefault(); onView(rotate(view, move[0] * geometry().radius * Math.PI / 180, move[1] * geometry().radius * Math.PI / 180, geometry().radius)); }} />;
+    onKeyDown={event => { const step = 10; const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }; if (onZoom && ["+", "=", "-", "_"].includes(event.key)) { event.preventDefault(); onZoom(clampZoom(zoom * (event.key === "+" || event.key === "=" ? 1.5 : 1 / 1.5))); return; }
+      const move = moves[event.key]; if (!move) return; event.preventDefault(); onView(rotate(view, move[0] * geometry().radius * Math.PI / 180, move[1] * geometry().radius * Math.PI / 180, geometry().radius)); }} />;
 }
 
 function pair(point: { x: number; y: number }) { return [point.x, point.y] as const; }

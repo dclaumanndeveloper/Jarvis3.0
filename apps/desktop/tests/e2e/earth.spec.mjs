@@ -102,3 +102,22 @@ test('the center can be chosen from a city list or by clicking the globe, with n
   const actions = await page.evaluate(() => window.calls.filter(c => c.command === 'geo').map(c => c.args.action));
   expect(actions.every(action => action === 'read'), `only reads: ${actions}`).toBe(true);
 });
+
+test('zoom, hidden layers, filter and order only change the view, never ask the network', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Olho de Deus/ }).click();
+  const globe = page.getByRole('img', { name: /Globo/ });
+  await expect(globe).toHaveAttribute('aria-label', /de 2 contato/);
+  await page.getByRole('checkbox', { name: 'Terremotos' }).last().uncheck();
+  await expect(globe).toHaveAttribute('aria-label', /de 1 contato/);
+  await expect(page.getByRole('table')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Aproximar' }).click();
+  await expect(page.getByRole('button', { name: 'Afastar' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Zerar vista' }).click();
+  await expect(page.getByRole('button', { name: 'Afastar' })).toBeDisabled();
+  await page.getByLabel('Filtrar').fill('bras');
+  await expect(page.getByText('após o filtro').first()).toBeVisible();
+  await page.getByLabel('Ordem').selectOption('name');
+  const actions = await page.evaluate(() => window.calls.filter(c => c.command === 'geo').map(c => c.args.action));
+  expect(actions.every(action => action === 'read'), `only reads: ${actions}`).toBe(true);
+});

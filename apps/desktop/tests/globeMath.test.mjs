@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { clampLat, nearest, project, rotate, toLimb, unproject, validRing, wrapLon } from '../src/globeMath.ts';
+import { clampLat, clampZoom, distanceKm, nearest, project, rotate, toLimb, unproject, validRing, wrapLon } from '../src/globeMath.ts';
 
 const close = (a, b, epsilon = 1e-9) => assert.ok(Math.abs(a - b) <= epsilon, `${a} != ${b}`);
 
@@ -110,4 +110,16 @@ test('every listed place is a valid, unique coordinate', async () => {
     assert.ok(place.name && !names.has(place.name)); names.add(place.name);
     assert.ok(place.lat >= -90 && place.lat <= 90 && place.lon >= -180 && place.lon <= 180);
   }
+});
+
+test('zoom stays within 1 to 6 and ignores bad values', () => {
+  assert.equal(clampZoom(0.2), 1); assert.equal(clampZoom(99), 6); assert.equal(clampZoom(2.5), 2.5);
+  assert.equal(clampZoom(Number.NaN), 1); assert.equal(clampZoom(Infinity), 1);
+});
+
+test('distanceKm is the great-circle distance', () => {
+  close(distanceKm(10, 20, 10, 20), 0);
+  assert.ok(Math.abs(distanceKm(0, 0, 0, 90) - 10007.5) < 15, 'a quarter of the equator');
+  assert.ok(Math.abs(distanceKm(60.17, 24.94, 59.44, 24.75) - 82) < 4, 'Helsinki to Tallinn');
+  close(distanceKm(-15.8, -47.9, 60.1, 24.9), distanceKm(60.1, 24.9, -15.8, -47.9), 1e-6);
 });
