@@ -254,6 +254,8 @@ class DeveloperMode:
             return self._prepare_pr(payload)
         if action == "reconcile":
             return self._reconcile(payload)
+        if action == "prepare_remove":
+            return self._prepare_remove(payload)
         raise DeveloperError("Ação do modo Desenvolvedor inválida.")
 
     def _slot(self):
@@ -314,7 +316,7 @@ class DeveloperMode:
 
     def action(self, parameters):
         kind = self._draft(parameters)["request"].get("kind")
-        return {"edit_generate": "edit_generate", "apply_edit": "apply_edit", "run_tests": "run_tests", "commit": "commit", "push": "push", "pr": "pr"}.get(kind, "apply")
+        return {"edit_generate": "edit_generate", "apply_edit": "apply_edit", "run_tests": "run_tests", "commit": "commit", "push": "push", "pr": "pr", "remove": "remove"}.get(kind, "apply")
 
     def summary(self, parameters):
         item = self._draft(parameters)["request"]
@@ -322,6 +324,11 @@ class DeveloperMode:
             return (
                 f"Modo Desenvolvedor: enviar {len(item['files'])} arquivo(s) da cópia {item['branch']} e a "
                 f"instrução ao modelo local {item['model']} para gerar uma proposta. Nada será escrito."
+            )
+        if item.get("kind") == "remove":
+            return (
+                f"Modo Desenvolvedor: REMOVER a cópia {item['branch']} ({item['worktree']}) e o registro da sessão. "
+                "Branch só apagada se já mesclada."
             )
         if item.get("kind") == "pr":
             return (
@@ -1150,12 +1157,132 @@ class DeveloperMode:
                 remote["errors"].append(f"Não foi possível ler os checks do PR {pr['number']}.")
         return result
 
+    # --- removing a copy (phase 9g) ---------------------------------------------
+
+    def _ignored(self, worktree):
+        out = self.git.run(worktree, "status", "--porcelain", "--ignored")
+        return [line[3:] for line in out.splitlines() if line.startswith("!! ")]
+
+    def _prepare_remove(self, payload):
+        self._slot()
+        record, worktree = self._session(payload.get("session_id"))
+        git = self.git
+        dirty = [line for line in git.run(worktree, "status", "--porcelain").splitlines() if line]
+        if dirty:
+            raise DeveloperError(
+                f"A cópia tem {len(dirty)} alteração(ões) não commitada(s) ou arquivo(s) novo(s). Faça o commit ou "
+                "apague a cópia manualmente: o Jarvis não descarta trabalho não commitado."
+            )
+        ignored = self._ignored(worktree)
+        head = git.run(worktree, "rev-parse", "HEAD")
+        ahead = [line for line in git.run(worktree, "log", "--format=%h%x09%s", record["base"] + "..HEAD").splitlines() if line]
+        request = {
+            "kind": "remove",
+            "session_id": record["id"],
+            "branch": record["branch"],
+            "worktree": str(worktree),
+            "repository": record["repository"],
+            "head": head,
+            "ignored": ignored[:200],
+        }
+        return self._seal(
+            request,
+            {
+                "kind": "remove",
+                "branch": record["branch"],
+                "worktree": str(worktree),
+                "repository": record["repository"],
+                "head": head,
+                "commits": [{"sha": line.split("\t", 1)[0], "subject": line.split("\t", 1)[-1][:200]} for line in ahead[:50]],
+                "ignored": ignored[:50],
+                "ignored_total": len(ignored),
+                "effect": (
+                    "APAGA a pasta desta cópia e o registro da sessão. A branch só é apagada se já estiver mesclada no "
+                    "repositório original; se tiver commits ainda não mesclados, ela é mantida (os commits continuam "
+                    "no repositório). Arquivos ignorados pelo Git dentro da cópia (lista abaixo) também são apagados "
+                    "e não vão para a lixeira. O repositório original e a branch remota não são alterados."
+                ),
+            },
+        )
+
+    def _remove(self, request):
+        skipped = {"execution_skipped": True}
+        git = self.git
+        saved = self._record(self.root / "sessions" / (str(request["session_id"]) + ".json"))
+        if saved is not None and not Path(saved["repository"]).is_dir():
+            return ExecutionReceipt(
+                EffectState.FAILED,
+                "O repositório original não está mais no lugar; nada foi removido. Apague a pasta da cópia manualmente.",
+                skipped,
+            )
+        try:
+            record, worktree = self._session(request["session_id"])
+            if str(worktree) != request["worktree"] or git.run(worktree, "rev-parse", "HEAD") != request["head"]:
+                raise DeveloperError("A cópia mudou depois da revisão; nada foi removido.")
+            if git.run(worktree, "status", "--porcelain"):
+                raise DeveloperError("A cópia tem alterações não commitadas; nada foi removido.")
+            if self._ignored(worktree)[:200] != request["ignored"]:
+                raise DeveloperError("Os arquivos ignorados da cópia mudaram depois da revisão; nada foi removido.")
+            repository = Path(record["repository"])
+            if repository.is_symlink() or not repository.is_dir():
+                raise DeveloperError(
+                    "O repositório original não está mais no lugar; nada foi removido. Apague a pasta da cópia manualmente."
+                )
+            if not git.succeeds(repository, "rev-parse", "--git-dir"):
+                raise DeveloperError("O caminho original não é mais um repositório Git; nada foi removido.")
+        except (DeveloperError, edit.EditError) as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+        try:
+            git.run(repository, "worktree", "remove", str(worktree))
+        except DeveloperError as error:
+            if worktree.exists():
+                return ExecutionReceipt(EffectState.FAILED, (str(error) or "O Git recusou remover a cópia.")[:300], {})
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "A remoção foi interrompida e a pasta já não existe. Confira com `git worktree list` no repositório "
+                "original. Sem nova tentativa automática.",
+                {},
+            )
+        try:
+            still = str(worktree) in git.run(repository, "worktree", "list", "--porcelain")
+        except DeveloperError:
+            still = True
+        if worktree.exists() or still:
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "O Git terminou, mas a cópia ainda aparece. Confira a pasta e `git worktree list`. "
+                "Sem nova tentativa automática.",
+                {},
+            )
+        kept = False
+        try:
+            git.run(repository, "branch", "-d", request["branch"])
+        except DeveloperError:
+            kept = git.succeeds(repository, "show-ref", "--verify", "--quiet", "refs/heads/" + request["branch"])
+        try:
+            (self.root / "sessions" / (record["id"] + ".json")).unlink()
+        except OSError:
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "A cópia foi removida, mas não consegui apagar o registro da sessão; ele aparece como cópia ausente. "
+                "Apague o arquivo sessions/" + record["id"] + ".json manualmente.",
+                {"worktree_removed": True},
+            )
+        return ExecutionReceipt(
+            EffectState.CONFIRMED,
+            "Cópia removida" + (
+                f"; a branch {request['branch']} foi mantida no repositório original porque tem commits ainda não mesclados."
+                if kept else " e a branch foi apagada (já estava mesclada)."
+            ),
+            {"state_verified": True, "branch_kept": kept},
+        )
+
     # --- execution ----------------------------------------------------------
 
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
         try:
-            if proposal.capability != "developer" or proposal.action not in {"apply", "edit_generate", "apply_edit", "run_tests", "commit", "push", "pr"}:
+            if proposal.capability != "developer" or proposal.action not in {"apply", "edit_generate", "apply_edit", "run_tests", "commit", "push", "pr", "remove"}:
                 raise ValueError("Ação do modo Desenvolvedor inválida.")
             item = self._draft(proposal.parameters)
             kind = item["request"].get("kind", "apply")
@@ -1177,6 +1304,8 @@ class DeveloperMode:
             return self._push(request)
         if kind == "pr":
             return self._open_pr(request)
+        if kind == "remove":
+            return self._remove(request)
         try:
             resolved, base, _, _ = self._inspect(request["repository"])
             if str(resolved) != request["repository"] or base != request["base"]:

@@ -165,6 +165,27 @@ temporário — revisões, aprovações pendentes, propostas da IA, resultados d
 de commits da tela — é **descartado ao trocar de projeto** e ao restaurar um backup, como nas
 demais capacidades.
 
+## Remover uma cópia
+
+**Remover cópia** apaga a pasta da cópia e o registro da sessão, com confirmação própria. É a
+única ação do modo Desenvolvedor que **apaga arquivos** no computador.
+
+- **Nunca descarta trabalho não commitado:** se houver alteração pendente ou arquivo novo, a
+  revisão é recusada (faça o commit ou apague a pasta manualmente).
+- **Revisão:** a pasta que será apagada, a branch, os commits que existem só nesta cópia e a
+  lista dos **arquivos ignorados pelo Git** dentro dela, que também são apagados e não vão
+  para a lixeira (por exemplo `__pycache__` e `.pytest_cache`).
+- **Branch:** só é apagada se já estiver **mesclada** no repositório original (`git branch -d`);
+  com commits ainda não mesclados ela é mantida e os commits seguem no repositório. A branch
+  remota e o repositório original não são alterados.
+- **Execução:** relê a cópia (HEAD, árvore limpa, lista de ignorados); se algo mudou, nada é
+  removido. Usa `git worktree remove` **sem `--force`** a partir do repositório original, nunca
+  segue um link simbólico no lugar da pasta e recusa cópia travada ou com o repositório
+  original fora do lugar (nesse caso, apague a pasta manualmente).
+- **Recibos:** `confirmed` só com a pasta e o registro removidos e a cópia fora de
+  `git worktree list`; recusa do Git sem apagar nada é `failed`; qualquer estado parcial é
+  `uncertain`, sem repetição automática.
+
 ## Limites e segurança
 
 - Git fixo, sem shell, argumentos em lista, ambiente mínimo (sem credenciais, sem
@@ -178,8 +199,7 @@ demais capacidades.
   máximo 100 sessões; registros inválidos são contados e ignorados, sem reparo ou exclusão.
 - O repositório original só ganha o registro do worktree e a branch; arquivos, índice e
   branch atual não mudam. Nada vai à rede.
-- Limpeza (`git worktree remove`) não existe nesta fase: apague a cópia e rode
-  `git worktree prune` e `git branch -D` você mesmo.
+- A remoção de cópias é feita pelo app (seção **Remover uma cópia**).
 
 ## API local
 
