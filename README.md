@@ -127,7 +127,7 @@ as credenciais do cofre. Memória possui
 [busca semântica opt-in](docs/SEMANTIC_MEMORY.md), ainda sem grafo. MCP, planos,
 reuniões e saúde possuem recortes locais documentados, não paridade integral.
 O [modo Desenvolvedor](docs/DEVELOPER_MODE.md) prepara cópias Git isoladas, propõe edições revisadas com a IA local, roda o pytest, faz commits locais revisados, publica a branch no GitHub, abre PR rascunho e reconcilia o estado com o GitHub.
-O [Olho de Deus](docs/EARTH_PANEL.md) consulta terremotos, ISS e voos públicos só sob revisão, sem atualização automática e sem globo ainda.
+O [Olho de Deus](docs/EARTH_PANEL.md) consulta terremotos, ISS e voos públicos só sob revisão, sem atualização automática, e os mostra num globo.
 Os [plugins](docs/PLUGINS.md) têm aprovação por hash do código-fonte e execução de comandos revisada a cada chamada, sem sandbox contra código malicioso.
 Tarefas, agenda, projetos e
 rotinas atuais são funcionalidades locais menores que as equivalentes do 2.0.

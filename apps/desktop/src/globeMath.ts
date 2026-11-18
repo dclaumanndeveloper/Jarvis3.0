@@ -1,0 +1,56 @@
+// Orthographic globe math. Plain functions only, so Node can test them without a browser.
+
+export type View = { lat: number; lon: number };
+export type Projected = { x: number; y: number; z: number };
+
+const RAD = Math.PI / 180;
+export const MAX_LAT = 85;
+
+export function wrapLon(value: number): number {
+  let lon = ((value + 180) % 360 + 360) % 360 - 180;
+  if (lon === -180 && value > 0) lon = 180;
+  return lon;
+}
+
+export function clampLat(value: number): number {
+  return Math.max(-MAX_LAT, Math.min(MAX_LAT, value));
+}
+
+/** Unit-sphere orthographic projection. z < 0 is behind the globe. */
+export function project(lat: number, lon: number, view: View): Projected {
+  const phi = lat * RAD, delta = (lon - view.lon) * RAD, center = view.lat * RAD;
+  return {
+    x: Math.cos(phi) * Math.sin(delta),
+    y: Math.cos(center) * Math.sin(phi) - Math.sin(center) * Math.cos(phi) * Math.cos(delta),
+    z: Math.sin(center) * Math.sin(phi) + Math.cos(center) * Math.cos(phi) * Math.cos(delta),
+  };
+}
+
+/** Drag by a pixel delta on a globe of the given radius: dragging right moves the surface right. */
+export function rotate(view: View, dx: number, dy: number, radius: number): View {
+  const scale = 1 / Math.max(1, radius) / RAD;
+  return { lat: clampLat(view.lat + dy * scale), lon: wrapLon(view.lon - dx * scale) };
+}
+
+/** A hidden point is pushed onto the horizon so filled shapes follow the limb instead of crossing the globe. */
+export function toLimb(point: Projected): Projected {
+  if (point.z >= 0) return point;
+  const length = Math.hypot(point.x, point.y);
+  return length === 0 ? { x: 1, y: 0, z: 0 } : { x: point.x / length, y: point.y / length, z: 0 };
+}
+
+export function nearest<T extends { x: number; y: number; z: number }>(points: T[], x: number, y: number, maxDistance: number): T | null {
+  let best: T | null = null, bestDistance = maxDistance;
+  for (const point of points) {
+    if (point.z < 0) continue;
+    const distance = Math.hypot(point.x - x, point.y - y);
+    if (distance <= bestDistance) { best = point; bestDistance = distance; }
+  }
+  return best;
+}
+
+export function validRing(ring: unknown): ring is [number, number][] {
+  return Array.isArray(ring) && ring.length >= 3 && ring.every(point => Array.isArray(point) && point.length === 2
+    && typeof point[0] === "number" && typeof point[1] === "number" && Number.isFinite(point[0]) && Number.isFinite(point[1])
+    && point[0] >= -180 && point[0] <= 180 && point[1] >= -90 && point[1] <= 90);
+}

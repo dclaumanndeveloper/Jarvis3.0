@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal } from "./core";
+import { Globe, type GlobeContact } from "./Globe";
+import { rotate, type View } from "./globeMath";
 
 type Contact = { id: string; layer: string; label: string; lat: number; lon: number; observed_at: number; detail: string; source: string };
 type Layer = { status: string; fetched_at: number; source: string; center: number[] | null; contacts: Contact[]; stale: boolean };
@@ -19,6 +21,7 @@ export function Earth() {
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [notice, setNotice] = useState("");
   const [deadline, setDeadline] = useState(0), [now, setNow] = useState(Date.now);
   const mounted = useRef(false);
+  const [view, setView] = useState<View>({ lat: -15, lon: -47 }), [selected, setSelected] = useState<string | null>(null);
   const api = <T,>(action: string, parameters: object = {}) => invoke<T>("geo", { action, parameters });
 
   async function refresh() {
@@ -32,6 +35,8 @@ export function Earth() {
   useEffect(() => { mounted.current = true; void refresh(); const timer = setInterval(() => setNow(Date.now()), 1000); return () => { mounted.current = false; clearInterval(timer); }; }, []);
 
   const layers = order.filter(layer => chosen[layer]);
+  const globeContacts: GlobeContact[] = status ? order.flatMap(layer => (status.layers[layer]?.contacts ?? []).map(contact => ({ key: `${layer}:${contact.id}`, layer, id: contact.id, label: contact.label, lat: contact.lat, lon: contact.lon, stale: status.layers[layer].stale }))) : [];
+  const chosenContact = globeContacts.find(contact => contact.key === selected) ?? null;
   const expired = !!review && now > deadline;
   const age = (seconds: number) => { const s = Math.max(0, Math.round(now / 1000 - seconds)); return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`; };
 
@@ -57,10 +62,16 @@ export function Earth() {
       })}>Confirmar consulta</button></>}
       {" "}<button type="button" className="secondary" disabled={busy} onClick={() => void run(async () => { await api("discard"); if (mounted.current) { setReview(null); setApproval(null); setUncertain(false); setNotice("Revisão descartada. Nada foi consultado."); } })}>Descartar revisão</button>
     </aside>}
+    {globeContacts.length > 0 && <section aria-label="Globo"><h3>Globo</h3>
+      <Globe contacts={globeContacts} view={view} onView={setView} selected={selected} onSelect={setSelected} />
+      <p><span style={{ color: "#ff6b6b" }}>● terremotos</span> · <span style={{ color: "#ffd166" }}>● ISS</span> · <span style={{ color: "#6ee7ff" }}>● voos</span> · pontos esmaecidos são dados antigos. O contorno dos continentes é offline (Natural Earth, domínio público) e é só um desenho de referência.</p>
+      <div className="inline-form">{[["←", -20, 0], ["→", 20, 0], ["↑", 0, 20], ["↓", 0, -20]].map(([name, dx, dy]) => <button type="button" className="secondary" key={String(name)} aria-label={`Girar ${name}`} onClick={() => setView(rotate(view, Number(dx) * 6, Number(dy) * 6, 360))}>{name}</button>)}<button type="button" className="secondary" onClick={() => setView({ lat: 0, lon: 0 })}>Zerar vista</button></div>
+      {chosenContact ? <p role="status"><strong>{chosenContact.label}</strong> ({names[chosenContact.layer]}) · {chosenContact.lat.toFixed(3)}, {chosenContact.lon.toFixed(3)}{chosenContact.stale ? " · dado antigo" : ""} <button type="button" className="secondary" onClick={() => setSelected(null)}>Limpar seleção</button></p> : <p role="note">Clique num ponto ou use <em>Ver no globo</em> na lista para destacar um contato.</p>}
+    </section>}
     {status && order.filter(layer => status.layers[layer]).map(layer => { const item = status.layers[layer]; return <section key={layer} aria-label={names[layer]}>
       <h3>{names[layer]} — {item.source}</h3>
       <p>{item.contacts.length} contato(s), consultados há {age(item.fetched_at)}{item.stale ? " — dados antigos" : ""}{item.contacts.length >= status.max_contacts ? ` (limitado a ${status.max_contacts})` : ""}.</p>
-      <div className="table-scroll"><table><thead><tr><th scope="col">Nome</th><th scope="col">Latitude</th><th scope="col">Longitude</th><th scope="col">Observado há</th><th scope="col">Detalhe</th></tr></thead><tbody>{item.contacts.slice(0, 100).map(contact => <tr key={contact.id} className={item.stale ? "stale" : ""}><th scope="row">{contact.label}</th><td>{contact.lat.toFixed(3)}</td><td>{contact.lon.toFixed(3)}</td><td>{age(contact.observed_at)}</td><td>{contact.detail}</td></tr>)}</tbody></table></div>
+      <div className="table-scroll"><table><thead><tr><th scope="col">Nome</th><th scope="col">Latitude</th><th scope="col">Longitude</th><th scope="col">Observado há</th><th scope="col">Detalhe</th><th scope="col">Globo</th></tr></thead><tbody>{item.contacts.slice(0, 100).map(contact => <tr key={contact.id} className={item.stale ? "stale" : ""}><th scope="row">{contact.label}</th><td>{contact.lat.toFixed(3)}</td><td>{contact.lon.toFixed(3)}</td><td>{age(contact.observed_at)}</td><td>{contact.detail}</td><td><button type="button" className="secondary" onClick={() => { setSelected(`${layer}:${contact.id}`); setView({ lat: Math.max(-85, Math.min(85, contact.lat)), lon: contact.lon }); }}>Ver no globo</button></td></tr>)}</tbody></table></div>
       {item.contacts.length > 100 && <p role="note">Mostrando os 100 primeiros.</p>}</section>; })}
   </section></div>;
 }

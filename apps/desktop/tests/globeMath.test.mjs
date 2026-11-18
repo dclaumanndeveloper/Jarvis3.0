@@ -1,0 +1,80 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { clampLat, nearest, project, rotate, toLimb, validRing, wrapLon } from '../src/globeMath.ts';
+
+const close = (a, b, epsilon = 1e-9) => assert.ok(Math.abs(a - b) <= epsilon, `${a} != ${b}`);
+
+test('the center of the view projects to the middle, facing the viewer', () => {
+  const p = project(10, 20, { lat: 10, lon: 20 });
+  close(p.x, 0); close(p.y, 0); close(p.z, 1);
+});
+
+test('the antipode is behind the globe and the limb is on the horizon', () => {
+  close(project(0, 180, { lat: 0, lon: 0 }).z, -1);
+  const limb = project(0, 90, { lat: 0, lon: 0 });
+  close(limb.x, 1); close(limb.z, 0);
+  close(project(90, 0, { lat: 0, lon: 0 }).y, 1);
+  const pole = project(90, 123, { lat: 90, lon: 0 });
+  close(pole.x, 0); close(pole.y, 0); close(pole.z, 1);
+});
+
+test('east is to the right and north is up', () => {
+  assert.ok(project(0, 30, { lat: 0, lon: 0 }).x > 0);
+  assert.ok(project(0, -30, { lat: 0, lon: 0 }).x < 0);
+  assert.ok(project(30, 0, { lat: 0, lon: 0 }).y > 0);
+});
+
+test('every projected point stays on the unit sphere', () => {
+  for (let lat = -90; lat <= 90; lat += 15) for (let lon = -180; lon <= 180; lon += 20) {
+    const p = project(lat, lon, { lat: 33, lon: -70 });
+    close(p.x * p.x + p.y * p.y + p.z * p.z, 1, 1e-9);
+  }
+});
+
+test('longitude wraps and latitude is clamped', () => {
+  assert.equal(wrapLon(190), -170); assert.equal(wrapLon(-190), 170); assert.equal(wrapLon(540), 180); assert.equal(wrapLon(0), 0);
+  assert.equal(clampLat(100), 85); assert.equal(clampLat(-100), -85); assert.equal(clampLat(10), 10);
+});
+
+test('dragging right moves the surface right and dragging down shows more north', () => {
+  const east = rotate({ lat: 0, lon: 0 }, 10, 0, 100);
+  assert.ok(east.lon < 0); assert.equal(east.lat, 0);
+  assert.ok(rotate({ lat: 0, lon: 0 }, 0, 10, 100).lat > 0);
+  assert.equal(rotate({ lat: 84, lon: 0 }, 0, 10000, 100).lat, 85);
+  assert.equal(rotate({ lat: 0, lon: 179 }, -10000, 0, 100).lon > -180, true);
+  assert.deepEqual(rotate({ lat: 5, lon: 5 }, 0, 0, 0), { lat: 5, lon: 5 }, 'a zero radius never divides by zero');
+});
+
+test('hidden points are pushed onto the limb and visible ones are untouched', () => {
+  const visible = { x: 0.1, y: 0.2, z: 0.9 };
+  assert.equal(toLimb(visible), visible);
+  const hidden = toLimb({ x: 0.3, y: 0.4, z: -0.8 });
+  close(Math.hypot(hidden.x, hidden.y), 1); assert.equal(hidden.z, 0);
+  assert.deepEqual(toLimb({ x: 0, y: 0, z: -1 }), { x: 1, y: 0, z: 0 });
+});
+
+test('picking takes the nearest visible point within range and ignores the far side', () => {
+  const points = [{ id: 'a', x: 0.1, y: 0, z: 0.9 }, { id: 'b', x: 0.12, y: 0, z: 0.9 }, { id: 'hidden', x: 0.2, y: 0, z: -0.9 }];
+  assert.equal(nearest(points, 0.119, 0, 0.05).id, 'b');
+  assert.equal(nearest(points, 0.2, 0, 0.01), null, 'the hidden point is not selectable');
+  assert.equal(nearest(points, 0.9, 0.9, 0.05), null);
+  assert.equal(nearest([], 0, 0, 1), null);
+});
+
+test('only well-formed rings are drawn', () => {
+  assert.equal(validRing([[0, 0], [1, 1], [2, 0]]), true);
+  for (const bad of [[], [[0, 0], [1, 1]], [[0, 0], [1, 1], [200, 0]], [[0, 0], [1, 1], [2, 95]], [[0, 0], [1, 1], ['a', 0]], [[0, 0], [1, 1], [Number.NaN, 0]], [[0, 0], [1, 1], [2]], 'x', null]) {
+    assert.equal(validRing(bad), false, JSON.stringify(bad));
+  }
+});
+
+test('the bundled continent outline is sane and carries its public-domain provenance', () => {
+  const land = JSON.parse(readFileSync(new URL('../src/earthLand.json', import.meta.url), 'utf8'));
+  assert.match(land.license, /public domain/i);
+  assert.match(land.source, /^https:\/\/raw\.githubusercontent\.com\/nvkelso\/natural-earth-vector\//);
+  assert.match(land.source_sha256, /^[0-9a-f]{64}$/);
+  assert.ok(land.rings.length > 100);
+  assert.ok(land.rings.every(validRing), 'every ring is valid');
+  assert.ok(land.rings.reduce((sum, ring) => sum + ring.length, 0) < 20000, 'the outline stays small');
+});
