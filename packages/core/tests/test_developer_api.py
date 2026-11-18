@@ -136,3 +136,43 @@ class DeveloperEditAPITests(DeveloperAPITests):
         self.assertEqual((code, result["state"]), (200, "confirmed"), result)
         self.assertEqual((copy / "app.py").read_text(encoding="utf-8"), "print('v2')\n")
         self.assertEqual(self.confirm(approval)[0] >= 400, True)
+
+
+class DeveloperProjectSwitchTests(DeveloperAPITests):
+    """Pending reviews and approvals must not survive a project change."""
+
+    test_status_review_approval_and_a_single_confirmation = None
+    test_bad_requests_are_refused_with_safe_messages = None
+    test_discard_revokes_pending_approvals = None
+
+    def setUp(self):
+        super().setUp()
+        from jarvis_core.projects import ProjectCatalog
+
+        self.catalog = ProjectCatalog(self.root / "projetos")
+        self.other = self.catalog.create("Outro")
+        self.server.stop()
+        self.server = LocalApiServer(
+            self.runtime, self.registry, developer=self.mode, backups=LocalBackupService(self.root), projects=self.catalog
+        )
+        self.server.start()
+        self.addCleanup(self.server.stop)
+
+    def test_switching_project_revokes_the_review_the_approval_and_the_results(self):
+        _, review = self.request("/v1/developer/preview", {"action": "prepare", "repository": str(self.repo)})
+        code, approval = self.request("/v1/developer/proposals", {k: review[k] for k in ("request_id", "payload_hash")})
+        self.assertEqual(code, 201, approval)
+        self.mode._runs.append({"session_id": "x"})
+        activation = Request(
+            self.server.url + "/v1/projects/activate",
+            data=json.dumps({"project_id": self.other.id}).encode(),
+            headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.server.token},
+        )
+        with urlopen(activation, timeout=5) as response:  # request() would overwrite project_id
+            self.assertEqual(response.status, 200)
+        code, result = self.confirm(approval)
+        self.assertGreaterEqual(code, 400, result)
+        self.assertFalse(Path(review["preview"]["worktree"]).exists(), "a revoked approval creates nothing")
+        self.assertEqual(self.mode.status()["runs"], [])
+        code, _ = self.request("/v1/developer/proposals", {k: review[k] for k in ("request_id", "payload_hash")})
+        self.assertEqual(code, 422, "the sealed review is gone too")

@@ -153,6 +153,14 @@ confirmação, e **nunca escrevem nem repetem nada**:
 antes de qualquer nova ação. O recibo da publicação e do PR fica no registro de auditoria do
 core (com o link do PR); não há persistência nova nem mudança no backup.
 
+## Projetos
+
+O modo Desenvolvedor pertence ao **perfil de dados**, não a um projeto: as sessões
+(`developer_worktrees/sessions`) e as cópias aparecem em qualquer projeto do perfil. O que é
+temporário — revisões, aprovações pendentes, propostas da IA, resultados de teste e o histórico
+de commits da tela — é **descartado ao trocar de projeto** e ao restaurar um backup, como nas
+demais capacidades.
+
 ## Limites e segurança
 
 - Git fixo, sem shell, argumentos em lista, ambiente mínimo (sem credenciais, sem
