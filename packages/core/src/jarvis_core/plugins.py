@@ -12,12 +12,15 @@ import ast
 import hashlib
 import json
 import os
+import math
 import re
 import secrets
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import plugin_runner
 from .receipts import EffectState, ExecutionReceipt
 
 MAX_SOURCE = 64 * 1024
@@ -27,6 +30,11 @@ MAX_APPROVALS_FILE = 32 * 1024
 MAX_COMMANDS = 20
 MAX_PARAMETERS = 8
 REVIEW_TTL = 300
+CALL_TIMEOUT = plugin_runner.TIMEOUT
+MAX_RESULTS = 5
+MAX_RESULT_TEXT = 8_000
+MAX_ARGUMENTS = 8_000
+MAX_TEXT_ARGUMENT = 2_000
 PERMISSIONS = {
     "network": "usar a rede",
     "write_files": "criar, alterar ou apagar arquivos fora da pasta de trabalho do plugin",
@@ -139,6 +147,31 @@ def validate_manifest(value) -> dict:
     }
 
 
+def validate_arguments(spec, arguments):
+    """Exact, typed arguments only; booleans are not integers and nothing is coerced."""
+    if not isinstance(arguments, dict):
+        raise PluginError("Os argumentos devem ser um objeto.")
+    declared = {p["name"]: p for p in spec["parameters"]}
+    if not set(arguments) <= set(declared):
+        raise PluginError("Argumento não declarado no manifesto.")
+    for name, parameter in declared.items():
+        if parameter["required"] and name not in arguments:
+            raise PluginError(f"Falta o argumento obrigatório {name}.")
+    for name, value in arguments.items():
+        kind = declared[name]["type"]
+        good = (
+            (kind == "str" and isinstance(value, str) and len(value) <= MAX_TEXT_ARGUMENT and "\0" not in value)
+            or (kind == "int" and isinstance(value, int) and not isinstance(value, bool) and abs(value) <= 2**53)
+            or (kind == "float" and isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value))
+            or (kind == "bool" and isinstance(value, bool))
+        )
+        if not good:
+            raise PluginError(f"O argumento {name} não é {kind} válido.")
+    if len(json.dumps(arguments, ensure_ascii=False)) > MAX_ARGUMENTS:
+        raise PluginError("Os argumentos excedem 8.000 caracteres.")
+    return {name: arguments[name] for name in sorted(arguments)}
+
+
 def _digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
@@ -146,7 +179,7 @@ def _digest(value):
 class PluginCatalog:
     """Executor for capability ``plugins`` (approve or revoke). Never executes plugin code."""
 
-    def __init__(self, data_dir, *, clock=time.monotonic, now=None):
+    def __init__(self, data_dir, *, clock=time.monotonic, now=None, runner=None):
         data_dir = Path(data_dir)
         if not data_dir.is_absolute():
             raise ValueError("Pasta de dados deve ser absoluta.")
@@ -155,6 +188,9 @@ class PluginCatalog:
         self._clock = clock
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._pending = {}
+        self._runner = runner
+        self._results = []
+        self._busy = threading.Lock()
 
     # --- reading ---------------------------------------------------------------
 
@@ -260,6 +296,8 @@ class PluginCatalog:
             "approvals_ok": approvals_ok,
             "limits": {"max_source": MAX_SOURCE, "max_approved": MAX_APPROVED},
             "permissions": PERMISSIONS,
+            "results": list(reversed(self._results)),
+            "busy": self._busy.locked(),
         }
 
     # --- review ----------------------------------------------------------------
@@ -275,7 +313,7 @@ class PluginCatalog:
         return {"request_id": request_id, "payload_hash": signature, "expires_in": REVIEW_TTL, "preview": preview}
 
     def prepare(self, action, payload):
-        if not isinstance(payload, dict) or action not in {"approve", "revoke"}:
+        if not isinstance(payload, dict) or action not in {"approve", "revoke", "call"}:
             raise PluginError("Ação de plugin inválida.")
         self._expire()
         if len(self._pending) >= 3:
@@ -286,6 +324,8 @@ class PluginCatalog:
                 "O arquivo de aprovações está inválido e todos os plugins ficam negados. Corrija ou apague "
                 f"{self._approvals_path.name} na pasta de dados."
             )
+        if action == "call":
+            return self._prepare_call(payload)
         name = payload.get("name")
         if action == "revoke":
             if not isinstance(name, str) or name not in approved:
@@ -339,6 +379,11 @@ class PluginCatalog:
 
     def summary(self, parameters):
         request = self._draft(parameters)["request"]
+        if request["kind"] == "call":
+            return (
+                f"Plugins: EXECUTAR o comando {request['command']} do plugin {request['name']} (hash "
+                f"{request['sha256'][:12]}) com os argumentos revisados."
+            )
         if request["kind"] == "revoke":
             return f"Plugins: revogar a aprovação do plugin {request['name']}."
         return (
@@ -349,14 +394,131 @@ class PluginCatalog:
     def discard(self):
         self._pending.clear()
 
-    reset = close = discard
+    def reset(self):
+        self.discard()
+        self._results = []
+
+    close = reset
+
+    # --- running a command (phase 10b) -----------------------------------------
+
+    def _spec(self, manifest, command):
+        for item in manifest["commands"]:
+            if item["name"] == command:
+                return item
+        raise PluginError("O plugin não declara esse comando.")
+
+    def _prepare_call(self, payload):
+        approved, _ = self._read_approvals()
+        name = payload.get("name")
+        entry = approved.get(name) if isinstance(name, str) else None
+        if entry is None:
+            raise PluginError("Esse plugin não está aprovado.")
+        source, digest = self._load(name)
+        if digest != entry["sha256"]:
+            raise PluginError("O arquivo mudou depois da aprovação; revise e aprove de novo antes de executar.")
+        manifest = parse_manifest(source)
+        if manifest["permissions"] != entry["permissions"]:
+            raise PluginError("As permissões do manifesto mudaram depois da aprovação.")
+        spec = self._spec(manifest, payload.get("command"))
+        arguments = validate_arguments(spec, payload.get("arguments", {}))
+        request = {
+            "kind": "call", "name": name, "sha256": digest, "command": spec["name"],
+            "arguments": arguments, "permissions": manifest["permissions"],
+        }
+        return self._seal(
+            request,
+            {
+                "kind": "call",
+                "name": name,
+                "sha256": digest,
+                "command": spec["name"],
+                "description": spec["description"],
+                "arguments": arguments,
+                "permission_labels": {p: PERMISSIONS[p] for p in manifest["permissions"]},
+                "timeout": CALL_TIMEOUT,
+                "effect": (
+                    "EXECUTA o código deste plugin (o arquivo aprovado, conferido pelo hash) como o seu usuário, "
+                    "com estes argumentos exatos. Ele roda num subprocesso com ambiente mínimo, uma pasta de trabalho "
+                    f"temporária e prazo de {CALL_TIMEOUT} s. As permissões declaradas são aplicadas por melhor "
+                    "esforço (o que não foi declarado é bloqueado); ler arquivos não é restrito e isto NÃO é uma "
+                    "garantia contra código malicioso. O resultado é dado não confiável: nunca é enviado à IA nem "
+                    "autoriza nada. O Jarvis não verifica efeitos fora dele."
+                ),
+            },
+        )
+
+    def _call(self, request):
+        skipped = {"execution_skipped": True}
+        approved, ok = self._read_approvals()
+        try:
+            entry = approved.get(request["name"])
+            if not ok or entry is None or entry["sha256"] != request["sha256"]:
+                raise PluginError("A aprovação foi revogada ou mudou; nada foi executado.")
+            source, digest = self._load(request["name"])
+            if digest != request["sha256"]:
+                raise PluginError("O arquivo mudou depois da revisão; nada foi executado.")
+            manifest = parse_manifest(source)
+            if manifest["permissions"] != entry["permissions"]:
+                raise PluginError("As permissões do manifesto mudaram; nada foi executado.")
+            self._spec(manifest, request["command"])
+            validate_arguments(self._spec(manifest, request["command"]), request["arguments"])
+        except PluginError as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+        if not self._busy.acquire(blocking=False):
+            return ExecutionReceipt(EffectState.FAILED, "Já há um plugin em execução; nada foi executado.", skipped)
+        try:
+            result = (self._runner or plugin_runner.run_plugin)(
+                self.folder.parent, request["name"], request["command"], source, request["arguments"],
+                request["permissions"], timeout=CALL_TIMEOUT,
+            )
+        except OSError:
+            return ExecutionReceipt(EffectState.FAILED, "Não foi possível iniciar o processo do plugin; nada foi executado.", skipped)
+        finally:
+            self._busy.release()
+        outcome = result.get("outcome")
+        entry_log = {
+            "plugin": request["name"], "command": request["command"], "seconds": result.get("seconds"),
+            "ok": bool(outcome and outcome.get("ok")), "truncated": bool(result.get("truncated")),
+            "at": self._now().isoformat(), "output": "", "error": "",
+        }
+        if result.get("timed_out"):
+            entry_log["error"] = f"Excedeu {CALL_TIMEOUT} s e foi encerrado."
+            self._results = (self._results + [entry_log])[-MAX_RESULTS:]
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                f"O plugin excedeu {CALL_TIMEOUT} s e a árvore de processos foi encerrada. Ele pode ter causado efeitos "
+                "antes disso. Sem nova tentativa automática.",
+                {"timed_out": True},
+            )
+        if outcome is None:
+            entry_log["error"] = "O processo terminou sem devolver um resultado válido."
+            self._results = (self._results + [entry_log])[-MAX_RESULTS:]
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "O processo do plugin terminou sem devolver um resultado válido; ele pode ter causado efeitos. "
+                "Sem nova tentativa automática.",
+                {"exit_code": result.get("exit_code")},
+            )
+        if not outcome["ok"]:
+            kind = str(outcome.get("error", "Erro"))[:60]
+            entry_log["error"] = f"{kind}: {str(outcome.get('message', ''))[:200]}"
+            self._results = (self._results + [entry_log])[-MAX_RESULTS:]
+            return ExecutionReceipt(EffectState.FAILED, f"O plugin terminou com erro ({kind}).", {})
+        entry_log["output"] = str(outcome.get("result", ""))[:MAX_RESULT_TEXT]
+        self._results = (self._results + [entry_log])[-MAX_RESULTS:]
+        return ExecutionReceipt(
+            EffectState.DISPATCHED,
+            "Plugin executado; o resultado está abaixo. O Jarvis não verifica efeitos fora dele.",
+            {"state_verified": False, "kind": "call"},
+        )
 
     # --- execution -------------------------------------------------------------
 
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
         try:
-            if proposal.capability != "plugins" or proposal.action not in {"approve", "revoke"}:
+            if proposal.capability != "plugins" or proposal.action not in {"approve", "revoke", "call"}:
                 raise ValueError("Ação de plugin inválida.")
             item = self._draft(proposal.parameters)
             if item["request"]["kind"] != proposal.action:
@@ -365,6 +527,8 @@ class PluginCatalog:
         except (ValueError, TypeError, KeyError) as error:
             return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
         request = item["request"]
+        if request["kind"] == "call":
+            return self._call(request)
         approved, ok = self._read_approvals()
         if not ok:
             return ExecutionReceipt(EffectState.FAILED, "O arquivo de aprovações está inválido; nada foi alterado.", skipped)
