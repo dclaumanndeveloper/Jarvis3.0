@@ -24,6 +24,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import developer_commit as commit
 from . import developer_edit as edit
 from . import developer_run as run
 from .receipts import EffectState, ExecutionReceipt
@@ -35,6 +36,7 @@ REVIEW_TTL = 300
 PROPOSAL_TTL = 900
 MAX_PROPOSALS = 3
 MAX_RUNS = 5
+MAX_COMMITS = 10
 ID = re.compile(r"[0-9a-f]{12}")
 SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -131,6 +133,7 @@ class DeveloperMode:
         self._pending = {}
         self._proposals = {}
         self._runs = []
+        self._commits = []
         self._runner, self._test_timeout = runner, test_timeout
         self._local_ai, self._worker, self._identity = local_ai, edit_worker, identity
 
@@ -194,6 +197,7 @@ class DeveloperMode:
             "proposals": self._proposal_list(),
             "local_ai_ready": self._ai_ready(),
             "runs": self._runs_list(),
+            "commits": list(reversed(self._commits)),
             "python": sys.executable,
         }
 
@@ -235,6 +239,8 @@ class DeveloperMode:
             return self._prepare_apply(payload)
         if action == "prepare_tests":
             return self._prepare_tests(payload)
+        if action == "prepare_commit":
+            return self._prepare_commit(payload)
         raise DeveloperError("Ação do modo Desenvolvedor inválida.")
 
     def _slot(self):
@@ -295,7 +301,7 @@ class DeveloperMode:
 
     def action(self, parameters):
         kind = self._draft(parameters)["request"].get("kind")
-        return {"edit_generate": "edit_generate", "apply_edit": "apply_edit", "run_tests": "run_tests"}.get(kind, "apply")
+        return {"edit_generate": "edit_generate", "apply_edit": "apply_edit", "run_tests": "run_tests", "commit": "commit"}.get(kind, "apply")
 
     def summary(self, parameters):
         item = self._draft(parameters)["request"]
@@ -303,6 +309,11 @@ class DeveloperMode:
             return (
                 f"Modo Desenvolvedor: enviar {len(item['files'])} arquivo(s) da cópia {item['branch']} e a "
                 f"instrução ao modelo local {item['model']} para gerar uma proposta. Nada será escrito."
+            )
+        if item.get("kind") == "commit":
+            return (
+                f"Modo Desenvolvedor: criar um commit local na cópia {item['branch']} com {len(item['entries'])} "
+                "arquivo(s) revisados no diff. Sem push e sem rede."
             )
         if item.get("kind") == "run_tests":
             return (
@@ -326,6 +337,7 @@ class DeveloperMode:
     def reset(self):
         self.discard()
         self._runs = []
+        self._commits = []
 
     close = reset
 
@@ -668,12 +680,127 @@ class DeveloperMode:
             {"exit_code": code},
         )
 
+    # --- reviewed local commit (phase 9d) --------------------------------------
+
+    def _prepare_commit(self, payload):
+        self._slot()
+        record, worktree = self._session(payload.get("session_id"))
+        message = commit.clean_message(payload.get("message"))
+        collected = commit.collect(self.git, worktree)
+        request = {
+            "kind": "commit",
+            "session_id": record["id"],
+            "branch": record["branch"],
+            "worktree": str(worktree),
+            "base": self.git.run(worktree, "rev-parse", "HEAD"),
+            "message": message,
+            "entries": collected["entries"],
+            "fingerprint": self._fingerprint(worktree),
+        }
+        return self._seal(
+            request,
+            {
+                "kind": "commit",
+                "branch": record["branch"],
+                "worktree": str(worktree),
+                "base": request["base"],
+                "message": message,
+                "author": f"{commit.AUTHOR_NAME} <{commit.AUTHOR_EMAIL}>",
+                "files": collected["files"],
+                "diff": collected["diff"],
+                "effect": (
+                    "Cria UM commit local na branch da cópia com exatamente estes arquivos e esta "
+                    "mensagem, no nome do autor fixo acima. Sem hooks, sem assinatura, sem push e sem "
+                    "rede; o repositório original não é alterado além do histórico da branch da cópia. "
+                    "Se algo mudar na cópia antes de confirmar, nada é commitado."
+                ),
+            },
+        )
+
+    def _commit(self, request):
+        skipped = {"execution_skipped": True}
+        git = self.git
+        try:
+            record, worktree = self._session(request["session_id"])
+            if str(worktree) != request["worktree"]:
+                raise DeveloperError("A cópia mudou depois da revisão; nada foi commitado.")
+            now = commit.collect(git, worktree)
+            if now["entries"] != request["entries"] or self._fingerprint(worktree) != request["fingerprint"]:
+                raise DeveloperError("A cópia mudou depois da revisão; nada foi commitado.")
+            if git.run(worktree, "rev-parse", "HEAD") != request["base"]:
+                raise DeveloperError("O HEAD da cópia mudou depois da revisão; nada foi commitado.")
+        except (DeveloperError, commit.CommitError, edit.EditError) as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+
+        def unstage():
+            try:
+                git.run(worktree, "reset", "-q")
+                return True
+            except DeveloperError:
+                return False
+
+        try:
+            git.run(worktree, "add", "-A", "--", ".")
+            staged = git.run(worktree, "diff", "--cached", "HEAD", "--no-renames", "--name-status", "-z")
+            fields = [item for item in staged.split("\0") if item]
+            pairs = sorted([[status, path] for status, path in zip(fields[::2], fields[1::2])], key=lambda item: item[1])
+            if pairs != request["entries"]:
+                raise DeveloperError("O que seria commitado difere da revisão; nada foi commitado.")
+            git.run(
+                worktree,
+                "-c", "user.name=" + commit.AUTHOR_NAME,
+                "-c", "user.email=" + commit.AUTHOR_EMAIL,
+                "-c", "commit.gpgsign=false",
+                "commit", "--no-verify", "--no-gpg-sign", "--cleanup=verbatim", "-m", request["message"],
+            )
+        except DeveloperError as error:
+            try:
+                advanced = git.run(worktree, "rev-parse", "HEAD") != request["base"]
+            except DeveloperError:
+                advanced = True
+            if advanced or not unstage():
+                return ExecutionReceipt(
+                    EffectState.UNCERTAIN,
+                    "O commit foi interrompido e pode ter sido criado. Confira com `git log` e `git status` "
+                    "na cópia. Sem nova tentativa automática.",
+                    {},
+                )
+            return ExecutionReceipt(EffectState.FAILED, (str(error) or "Commit recusado.")[:300], {})
+        try:
+            head = git.run(worktree, "rev-parse", "HEAD")
+            parent = git.run(worktree, "rev-parse", "HEAD^")
+            body = git.run(worktree, "log", "-1", "--format=%B", "--no-show-signature")
+            clean = git.run(worktree, "status", "--porcelain")
+            if parent != request["base"] or body.rstrip() != request["message"].rstrip() or clean:
+                raise DeveloperError("verificação")
+        except DeveloperError:
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "O commit foi criado, mas a verificação final não confere. Confira com `git log` e `git status` "
+                "na cópia. Sem nova tentativa automática.",
+                {},
+            )
+        self._commits = (self._commits + [{
+            "session_id": record["id"],
+            "branch": record["branch"],
+            "commit": head,
+            "subject": request["message"].split("\n", 1)[0],
+            "files": len(request["entries"]),
+            "at": self._now().isoformat(),
+        }])[-MAX_COMMITS:]
+        return ExecutionReceipt(
+            EffectState.CONFIRMED,
+            f"Commit {head[:12]} criado na cópia {record['branch']} com {len(request['entries'])} arquivo(s). "
+            "Nada foi enviado.",
+            {"state_verified": True, "commit": head},
+        )
+
     # --- execution ----------------------------------------------------------
 
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
         try:
-            if proposal.capability != "developer" or proposal.action not in {"apply", "edit_generate", "apply_edit", "run_tests"}:
+            if proposal.capability != "developer" or proposal.action not in {"apply", "edit_generate", "apply_edit", "run_tests", "commit"}:
                 raise ValueError("Ação do modo Desenvolvedor inválida.")
             item = self._draft(proposal.parameters)
             kind = item["request"].get("kind", "apply")
@@ -689,6 +816,8 @@ class DeveloperMode:
             return self._write(request)
         if kind == "run_tests":
             return self._run_tests(request)
+        if kind == "commit":
+            return self._commit(request)
         try:
             resolved, base, _, _ = self._inspect(request["repository"])
             if str(resolved) != request["repository"] or base != request["base"]:
