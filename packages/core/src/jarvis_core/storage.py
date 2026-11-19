@@ -38,6 +38,7 @@ class RuntimeStore(Protocol):
 
     def invalidate_pending_approvals(self) -> None: ...
     def recent_activity(self, limit: int = 100) -> tuple["AuditEntry", ...]: ...
+    def activity_rows(self, since: str, limit: int = 5000) -> tuple["ActivityRow", ...]: ...
 
 
 class InMemoryRuntimeStore:
@@ -49,6 +50,7 @@ class InMemoryRuntimeStore:
         self.approvals: dict[str, str] = {}
         self.messages: list[ConversationMessage] = []
         self.activity: list[AuditEntry] = []
+        self.approval_rows: dict[str, dict[str, str]] = {}
 
     def save_turn(self, turn: Turn) -> None:
         self.turns[turn.id] = turn
@@ -78,6 +80,10 @@ class InMemoryRuntimeStore:
 
     def record_approval(self, approval_id: str, turn_id: str, proposal: ActionProposal) -> None:
         self.approvals[approval_id] = "issued"
+        self.approval_rows[approval_id] = {
+            "turn_id": turn_id, "capability": proposal.capability, "action": proposal.action,
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
 
     def consume_approval(self, approval_id: str) -> None:
         self.approvals[approval_id] = "consumed"
@@ -91,6 +97,16 @@ class InMemoryRuntimeStore:
         if not 1 <= limit <= 100: raise StorageError("Limite de auditoria inválido.")
         return tuple(self.activity[-limit:])
 
+    def activity_rows(self, since: str, limit: int = 5000) -> tuple["ActivityRow", ...]:
+        if not 1 <= limit <= 5000: raise StorageError("Limite de atividade inválido.")
+        rows = []
+        for approval_id, row in self.approval_rows.items():
+            if row["at"] < since:
+                continue
+            receipts = self.receipts.get(row["turn_id"], [])
+            rows.append(ActivityRow(row["capability"], row["action"], self.approvals.get(approval_id, "issued"), receipts[-1].state if receipts else None, row["at"]))
+        return tuple(sorted(rows, key=lambda item: item.occurred_at)[:limit])
+
 
 @dataclass(frozen=True, slots=True)
 class ApprovalAudit:
@@ -98,6 +114,15 @@ class ApprovalAudit:
     turn_id: str
     proposal_id: str
     state: str
+
+@dataclass(frozen=True, slots=True)
+class ActivityRow:
+    """One approval's outcome, with no message text: only labels, states and a time."""
+    capability: str
+    action: str
+    approval_state: str
+    outcome: str | None
+    occurred_at: str
 
 @dataclass(frozen=True, slots=True)
 class AuditEntry:
@@ -321,6 +346,16 @@ class SQLiteRuntimeStore:
                 "SELECT id, turn_id, proposal_id, state FROM approval_audit WHERE id = ?", (approval_id,)
             ).fetchone()
         return None if row is None else ApprovalAudit(row["id"], row["turn_id"], row["proposal_id"], row["state"])
+
+    def activity_rows(self, since: str, limit: int = 5000) -> tuple[ActivityRow, ...]:
+        if not 1 <= limit <= 5000: raise StorageError("Limite de atividade inválido.")
+        with self._connection() as connection:
+            rows = connection.execute("""
+                SELECT a.capability, a.action, a.state AS approval_state, a.updated_at AS occurred_at,
+                    (SELECT r.state FROM receipts r WHERE r.turn_id = a.turn_id ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS outcome
+                FROM approval_audit a WHERE a.updated_at >= ? ORDER BY a.updated_at, a.id LIMIT ?
+            """, (since, limit)).fetchall()
+        return tuple(ActivityRow(row["capability"], row["action"], row["approval_state"], row["outcome"], row["occurred_at"]) for row in rows)
 
     def recent_activity(self, limit: int = 100) -> tuple[AuditEntry, ...]:
         if not 1 <= limit <= 100: raise StorageError("Limite de auditoria inválido.")
