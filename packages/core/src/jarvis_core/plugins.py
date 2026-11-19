@@ -286,7 +286,7 @@ class PluginCatalog:
                     if stem in approved:
                         item["state"] = "changed"
                 plugins.append(item)
-        for name, entry in approved.items():
+        for name in approved:
             if not any(p["id"] == name for p in plugins):
                 plugins.append(
                     {"id": name, "state": "missing", "reason": "O arquivo não está mais na pasta.", "sha256": None,

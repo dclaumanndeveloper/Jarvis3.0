@@ -224,3 +224,52 @@ $env:JARVIS_PIPER_MODEL = "C:\\caminho\\voz.onnx"
 O áudio e o texto selecionado são enviados apenas aos processos locais. A
 transcrição é sempre revisável antes do envio; uma resposta nunca é falada
 automaticamente.
+
+## Índice da documentação
+
+Cada guia de capacidade, contrato e limite fica em `docs/`. Um teste de contrato exige que todo
+documento novo apareça nesta lista.
+
+- [Provedores e destino da conversa](docs/AI_PROVIDERS.md)
+- [Apple Saúde — importação e consultas locais](docs/APPLE_HEALTH.md)
+- [Arquitetura e fronteiras para desenvolvimento](docs/ARCHITECTURE.md)
+- [Contrato de paridade com Jarvis 2.0](docs/CAPABILITY_PARITY.md)
+- [Comandos locais na conversa](docs/CONVERSATION_COMMANDS.md)
+- [Dependências e proteções do repositório](docs/DEPENDENCY_SECURITY.md)
+- [Abrir, capturar a tela e bloquear por comando revisado](docs/DESKTOP_OPEN.md)
+- [Modo Desenvolvedor (fases 9a–9f): cópia Git isolada, edição, testes, commit, publicação, PR rascunho e retomada](docs/DEVELOPER_MODE.md)
+- [Desenvolvimento agentic-first](docs/DEVELOPMENT.md)
+- [Olho de Deus (fases 11a–11d): dados públicos, só sob revisão](docs/EARTH_PANEL.md)
+- [Planos de execução MCP revisáveis](docs/EXECUTION_PLANS.md)
+- [Google Calendar e Outlook com revisão](docs/EXTERNAL_CALENDARS.md)
+- [F8 global: segurar para falar em qualquer janela](docs/GLOBAL_PUSH_TO_TALK.md)
+- [Encerramento HTTP e recusas de autenticação](docs/HTTP_TRANSPORT.md)
+- [Identidade do Jarvis (fase 12c)](docs/IDENTITY.md)
+- [Revisão da infraestrutura — recorte Wake opt-in](docs/INFRA_REVIEW.md)
+- [Agenda local com revisão](docs/LOCAL_AGENDA.md)
+- [MCP local — configuração e descoberta](docs/LOCAL_MCP.md)
+- [Visão local: um quadro revisado](docs/LOCAL_VISION.md)
+- [Chamadas MCP revisadas](docs/MCP_CALLS.md)
+- [Volume e mídia por comando revisado](docs/MEDIA_CONTROL.md)
+- [Reuniões locais](docs/MEETINGS.md)
+- [Manutenção do índice de memória](docs/MEMORY_MAINTENANCE.md)
+- [Roteiro: adicionar uma capacidade nova](docs/NEW_CAPABILITY.md)
+- [Monitoramento de páginas](docs/PAGE_MONITORING.md)
+- [Rascunho de plano por IA local](docs/PLAN_ASSISTANT.md)
+- [Plugins (fases 10a–10c): aprovação por hash, execução revisada e conversa](docs/PLUGINS.md)
+- [Produtividade local](docs/PRODUCTIVITY.md)
+- [Perfis: uma pasta de dados por pessoa](docs/PROFILES.md)
+- [Caderno e retomada de projetos](docs/PROJECTS.md)
+- [Ocorrências de rotinas](docs/RECURRENCE.md)
+- [Estabilização e regressão dos fluxos críticos](docs/REGRESSION_VALIDATION.md)
+- [Estado funcional, autoconhecimento e reflexão (fase 12c)](docs/SELF_REPORT.md)
+- [Busca semântica local (parcial)](docs/SEMANTIC_MEMORY.md)
+- [Utilitários e diagnóstico local](docs/SYSTEM_UTILITIES.md)
+- [Etapas e progresso](docs/TASK_PROGRESS.md)
+- [Telegram: conexão e envio revisado](docs/TELEGRAM.md)
+- [Padrões do seu histórico (Fase 12a)](docs/USAGE_INSIGHTS.md)
+- [Preferências persistentes de voz](docs/VOICE_SETTINGS.md)
+- [Wake Word opt-in experimental](docs/WAKE_OPT_IN.md)
+- [Jarvis Wake v1 — treinamento próprio experimental](docs/WAKE_TRAINING.md)
+- [Pesquisa web com fontes — primeira etapa](docs/WEB_RESEARCH.md)
+- [Treinos locais JSON/CSV](docs/WORKOUTS.md)

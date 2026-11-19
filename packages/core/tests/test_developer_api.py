@@ -5,7 +5,6 @@ from urllib.request import Request, urlopen
 
 from jarvis_core.backups import LocalBackupService
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
-from jarvis_core.developer import DeveloperMode
 from jarvis_core.local_api import LocalApiServer
 from jarvis_core.runtime import CoreRuntime
 from jarvis_core.storage import SQLiteRuntimeStore

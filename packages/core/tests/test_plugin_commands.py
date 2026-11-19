@@ -1,4 +1,3 @@
-from jarvis_core import plugins
 from jarvis_core.conversation_commands import ConversationCommands
 from jarvis_core.plugins import PluginCatalog
 from jarvis_core.receipts import EffectState

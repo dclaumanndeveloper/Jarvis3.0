@@ -1,5 +1,4 @@
 import os
-import sys
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -7,7 +6,6 @@ from unittest.mock import patch
 from jarvis_core import plugins
 from jarvis_core.plugins import PluginCatalog, PluginError
 from jarvis_core.receipts import EffectState
-from regression_helpers import proposal
 from test_plugins import PluginCase
 
 
