@@ -364,6 +364,13 @@ class LocalApiServer:
                         {"kind": item.kind, "state": item.state, "message": item.message, "occurred_at": item.occurred_at}
                         for item in outer._runtime.recent_activity(100)
                     ]})
+                if route.path == "/v1/self":
+                    query = parse_qs(route.query)
+                    try:
+                        days = int(query.get("days", ["30"])[0])
+                        return self._json(HTTPStatus.OK, outer._runtime.self_report(days, query.get("zone", ["UTC"])[0]))
+                    except ValueError as error:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_self_request", "message": str(error)[:200] if isinstance(error, UsageInsightsError) else "Escolha de 7 a 90 dias e um fuso válido."})
                 if route.path == "/v1/insights":
                     query = parse_qs(route.query)
                     try:
