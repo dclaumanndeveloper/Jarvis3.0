@@ -1,0 +1,91 @@
+# Validação em máquina real e estado do CI
+
+Este guia separa o que **já foi comprovado** do que só pode ser validado no **seu** computador, com os
+comandos e o que relatar de volta. Vale para as linhas "não validado" do
+[inventário de paridade](CAPABILITY_PARITY.md).
+
+## O que o CI já comprovou, e quando parou de comprovar
+
+Consulta da API do GitHub Actions em 19/11/2026:
+
+- **Último run com todos os jobs executados**: commit `3365813` (Modo Desenvolvedor 9c, 18/11 às 01:26 UTC).
+  Nele, os **6 jobs** (core, frontend e rust, em `ubuntu-24.04` e `windows-2025`) rodaram todos os passos e
+  passaram, incluindo a suíte do core no Windows, o build do frontend com os testes de navegador e
+  `cargo test` nos dois sistemas. Foi a única evidência real de Windows até agora.
+- **Desde então, nenhum job recebeu runner.** O `Agentic gate` desse mesmo run falhou **sem `runner_id` e sem
+  passos**, e todos os runs seguintes (mais de 40 commits no `main`) falham em cerca de 2 s, com
+  `runner_id: 0`, para todos os jobs. Um disparo manual (`workflow_dispatch`) no `main` em 19/11 repetiu o
+  resultado. Isso não é falha de código: é o GitHub não atribuindo runners à conta.
+- **Causa provável**: limite de gastos ou cobrança de GitHub Actions. Não é confirmável pela API de
+  leitura; os logs ficam atrás de uma URL assinada que este ambiente não alcança. Confira em
+  *Settings → Billing and plans → Actions* (ou na organização dona do repositório) e, para repositório
+  privado, em *spending limit* e *payment method*.
+- **Para retomar**: depois de liberar a conta, rode *Actions → Development checks → Run workflow* no `main`.
+  Todo o código posterior a `3365813` (inclusive Olho de Deus, Plugins, Modo Desenvolvedor 9d a 9f, identidade,
+  padrões, desfazer e a refatoração de `local_api.py`) só passou nos testes locais em Linux: o CI de Windows
+  ainda não o viu.
+
+## Roteiro no seu computador
+
+Faça na ordem; cada etapa diz o que relatar. Nenhuma altera dados reais além do que o comando descreve.
+
+### 1. Ambiente e verificação completa (Windows e Linux)
+
+```sh
+python scripts/dev.py doctor
+python scripts/dev.py setup
+python scripts/dev.py check --tests        # core, frontend (com navegador) e rust
+```
+
+Relate o sistema operacional, as versões que o `doctor` imprimiu e qualquer teste que falhe (com a saída).
+No Windows, falhas em testes de caminho, fim de linha ou processo são esperadas como as primeiras a aparecer.
+
+### 2. Olho de Deus de ponta a ponta
+
+```sh
+python scripts/earth_smoke.py          # só mostra o plano
+python scripts/earth_smoke.py --yes    # uma consulta por camada e uma imagem por fornecedor de câmera
+```
+
+Relate a saída inteira. É o único teste do worker real com DNS próprio e IP fixado, que não funciona no
+ambiente de desenvolvimento em nuvem. Veja [EARTH_PANEL.md](EARTH_PANEL.md).
+
+### 3. Aplicativo, cofre e atalho (Windows)
+
+1. Abra o app (`npm run tauri dev`, em `apps/desktop`, ou o instalador) e confirme que o core conecta.
+2. **Cofre**: cadastre um perfil de IA em nuvem de teste (chave descartável) e confirme que a chave aparece nas
+   *Credenciais do Windows*, não em arquivo ([AI_PROVIDERS.md](AI_PROVIDERS.md)); remova o perfil e confirme que a
+   entrada some.
+3. **F8 global**: habilite em Voz, segure F8 em outra janela e confirme gravação e rascunho
+   ([GLOBAL_PUSH_TO_TALK.md](GLOBAL_PUSH_TO_TALK.md)).
+4. **Controle do computador**: peça pelo chat *volume 30*, *silenciar*, *abrir pasta downloads* e *bloquear a
+   tela*, sempre revisando e confirmando ([MEDIA_CONTROL.md](MEDIA_CONTROL.md), [DESKTOP_OPEN.md](DESKTOP_OPEN.md)).
+   **Não** teste desligar, reiniciar, hibernar ou suspender com trabalho aberto.
+5. **Notificações**: ative em Visão geral e confirme o aviso de uma tarefa com prazo hoje.
+
+### 4. Modelos locais
+
+- **Ollama**: com um modelo de texto baixado por você, gere uma resposta pela conversa e uma proposta de edição
+  no Modo Desenvolvedor ([DEVELOPER_MODE.md](DEVELOPER_MODE.md)).
+- **llama.cpp (GGUF)**: suba um servidor em `127.0.0.1`, cadastre o perfil e gere uma proposta de edição. Relate a
+  resposta de `GET /v1/models` e o tipo de `response_format` aceito pela sua versão: é o ponto mais provável de
+  diferença entre versões.
+- **Whisper e Piper**: transcreva um WAV curto e fale um texto ([VOICE_SETTINGS.md](VOICE_SETTINGS.md)).
+
+### 5. Contas externas (use contas de teste)
+
+- **Telegram**: crie um bot de teste, cadastre o token e envie a mensagem de teste ([TELEGRAM.md](TELEGRAM.md)).
+- **Google e Outlook**: registre um app OAuth de teste, conecte e leia o calendário principal
+  ([EXTERNAL_CALENDARS.md](EXTERNAL_CALENDARS.md)).
+- **GitHub**: com `gh` autenticado, publique uma branch de teste e abra um PR rascunho no Modo Desenvolvedor.
+
+### 6. O que relatar
+
+Para cada etapa: passou, falhou ou não testou; versão do sistema; e a saída de qualquer falha. Com isso, as
+linhas correspondentes do inventário podem ser promovidas de "não validado" para "validado em <sistema>", e só
+então para **Migrada**, conforme o critério do próprio inventário.
+
+## Limites desta validação
+
+Nada aqui substitui o CI: depois que o runner voltar, o `Agentic gate` precisa ficar verde em Linux e Windows
+para cada PR, como exige o [contrato de agentes](../AGENTS.md).
