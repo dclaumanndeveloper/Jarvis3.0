@@ -10,6 +10,17 @@ from .ollama import OllamaClient
 
 
 def propose(request):
+    if request.get("engine") == "llama_cpp":
+        from . import edit_model
+
+        profile = request["config"]
+        if edit_model.llama_identity(profile) != request["identity"]:
+            raise ValueError("Identidade do modelo mudou.")
+        files = [{"path": item["path"], "content": item["text"]} for item in request["files"]]
+        result = edit_model.llama_edit(profile, request["instruction"], files)
+        if edit_model.llama_identity(profile) != request["identity"]:
+            raise ValueError("Identidade do modelo mudou.")
+        return result
     config = LocalAISettings.validate(request["config"])
     if not config["enabled"]:
         raise ValueError("IA local desativada.")
