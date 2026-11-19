@@ -28,6 +28,7 @@ import { AppleHealth } from "./AppleHealth";
 import { LocalMCP } from "./LocalMCP";
 import { ExecutionPlans } from "./ExecutionPlans";
 import { UsageInsights } from "./UsageInsights";
+import { IdentityPanel } from "./Identity";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { AlertItem, AuditEntry, Capability, ContextProposal, ConversationMessage, MemoryEntry, MemoryExclusionProposal, NoteListItem, NoteProposal, Productivity, Project, RoutineItem, TaskItem, activateProject, confirmMemoryContext, confirmMemoryExclusion, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, createProject, discardMemoryContext, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getMemorySettings, getProductivity, getSpeechStatus, getVoiceStatus, listMemory, listNotes, listProjects, listRoutines, listTasks, previewBackup, proposeMemoryContext, proposeMemoryExclusion, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, searchMemory, setMemoryRetention, speakText, submitTurn, transcribeVoice } from "./core";
 
@@ -395,6 +396,7 @@ export function App() {
       {activeView === "developer" && <Developer />}
       {activeView === "earth" && <Earth />}
       {activeView === "system" && <Profiles />}
+      {activeView === "system" && <details><summary>Identidade do Jarvis — nome, tom, valores e limites</summary><IdentityPanel /></details>}
       {activeView === "system" && <details><summary>Plugins — código de terceiros aprovado por arquivo</summary><Plugins /></details>}
       {activeView === "system" && <VoiceSettings key={`voice-${activeProjectId}`} onSaved={refresh} />}
       {activeView === "system" && <LocalMCP key={`mcp-${activeProjectId}`} />}

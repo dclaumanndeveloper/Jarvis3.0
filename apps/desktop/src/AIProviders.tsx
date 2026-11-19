@@ -151,10 +151,17 @@ export function ProviderChat({ projectId, draft, onDraftChange, disabled, childr
   const [choice, setSelected] = useState<string | null>(null);
   const selected = choice ?? flow.config?.default_id ?? "";
   const target = flow.config?.profiles.find(p => p.id === selected);
+  async function insertIdentity() {
+    try {
+      const status = await invoke<{ preface: string }>("identity", { action: "read", parameters: {} });
+      onDraftChange(current => (status.preface + "\n\n" + current.replace(status.preface, "").trimStart()).slice(0, 4000));
+    } catch { /* the message is left as it was */ }
+  }
   return <div className="provider-chat"><label>Destino da conversa<select value={selected} disabled={disabled || flow.busy || !!flow.review} onChange={e => setSelected(e.target.value)}><option value="">Modo local atual · comandos e Ollama configurado</option>{flow.config?.profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {names[p.provider]} · {p.model}</option>)}</select></label>
     {target ? <form className="composer" onSubmit={e => { e.preventDefault(); if (!disabled) void flow.prepare("chat", { profile_id: target.id, text: draft.trim() }); }}>
       <p>{cloud(target.provider) ? "Cloud: a mensagem sairá deste computador somente após revisão e confirmação. Pode gerar cobrança." : "Perfil local explícito: revisão antes de cada geração, sem fallback."} Neste modo não são enviados histórico, contexto de memória, anexos ou ferramentas; comandos são tratados apenas como texto.</p>
       <textarea aria-label="Mensagem para o provedor selecionado" maxLength={4000} value={draft} disabled={disabled || flow.busy || !!flow.review} onChange={e => onDraftChange(e.target.value)} placeholder="Escreva a mensagem que deseja revisar" />
+      <button type="button" className="secondary" disabled={disabled || flow.busy || !!flow.review} onClick={() => void insertIdentity()}>Inserir identidade no início da mensagem</button>
       <button disabled={disabled || flow.busy || !!flow.review || !draft.trim()}>Revisar envio ao modelo</button>
     </form> : children}<ReviewCard flow={flow} />
   </div>;
