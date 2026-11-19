@@ -118,3 +118,13 @@ e validações do core: todas as camadas produziram contatos válidos e as duas 
 pedidos sem `gzip`, e o worker passou a aceitá-lo só para esses dois hosts. **Não** foi exercitado o
 worker completo (resolução de DNS própria com IP fixado, que não funciona atrás do proxy do ambiente de
 desenvolvimento), a interface nativa nem o Windows.
+
+### Conferir o worker de ponta a ponta no seu computador
+
+`python scripts/earth_smoke.py` mostra o que faria e **não envia nada**. Com `--yes`, usa o mesmo
+caminho do app (o worker em subprocesso, com DNS próprio, IP público fixado, TLS e limites) para
+fazer **uma consulta por camada** e baixar **uma imagem** de cada fornecedor de câmera, e imprime
+quantos contatos vieram, o tempo e as dimensões das imagens. São só pedidos de leitura aos hosts fixos
+da tabela acima; os provedores veem o seu IP e o horário, e os dois pontos usados são cidades
+públicas fixas (Helsinque e São Francisco), nunca a sua localização. Nada é gravado. Use-o depois de
+atualizar o app ou quando um provedor mudar o formato.
