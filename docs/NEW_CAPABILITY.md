@@ -26,10 +26,13 @@ do 2.0, o código de lá é referência, não autorização para importar seu ac
    interrupção é `UNCERTAIN` e **nunca** é repetida.
 3. `server.py`: crie o objeto, publique o `CapabilityStatus` (nunca iniciando serviços) e chame
    `runtime.register_executor("nome", objeto)`; passe-o ao `LocalApiServer`.
-4. `local_api.py`: argumento do construtor e atributo; `close()`; rota `GET /v1/<nome>`; rotas
-   `POST /v1/<nome>/preview|proposals|discard`; reset e cancelamento das aprovações em
-   `/v1/projects/activate` (e na restauração de backup, se tocar dados do projeto). Copie o bloco do `geo` ou da
-   `identity` e troque os nomes.
+4. `local_api.py`: argumento do construtor (com o nome da capacidade) e atributo `_<nome>`; `close()`. Se a
+   capacidade segue o formato **status + preview/proposals/discard** (como `geo`, `identity`, `plugins` e
+   `developer`), **não copie blocos de rota**: adicione uma entrada em
+   `packages/core/src/jarvis_core/api_reviewed.py` (mensagens e ação padrão) e o código comum serve
+   `GET /v1/<nome>`, `POST /v1/<nome>/preview|proposals|discard` e o reset/cancelamento das aprovações ao
+   trocar de projeto. Capacidades com regras próprias (outros códigos de status, parâmetros extras) mantêm
+   um bloco de rota próprio. O teste `test_api_reviewed_routes.py` fixa o formato comum.
 5. Entradas validadas com campos exatos e tipos estritos (`True` não é `1`), limites de tamanho e texto
    sem caracteres de controle. Saídas para a tela só com rótulos seguros, nunca texto cru de terceiros.
 
