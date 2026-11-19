@@ -114,3 +114,25 @@ Testes em Linux, com **workers reais**: catálogo, manifesto, hash, aprovação,
 permissões, ambiente mínimo, prazo com encerramento da árvore, ruído na saída e a API. Nenhum
 plugin real foi usado. **Windows** (sem os limites de recurso do POSIX, `taskkill`, `ctypes` e
 sockets) e a interface Tauri só têm validação de CI.
+
+## Rascunho de plugin (fase 12b)
+
+**Criar rascunho de plugin**, em Sistema → Plugins, gera um arquivo **esqueleto** a partir de um
+formulário: nome do arquivo, nome e descrição do plugin, autor, permissões que ele vai declarar e um
+comando com até 8 parâmetros (`str`, `int`, `float` ou `bool`, obrigatórios ou não). É **texto de
+modelo, sem IA e sem executar nada**.
+
+- **Revisão antes de criar:** mostra o **código-fonte inteiro**, o hash, o tamanho e o caminho. A
+  confirmação é de uso único e vale 5 minutos. Ao confirmar, o Jarvis gera o texto de novo, confere
+  o hash revisado e grava o arquivo com criação exclusiva: **nunca sobrescreve** um rascunho ou
+  plugin com o mesmo nome. Depois relê o arquivo e só então confirma (releitura divergente é `uncertain`,
+  sem repetir).
+- **Onde fica:** `plugin_drafts`, na pasta de dados do perfil. Essa pasta **não é carregada, aprovada nem
+  executada**, não entra no catálogo de plugins e não vai nos backups de projeto. Até 50 rascunhos.
+- **O que é gerado:** um módulo Python válido com o `PLUGIN = {...}` literal (idêntico ao revisado,
+  conferido com o mesmo leitor `ast` do catálogo) e uma função esqueleto por comando que lança
+  `NotImplementedError`. Textos digitados entram só como dados do literal, nunca como código; nomes que
+  são palavras reservadas do Python, repetidos ou fora de `[a-z][a-z0-9_]{0,39}` são recusados.
+- **Para usar:** você mesmo escreve a lógica, relê o arquivo inteiro e o move para a pasta `plugins`.
+  A aprovação por hash e cada execução continuam sendo revisões separadas, como em qualquer plugin. O
+  rascunho não dá permissão a nada.

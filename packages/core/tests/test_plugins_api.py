@@ -90,3 +90,22 @@ class PluginsAPITests(OfflineCase):
         self.assertEqual(code, 200)
         self.assertGreaterEqual(self.confirm(approval)[0], 400)
         self.assertEqual(self.request("/v1/plugins")[1]["plugins"][0]["state"], "new")
+
+    def test_a_draft_is_reviewed_confirmed_once_and_stays_out_of_the_plugin_catalog(self):
+        manifest = {"name": "Novo", "commands": [{"name": "faz", "description": "d", "parameters": []}]}
+        code, review = self.request("/v1/plugins/preview", {"action": "draft", "file": "novo", "manifest": manifest})
+        self.assertEqual(code, 200, review)
+        self.assertEqual(review["preview"]["kind"], "draft")
+        self.assertFalse((self.data / "plugin_drafts").exists(), "a review creates nothing")
+        code, approval = self.request("/v1/plugins/proposals", {k: review[k] for k in ("request_id", "payload_hash")})
+        self.assertEqual(code, 201, approval)
+        self.assertIn("novo.py", approval["proposal"]["summary"])
+        code, result = self.confirm(approval)
+        self.assertEqual((code, result["state"]), (200, "confirmed"), result)
+        self.assertTrue((self.data / "plugin_drafts" / "novo.py").is_file())
+        status = self.request("/v1/plugins")[1]
+        self.assertEqual([item["id"] for item in status["drafts"]], ["novo"])
+        self.assertEqual([item["id"] for item in status["plugins"]], ["clima"], "drafts are not loaded as plugins")
+        self.assertNotEqual(self.confirm(approval)[0], 200, "an approval is single use")
+        self.assertEqual(self.request("/v1/plugins/preview", {"action": "draft", "file": "novo", "manifest": manifest})[0], 422)
+        self.assertEqual(self.request("/v1/plugins/preview", {"action": "draft", "file": "x", "manifest": {"commands": "x"}})[0], 422)

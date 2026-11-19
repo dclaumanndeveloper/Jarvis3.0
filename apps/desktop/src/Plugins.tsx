@@ -5,8 +5,8 @@ import { confirmNote, type NoteProposal } from "./core";
 type Manifest = { name: string; version: string; description: string; author: string; permissions: string[]; commands: { name: string; description: string; parameters: { name: string; type: string; required: boolean; description: string }[] }[] };
 type Item = { id: string; state: "new" | "approved" | "changed" | "invalid" | "missing"; reason: string; sha256: string | null; size: number | null; manifest: Manifest | null };
 type Result = { plugin: string; command: string; seconds: number | null; ok: boolean; truncated: boolean; at: string; output: string; error: string };
-type Status = { results: Result[]; busy: boolean; folder: string; plugins: Item[]; ignored_files: number; approvals_ok: boolean; limits: { max_source: number; max_approved: number }; permissions: Record<string, string> };
-type Preview = { kind: "approve" | "revoke" | "call"; command?: string; description?: string; arguments?: Record<string, unknown>; timeout?: number; name: string; effect: string; sha256?: string; size?: number; manifest?: Manifest; permission_labels?: Record<string, string>; source?: string; replaces?: boolean };
+type Status = { results: Result[]; busy: boolean; folder: string; drafts_folder?: string; drafts?: { id: string; size: number }[]; plugins: Item[]; ignored_files: number; approvals_ok: boolean; limits: { max_source: number; max_approved: number }; permissions: Record<string, string> };
+type Preview = { target?: string; kind: "approve" | "revoke" | "call" | "draft"; command?: string; description?: string; arguments?: Record<string, unknown>; timeout?: number; name: string; effect: string; sha256?: string; size?: number; manifest?: Manifest; permission_labels?: Record<string, string>; source?: string; replaces?: boolean };
 type Review = { request_id: string; payload_hash: string; expires_in: number; preview: Preview };
 
 const stateLabel: Record<Item["state"], string> = { new: "Não aprovado", approved: "Aprovado", changed: "Alterado depois da aprovação", invalid: "Inválido", missing: "Arquivo ausente" };
@@ -18,6 +18,10 @@ export function Plugins() {
   const [deadline, setDeadline] = useState(0), [now, setNow] = useState(Date.now);
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const mounted = useRef(false);
+  type DraftParam = { name: string; type: string; required: boolean; description: string };
+  const [draft, setDraft] = useState({ file: "", name: "", description: "", author: "", command: "", commandDescription: "" });
+  const [draftPermissions, setDraftPermissions] = useState<Record<string, boolean>>({});
+  const [draftParams, setDraftParams] = useState<DraftParam[]>([]);
   const api = <T,>(action: string, parameters: object = {}) => invoke<T>("plugins", { action, parameters });
 
   async function refresh() {
@@ -42,6 +46,13 @@ export function Plugins() {
     }
     return values;
   }
+  function draftManifest() {
+    return {
+      name: draft.name.trim() || draft.file, version: "0.1", description: draft.description.trim(), author: draft.author.trim(),
+      permissions: Object.keys(draftPermissions).filter(key => draftPermissions[key]),
+      commands: [{ name: draft.command.trim(), description: draft.commandDescription.trim(), parameters: draftParams.map(item => ({ ...item, name: item.name.trim(), description: item.description.trim() })) }],
+    };
+  }
   function startReview(next: Review) { setReview(next); setApproval(null); setUncertain(false); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now()); }
   const expired = !!review && now > deadline;
 
@@ -61,7 +72,31 @@ export function Plugins() {
         {(item.state === "new" || item.state === "changed") && item.manifest && <button type="button" disabled={busy || !!review} onClick={() => void run(async () => { const next = await api<Review>("preview", { action: "approve", name: item.id }); if (mounted.current) startReview(next); })}>Revisar código e aprovar</button>}
         {(item.state === "approved" || item.state === "changed" || item.state === "missing") && <button type="button" className="secondary" disabled={busy || !!review} onClick={() => void run(async () => { const next = await api<Review>("preview", { action: "revoke", name: item.id }); if (mounted.current) startReview(next); })}>Revogar aprovação</button>}</li>)}</ul>}</>}
     {status && status.results.length > 0 && <><h3>Últimos resultados (dados do plugin, não confiáveis)</h3>{status.results.map(item => <details key={item.at + item.command}><summary>{item.plugin}.{item.command} · {item.ok ? "devolveu um resultado" : "falhou"}{item.seconds !== null ? ` · ${item.seconds} s` : ""}</summary>{item.error && <p role="alert">{item.error}</p>}<pre className="diff" tabIndex={0}>{item.output}</pre></details>)}</>}
-    {review && <aside className="proposal" aria-label="Revisão de plugin"><h3>{review.preview.kind === "approve" ? `Aprovar ${review.preview.name}` : review.preview.kind === "call" ? `Executar ${review.preview.name}.${review.preview.command}` : `Revogar ${review.preview.name}`}</h3>
+    {status && !review && <details><summary>Criar rascunho de plugin</summary>
+      <p>Gera um arquivo <strong>esqueleto</strong> a partir deste formulário, sem modelo e sem executar nada. Ele vai para a pasta de rascunhos (<code>{status.drafts_folder}</code>), que <strong>não é carregada nem aprovada</strong>: você escreve a lógica, relê o arquivo e o move para a pasta de plugins. Cada comando do rascunho lança <code>NotImplementedError</code> até você implementá-lo.</p>
+      <form onSubmit={event => { event.preventDefault(); void run(async () => { const next = await api<Review>("preview", { action: "draft", file: draft.file.trim(), manifest: draftManifest() }); if (mounted.current) startReview(next); }); }}>
+        <fieldset disabled={busy}><legend>Rascunho</legend>
+          <label>Nome do arquivo (sem .py)<input value={draft.file} maxLength={40} pattern="[a-z][a-z0-9_]{0,39}" required onChange={event => setDraft({ ...draft, file: event.target.value })} /></label>
+          <label>Nome do plugin<input value={draft.name} maxLength={80} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
+          <label>Descrição<input value={draft.description} maxLength={300} onChange={event => setDraft({ ...draft, description: event.target.value })} /></label>
+          <label>Autor<input value={draft.author} maxLength={80} onChange={event => setDraft({ ...draft, author: event.target.value })} /></label>
+          <label>Comando (nome)<input value={draft.command} maxLength={40} pattern="[a-z][a-z0-9_]{0,39}" required onChange={event => setDraft({ ...draft, command: event.target.value })} /></label>
+          <label>Comando (descrição)<input value={draft.commandDescription} maxLength={300} onChange={event => setDraft({ ...draft, commandDescription: event.target.value })} /></label>
+          <fieldset><legend>Permissões que o plugin vai declarar</legend>{Object.entries(status.permissions).map(([key, text]) => <label key={key} className="toggle"><input type="checkbox" checked={!!draftPermissions[key]} onChange={event => setDraftPermissions({ ...draftPermissions, [key]: event.target.checked })} /> {text}</label>)}</fieldset>
+          {draftParams.map((item, index) => <div className="inline-form" key={index}>
+            <label>Parâmetro<input value={item.name} maxLength={40} pattern="[a-z][a-z0-9_]{0,39}" required onChange={event => setDraftParams(draftParams.map((value, at) => at === index ? { ...value, name: event.target.value } : value))} /></label>
+            <label>Tipo<select value={item.type} onChange={event => setDraftParams(draftParams.map((value, at) => at === index ? { ...value, type: event.target.value } : value))}>{["str", "int", "float", "bool"].map(type => <option key={type} value={type}>{type}</option>)}</select></label>
+            <label className="toggle"><input type="checkbox" checked={item.required} onChange={event => setDraftParams(draftParams.map((value, at) => at === index ? { ...value, required: event.target.checked } : value))} /> obrigatório</label>
+            <label>Descrição<input value={item.description} maxLength={120} onChange={event => setDraftParams(draftParams.map((value, at) => at === index ? { ...value, description: event.target.value } : value))} /></label>
+            <button type="button" className="secondary" onClick={() => setDraftParams(draftParams.filter((_, at) => at !== index))}>Remover parâmetro</button></div>)}
+          <button type="button" className="secondary" disabled={draftParams.length >= 8} onClick={() => setDraftParams([...draftParams, { name: "", type: "str", required: true, description: "" }])}>Adicionar parâmetro</button>{" "}
+          <button type="submit">Revisar rascunho</button>
+        </fieldset></form>
+      {status.drafts && status.drafts.length > 0 && <p>Rascunhos existentes: {status.drafts.map(item => `${item.id}.py (${item.size} bytes)`).join(", ")}.</p>}
+    </details>}
+    {review && <aside className="proposal" aria-label="Revisão de plugin"><h3>{review.preview.kind === "draft" ? `Criar rascunho ${review.preview.name}` : review.preview.kind === "approve" ? `Aprovar ${review.preview.name}` : review.preview.kind === "call" ? `Executar ${review.preview.name}.${review.preview.command}` : `Revogar ${review.preview.name}`}</h3>
+      {review.preview.kind === "draft" && <><dl><dt>Arquivo</dt><dd><code>{review.preview.target}</code></dd><dt>Hash SHA-256</dt><dd><code>{review.preview.sha256}</code></dd><dt>Tamanho</dt><dd>{review.preview.size} bytes</dd><dt>Permissões declaradas</dt><dd>{Object.values(review.preview.permission_labels ?? {}).join("; ") || "nenhuma"}</dd></dl>
+        <h4>Código-fonte completo</h4><pre className="diff" tabIndex={0}>{review.preview.source}</pre></>}
       {review.preview.kind === "approve" && review.preview.manifest && <><dl><dt>Hash SHA-256</dt><dd><code>{review.preview.sha256}</code></dd><dt>Tamanho</dt><dd>{review.preview.size} bytes</dd><dt>Permissões declaradas</dt><dd>{Object.values(review.preview.permission_labels ?? {}).join("; ") || "nenhuma"}</dd><dt>Comandos</dt><dd><ul>{review.preview.manifest.commands.map(command => <li key={command.name}><code>{command.name}</code>({command.parameters.map(p => `${p.name}: ${p.type}${p.required ? "" : "?"}`).join(", ")}) — {command.description}</li>)}</ul></dd></dl>
         {review.preview.replaces && <p role="alert">Já havia uma aprovação para outra versão deste arquivo; ela será substituída.</p>}
         <h4>Código-fonte completo</h4><pre className="diff" tabIndex={0}>{review.preview.source}</pre></>}
