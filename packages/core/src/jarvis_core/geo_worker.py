@@ -7,13 +7,16 @@ import os
 import socket
 import ssl
 import sys
+import zlib
 from threading import Timer
 
 from .geo_image import image_info, image_target
 from .geo import REGIONAL, SOURCES, number, parse_contacts, path_for
 from .web_fetch import public_address
 
-MAX_BYTES = 4 * 1024 * 1024
+MAX_BYTES = 8 * 1024 * 1024
+# Digitraffic answers 406 unless gzip is accepted; only these hosts may send it.
+GZIP_HOSTS = frozenset({"meri.digitraffic.fi", "tie.digitraffic.fi"})
 TIMEOUT = 15
 TYPES = {"application/json", "application/geo+json"}
 IMAGE_TYPES = {"image/jpeg", "image/png"}
@@ -23,7 +26,10 @@ def fetch_json(host, path, *, connect=None, resolve=socket.getaddrinfo):
     """HTTPS GET of JSON from a host in SOURCES."""
     if host not in {source["host"] for source in SOURCES.values()}:
         raise ValueError("Destino não permitido.")
-    body = _get(host, path, "application/json", TYPES, MAX_BYTES, "A fonte não retornou JSON.", connect, resolve)
+    body = _get(
+        host, path, "application/json", TYPES, MAX_BYTES, "A fonte não retornou JSON.", connect, resolve,
+        gzip=host in GZIP_HOSTS,
+    )
     try:
         return json.loads(body)
     except (ValueError, RecursionError):
@@ -43,8 +49,24 @@ def fetch_image(camera_id, *, connect=None, resolve=socket.getaddrinfo):
     return body
 
 
-def _get(host, path, accept, types, limit, type_message, connect, resolve):
-    """HTTPS GET: public DNS answers only, pinned IP, no redirects, no compression, bounded body."""
+def _gunzip(body, limit):
+    """A complete gzip stream that expands to at most ``limit`` bytes, or ValueError."""
+    inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        data = inflater.decompress(body, limit + 1)
+    except zlib.error:
+        raise ValueError("Conteúdo comprimido inválido.") from None
+    if len(data) > limit or inflater.unconsumed_tail:
+        raise ValueError(f"Resposta excede {limit // (1024 * 1024)} MiB; descartada.")
+    if not inflater.eof or inflater.unused_data:
+        raise ValueError("Conteúdo comprimido inválido.")
+    return data
+
+
+def _get(host, path, accept, types, limit, type_message, connect, resolve, *, gzip=False):
+    """HTTPS GET: public DNS answers only, pinned IP, no redirects, bounded body.
+
+    Compression is refused, except gzip from the hosts that require it, with a bounded decompression."""
     if not path.startswith("/"):
         raise ValueError("Destino não permitido.")
     answers = resolve(host, 443, type=socket.SOCK_STREAM)
@@ -61,21 +83,22 @@ def _get(host, path, accept, types, limit, type_message, connect, resolve):
     try:
         connection.request(
             "GET", path,
-            headers={"User-Agent": "Jarvis3-EarthPanel/1.0", "Accept": accept, "Accept-Encoding": "identity", "Connection": "close"},
+            headers={"User-Agent": "Jarvis3-EarthPanel/1.0", "Accept": accept, "Accept-Encoding": "gzip" if gzip else "identity", "Connection": "close", **({"Digitraffic-User": "Jarvis3-EarthPanel"} if gzip else {})},
         )
         response = connection.getresponse()
         if 300 <= response.status < 400:
             raise ValueError("Redirecionamento bloqueado.")
         if response.status != 200:
             raise ValueError(f"A fonte respondeu HTTP {response.status}.")
-        if response.getheader("Content-Encoding", "identity").lower() != "identity":
+        encoding = response.getheader("Content-Encoding", "identity").lower()
+        if encoding not in ({"identity", "gzip"} if gzip else {"identity"}):
             raise ValueError("Conteúdo comprimido não suportado.")
         if response.getheader("Content-Type", "").split(";", 1)[0].strip().lower() not in types:
             raise ValueError(type_message)
         body = response.read(limit + 1)
         if len(body) > limit:
             raise ValueError(f"Resposta excede {limit // (1024 * 1024)} MiB; descartada.")
-        return body
+        return _gunzip(body, limit) if encoding == "gzip" else body
     finally:
         connection.close()
 
