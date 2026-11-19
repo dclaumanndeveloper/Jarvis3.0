@@ -16,6 +16,9 @@ from threading import Thread
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from .api_reviewed import REVIEWED
+from .api_reviewed import for_post as reviewed_post
+from .api_reviewed import for_status as reviewed_status
 from .usage_insights import InsightsError as UsageInsightsError
 from .capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from .notes import LocalNoteExecutor
@@ -156,6 +159,16 @@ class LocalApiServer:
             raise LocalApiError("API local ainda não foi iniciada.")
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}"
+
+    def _reset_reviewed(self, spec):
+        """Drop a reviewed capability's pending reviews and cancel its pending approvals."""
+        service = getattr(self, spec.attribute)
+        if service:
+            service.reset()
+            for identifier, request in list(self._note_requests.items()):
+                if request.proposal.capability == spec.capability:
+                    self._note_requests.pop(identifier)
+                    self._runtime.cancel_request(request)
 
     def _ai_profile_lookup(self, identifier=None):
         """This project's AI profiles for Developer Mode; read on demand, never cached."""
@@ -454,18 +467,11 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, outer._ai_providers.snapshot())
                     except (OSError, ValueError, TypeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_ai_profiles", "message": "Arquivo de provedores inválido; original preservado."})
-                if route.path == "/v1/identity":
-                    if outer._identity is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "identity_unavailable"})
-                    return self._json(HTTPStatus.OK, outer._identity.status())
-                if route.path == "/v1/geo":
-                    if outer._geo is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "geo_unavailable"})
-                    return self._json(HTTPStatus.OK, outer._geo.status())
-                if route.path == "/v1/plugins":
-                    if outer._plugins is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "plugins_unavailable"})
-                    return self._json(HTTPStatus.OK, outer._plugins.status())
-                if route.path == "/v1/developer":
-                    if outer._developer is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "developer_unavailable"})
-                    return self._json(HTTPStatus.OK, outer._developer.status())
+                spec = reviewed_status(route.path)
+                if spec is not None:
+                    service = getattr(outer, spec.attribute)
+                    if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": spec.unavailable})
+                    return self._json(HTTPStatus.OK, service.status())
                 if route.path == "/v1/telegram":
                     if outer._telegram is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "telegram_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._telegram.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "telegram_project_changed"})
@@ -590,31 +596,9 @@ class LocalApiServer:
                         project = outer._projects.activate(project_id)
                     except (ProjectError, TypeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
-                    if outer._developer:
-                        # Reviews, AI proposals, test runs and approvals never outlive the project they were made in.
-                        outer._developer.reset()
-                        for identifier, request in list(outer._note_requests.items()):
-                            if request.proposal.capability == "developer":
-                                outer._note_requests.pop(identifier)
-                                outer._runtime.cancel_request(request)
-                    if outer._plugins:
-                        outer._plugins.reset()
-                        for identifier, request in list(outer._note_requests.items()):
-                            if request.proposal.capability == "plugins":
-                                outer._note_requests.pop(identifier)
-                                outer._runtime.cancel_request(request)
-                    if outer._geo:
-                        outer._geo.reset()
-                        for identifier, request in list(outer._note_requests.items()):
-                            if request.proposal.capability == "geo":
-                                outer._note_requests.pop(identifier)
-                                outer._runtime.cancel_request(request)
-                    if outer._identity:
-                        outer._identity.reset()
-                        for identifier, request in list(outer._note_requests.items()):
-                            if request.proposal.capability == "identity":
-                                outer._note_requests.pop(identifier)
-                                outer._runtime.cancel_request(request)
+                    # Reviews, AI proposals, test runs and approvals never outlive the project they were made in.
+                    for spec in REVIEWED:
+                        outer._reset_reviewed(spec)
                     return self._json(HTTPStatus.OK, {"id": project.id, "name": project.name})
                 if route.path == "/v1/backups":
                     if outer._ai_providers and outer._ai_providers.busy:
@@ -763,108 +747,9 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_review", "message": message or "Revisão de Telegram indisponível. Confira token, ID numérico do chat, cofre e validade de cinco minutos."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/geo/preview", "/v1/geo/proposals", "/v1/geo/discard", "/v1/geo/image"}:
-                    payload = self._body()
-                    if payload is None: return
-                    service = outer._geo
-                    if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "geo_unavailable"})
-                    try:
-                        if route.path.endswith("/image"):
-                            return self._json(HTTPStatus.OK, service.image(payload.get("camera_id")))
-                        if route.path.endswith("/discard"):
-                            service.discard()
-                            for identifier, request in list(outer._note_requests.items()):
-                                if request.proposal.capability == "geo":
-                                    outer._note_requests.pop(identifier)
-                                    outer._runtime.cancel_request(request)
-                            return self._json(HTTPStatus.OK, {"message": "Revisões do Olho de Deus descartadas. Os dados já consultados continuam na tela."})
-                        if route.path.endswith("/preview"):
-                            return self._json(HTTPStatus.OK, service.prepare(payload.get("action", "refresh"), payload))
-                        if sum(request.proposal.capability == "geo" for request in outer._note_requests.values()) >= 5: raise ValueError("Descarte aprovações anteriores.")
-                        parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
-                        summary = service.summary(parameters)
-                        turn = outer._runtime.receive("Consulta do Olho de Deus revisada")
-                        request = outer._runtime.request_approval(turn.id, ActionProposal("geo", service.action(parameters), parameters, summary))
-                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error) as error:
-                        message = str(error)[:300] if isinstance(error, ValueError) and not isinstance(error, (KeyError, RuntimeError)) else ""
-                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_geo_review", "message": message or "Revisão do Olho de Deus indisponível ou expirada."})
-                    outer._note_requests[request.approval_id] = request
-                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/identity/preview", "/v1/identity/proposals", "/v1/identity/discard"}:
-                    payload = self._body()
-                    if payload is None: return
-                    service = outer._identity
-                    if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "identity_unavailable"})
-                    try:
-                        if route.path.endswith("/discard"):
-                            service.discard()
-                            for identifier, request in list(outer._note_requests.items()):
-                                if request.proposal.capability == "identity":
-                                    outer._note_requests.pop(identifier)
-                                    outer._runtime.cancel_request(request)
-                            return self._json(HTTPStatus.OK, {"message": "Revisões da identidade descartadas. Nada foi alterado."})
-                        if route.path.endswith("/preview"):
-                            return self._json(HTTPStatus.OK, service.prepare(payload.get("action", "save"), payload))
-                        if sum(request.proposal.capability == "identity" for request in outer._note_requests.values()) >= 5: raise ValueError("Descarte aprovações anteriores.")
-                        parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
-                        summary = service.summary(parameters)
-                        turn = outer._runtime.receive("Alteração de identidade revisada")
-                        request = outer._runtime.request_approval(turn.id, ActionProposal("identity", service.action(parameters), parameters, summary))
-                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error) as error:
-                        message = str(error)[:300] if isinstance(error, ValueError) and not isinstance(error, (KeyError, RuntimeError)) else ""
-                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_identity_review", "message": message or "Revisão da identidade indisponível ou expirada."})
-                    outer._note_requests[request.approval_id] = request
-                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/plugins/preview", "/v1/plugins/proposals", "/v1/plugins/discard"}:
-                    payload = self._body()
-                    if payload is None: return
-                    service = outer._plugins
-                    if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "plugins_unavailable"})
-                    try:
-                        if route.path.endswith("/discard"):
-                            service.discard()
-                            for identifier, request in list(outer._note_requests.items()):
-                                if request.proposal.capability == "plugins":
-                                    outer._note_requests.pop(identifier)
-                                    outer._runtime.cancel_request(request)
-                            return self._json(HTTPStatus.OK, {"message": "Revisões de plugins descartadas. Aprovações já gravadas não mudam."})
-                        if route.path.endswith("/preview"):
-                            return self._json(HTTPStatus.OK, service.prepare(payload.get("action"), payload))
-                        if sum(request.proposal.capability == "plugins" for request in outer._note_requests.values()) >= 5: raise ValueError("Descarte aprovações anteriores.")
-                        parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
-                        summary = service.summary(parameters)
-                        turn = outer._runtime.receive("Operação de plugins revisada")
-                        request = outer._runtime.request_approval(turn.id, ActionProposal("plugins", service.action(parameters), parameters, summary))
-                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error) as error:
-                        message = str(error)[:300] if isinstance(error, ValueError) and not isinstance(error, (KeyError, RuntimeError)) else ""
-                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_plugins_review", "message": message or "Revisão de plugins indisponível ou expirada."})
-                    outer._note_requests[request.approval_id] = request
-                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/developer/preview", "/v1/developer/proposals", "/v1/developer/discard"}:
-                    payload = self._body()
-                    if payload is None: return
-                    service = outer._developer
-                    if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "developer_unavailable"})
-                    try:
-                        if route.path.endswith("/discard"):
-                            service.discard()
-                            for identifier, request in list(outer._note_requests.items()):
-                                if request.proposal.capability == "developer":
-                                    outer._note_requests.pop(identifier)
-                                    outer._runtime.cancel_request(request)
-                            return self._json(HTTPStatus.OK, {"message": "Revisões do modo Desenvolvedor descartadas. Cópias já criadas não são removidas."})
-                        if route.path.endswith("/preview"):
-                            return self._json(HTTPStatus.OK, service.prepare(payload.get("action"), payload))
-                        if sum(request.proposal.capability == "developer" for request in outer._note_requests.values()) >= 5: raise ValueError("Descarte aprovações anteriores.")
-                        parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
-                        summary = service.summary(parameters)
-                        turn = outer._runtime.receive("Operação do modo Desenvolvedor revisada")
-                        request = outer._runtime.request_approval(turn.id, ActionProposal("developer", service.action(parameters), parameters, summary))
-                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error) as error:
-                        message = str(error)[:300] if isinstance(error, ValueError) and not isinstance(error, (KeyError, RuntimeError)) else ""
-                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_developer_review", "message": message or "Revisão do modo Desenvolvedor indisponível ou expirada."})
-                    outer._note_requests[request.approval_id] = request
-                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                spec = reviewed_post(route.path)
+                if spec is not None:
+                    return self._reviewed(spec, route.path)
                 if route.path in {"/v1/page-monitors/preview", "/v1/page-monitors/proposals", "/v1/page-monitors/reference", "/v1/page-monitors/discard"}:
                     payload = self._body()
                     if payload is None: return
@@ -1219,6 +1104,37 @@ class LocalApiServer:
                     "id": result.response.id, "turn_id": result.response.turn_id, "role": result.response.role,
                     "content": result.response.content, "kind": result.response.kind,
                 }})
+
+            def _reviewed(self, spec, path):
+                """preview / proposals / discard (plus extras) for a capability described in api_reviewed."""
+                payload = self._body()
+                if payload is None: return
+                service = getattr(outer, spec.attribute)
+                if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": spec.unavailable})
+                try:
+                    suffix = path.rpartition("/")[2]
+                    for extra, method, key in spec.extras:
+                        if suffix == extra:
+                            return self._json(HTTPStatus.OK, getattr(service, method)(payload.get(key)))
+                    if suffix == "discard":
+                        service.discard()
+                        for identifier, request in list(outer._note_requests.items()):
+                            if request.proposal.capability == spec.capability:
+                                outer._note_requests.pop(identifier)
+                                outer._runtime.cancel_request(request)
+                        return self._json(HTTPStatus.OK, {"message": spec.discarded})
+                    if suffix == "preview":
+                        return self._json(HTTPStatus.OK, service.prepare(payload.get("action", spec.default_action), payload))
+                    if sum(request.proposal.capability == spec.capability for request in outer._note_requests.values()) >= 5: raise ValueError("Descarte aprovações anteriores.")
+                    parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
+                    summary = service.summary(parameters)
+                    turn = outer._runtime.receive(spec.received)
+                    request = outer._runtime.request_approval(turn.id, ActionProposal(spec.capability, service.action(parameters), parameters, summary))
+                except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error) as error:
+                    message = str(error)[:300] if isinstance(error, ValueError) and not isinstance(error, (KeyError, RuntimeError)) else ""
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": spec.error, "message": message or spec.fallback})
+                outer._note_requests[request.approval_id] = request
+                return self._json(HTTPStatus.CREATED, self._approval_payload(request))
 
             def _native_turn(self, text, zone):
                 if not isinstance(text, str) or not text.strip() or len(text) > 10_000:
