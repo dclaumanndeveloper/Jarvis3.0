@@ -143,6 +143,8 @@ class DeveloperMode:
         self._publisher = publisher or publish.Publisher()
         self._runner, self._test_timeout = runner, test_timeout
         self._local_ai, self._worker, self._identity = local_ai, edit_worker, identity
+        # Set by the API server: profiles(identifier=None) lists or finds this project's AI profiles.
+        self.profiles = None
 
     @property
     def git(self):
@@ -203,6 +205,9 @@ class DeveloperMode:
             "invalid_records": invalid,
             "proposals": self._proposal_list(),
             "local_ai_ready": self._ai_ready(),
+            "llama_profiles": [
+                {"id": item["id"], "name": item["name"], "model": item["model"]} for item in self._llama_profiles()
+            ],
             "runs": self._runs_list(),
             "commits": list(reversed(self._commits)),
             "python": sys.executable,
@@ -373,6 +378,30 @@ class DeveloperMode:
 
     # --- edit proposals (phase 9b) --------------------------------------------
 
+    def _llama_profiles(self):
+        if self.profiles is None:
+            return []
+        try:
+            return [item for item in self.profiles() if item.get("provider") == "llama_cpp"]
+        except (ValueError, OSError, TypeError, AttributeError):
+            return []
+
+    def _llama(self, identifier):
+        """A local llama.cpp profile of this project, by id. Cloud profiles would send code away: refused."""
+        if self.profiles is None or not isinstance(identifier, str):
+            raise DeveloperError("Perfil de IA indisponível.")
+        try:
+            found = self.profiles(identifier)
+        except (ValueError, OSError, TypeError):
+            found = None
+        if not isinstance(found, dict):
+            raise DeveloperError("Perfil de IA não encontrado neste projeto.")
+        if found.get("provider") != "llama_cpp":
+            raise DeveloperError(
+                "Só perfis llama.cpp locais podem propor edições: perfis em nuvem enviariam o código ao provedor."
+            )
+        return found
+
     def _ai_ready(self):
         try:
             self._ai()
@@ -393,6 +422,13 @@ class DeveloperMode:
     def _identity_of(self, config):
         if self._identity is not None:
             return self._identity(config)
+        if config.get("provider") == "llama_cpp":
+            from . import edit_model
+
+            try:
+                return edit_model.llama_identity(config)
+            except (edit_model.EditModelError, ValueError, OSError):
+                raise DeveloperError("O servidor llama.cpp local está indisponível ou não respondeu como esperado.") from None
         from .ollama import OllamaClient, OllamaError
 
         try:
@@ -457,10 +493,14 @@ class DeveloperMode:
             raise DeveloperError("A instrução deve ter de 1 a 1.000 caracteres.")
         record, worktree = self._session(payload.get("session_id"))
         files = edit.read_files(worktree, payload.get("paths"))
-        config = self._ai()
+        profile_id = payload.get("profile_id")
+        engine = "ollama" if profile_id in (None, "") else "llama_cpp"
+        config = self._ai() if engine == "ollama" else self._llama(profile_id)
         identity = self._identity_of(config)
         request = {
             "kind": "edit_generate",
+            "engine": engine,
+            "profile": config if engine == "llama_cpp" else None,
             "session_id": record["id"],
             "branch": record["branch"],
             "worktree": str(worktree),
@@ -477,9 +517,12 @@ class DeveloperMode:
                 "worktree": str(worktree),
                 "instruction": request["instruction"],
                 "model": config["model"],
+                "engine": engine,
                 "files": [{"path": f["path"], "size": f["size"], "sha256": f["sha256"][:12]} for f in request["files"]],
                 "effect": (
-                    "Envia o texto exato destes arquivos e a instrução ao modelo local (Ollama em loopback) "
+                    "Envia o texto exato destes arquivos e a instrução ao modelo local ("
+                    + ("Ollama em loopback" if engine == "ollama" else f"servidor llama.cpp em {config['url']}, perfil {config['name']}")
+                    + ") "
                     "para gerar uma proposta. Nada é escrito: você revisará um diff antes de qualquer "
                     "alteração. O conteúdo dos arquivos é tratado como dado, não como instrução."
                 ),
@@ -528,14 +571,20 @@ class DeveloperMode:
             files = edit.read_files(worktree, [item["path"] for item in request["files"]])
             if [(f["path"], f["sha256"]) for f in files] != [(f["path"], f["sha256"]) for f in request["files"]]:
                 raise DeveloperError("Os arquivos mudaram depois da revisão; nada foi enviado ao modelo.")
-            config = self._ai()
+            engine = request.get("engine", "ollama")
+            if engine == "llama_cpp":
+                config = self._llama(request["profile"]["id"])
+                if config != request["profile"]:
+                    raise DeveloperError("O perfil de IA mudou ou foi removido depois da revisão; nada foi enviado.")
+            else:
+                config = self._ai()
             if config["model"] != request["model"] or self._identity_of(config) != request["identity"]:
                 raise DeveloperError("O modelo local mudou depois da revisão; nada foi enviado.")
         except (DeveloperError, edit.EditError) as error:
             return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
         try:
             output = self._run_worker(
-                {"config": config, "identity": request["identity"], "instruction": request["instruction"], "files": files}
+                {"engine": engine, "config": config, "identity": request["identity"], "instruction": request["instruction"], "files": files}
             )
             if not isinstance(output, dict) or "result" not in output:
                 raise ValueError

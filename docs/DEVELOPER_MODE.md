@@ -25,9 +25,19 @@ vai ao disco antes da segunda**:
 1. **Enviar ao modelo.** Informe de 1 a 5 arquivos (`.py`, `.md`, `.toml`, `.txt`, UTF-8,
    até 20 KB cada e 50 KB no total, caminhos relativos à cópia) e uma instrução de até
    1.000 caracteres. A revisão mostra arquivos, tamanhos, hashes, modelo e instrução. Ao
-   confirmar, o texto exato dos arquivos vai **somente ao Ollama local em loopback**
-   (modelo de texto local, sem nuvem), em um subprocesso com prazo de 95 s. O Jarvis relê
-   os arquivos e o modelo: se algo mudou desde a revisão, nada é enviado.
+   confirmar, o texto exato dos arquivos vai **somente ao modelo local escolhido** (sem
+   nuvem), em um subprocesso com prazo de 95 s. O Jarvis relê os arquivos e o modelo: se
+   algo mudou desde a revisão, nada é enviado.
+
+   **Modelo.** Por padrão é o Ollama de Sistema → IA local. A lista **Modelo** também oferece
+   os perfis **llama.cpp** do projeto (Sistema → Provedores de IA), que servem um GGUF em
+   `127.0.0.1` ou `[::1]`: a revisão mostra o servidor e o perfil, e o Jarvis fixa a
+   identidade que o servidor informa em `/v1/models` (o worker a confere antes e depois). Se
+   o perfil mudar ou for removido, ou o servidor passar a servir outro modelo, nada é enviado.
+   A requisição é uma única chamada sem streaming, sem ferramentas, sem proxy e sem
+   redirecionamento; a resposta precisa terminar (`stop`) e ser JSON dentro do limite.
+   **Perfis em nuvem (OpenAI, NVIDIA) são recusados**: enviariam o código ao provedor, e isso
+   ainda não tem uma revisão própria.
 2. **Aplicar o diff.** A proposta fica só em memória (até 3, 15 min) e é validada: só
    arquivos enviados, uma entrada por arquivo, até 20 KB, sem `\0`, ao menos uma
    mudança e diff total até 60 KB (senão é recusada para ser revisável). CRLF é

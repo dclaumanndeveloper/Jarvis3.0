@@ -126,6 +126,8 @@ class LocalApiServer:
         self._calendars = calendars
         self._telegram = telegram
         self._developer = developer
+        if developer is not None:
+            developer.profiles = self._ai_profile_lookup
         self._plugins = plugins
         self._geo = geo
         self._ai_providers = ai_providers
@@ -152,6 +154,15 @@ class LocalApiServer:
             raise LocalApiError("API local ainda não foi iniciada.")
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}"
+
+    def _ai_profile_lookup(self, identifier=None):
+        """This project's AI profiles for Developer Mode; read on demand, never cached."""
+        if self._ai_providers is None:
+            return [] if identifier is None else None
+        profiles = self._ai_providers.snapshot()["profiles"]
+        if identifier is None:
+            return [dict(item) for item in profiles]
+        return next((dict(item) for item in profiles if item["id"] == identifier), None)
 
     def start(self) -> None:
         if self._server is not None:
