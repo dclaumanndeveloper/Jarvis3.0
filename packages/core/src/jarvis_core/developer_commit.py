@@ -84,7 +84,7 @@ def collect(git, worktree: Path) -> dict:
     if len(fields) % 2:
         raise CommitError("Não foi possível interpretar as alterações da cópia.")
     entries = []
-    for status, path in zip(fields[::2], fields[1::2]):
+    for status, path in zip(fields[::2], fields[1::2], strict=False):
         if status not in ALLOWED_STATUS:
             raise CommitError(f"Alteração não suportada em {path} (tipo {status}).")
         entries.append((status, path))

@@ -195,7 +195,7 @@ class AppleHealth:
             try:
                 result = service.query(topic, begin, finish, cancel=cancel)
             except sqlite3.OperationalError:
-                if cancel.is_set(): raise adapter.ImportCancelled()
+                if cancel.is_set(): raise adapter.ImportCancelled() from None
                 raise
             if cancel.is_set(): raise adapter.ImportCancelled()
             with self._lock: self._state.update(state="completed", message="Consulta concluída, sem interpretação médica.", result=service.format_summary(result))

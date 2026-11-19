@@ -88,7 +88,7 @@ class PrepareTests(DeveloperCase):
             inside.prepare("prepare", {"repository": str(self.repo)})
 
     def test_pending_reviews_are_limited_expire_and_can_be_discarded(self):
-        first, second = self.review(), self.review()
+        first, _second = self.review(), self.review()
         with self.assertRaises(DeveloperError):
             self.review()
         self.mode.discard()

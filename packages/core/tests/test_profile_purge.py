@@ -3,7 +3,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from jarvis_core import profile_purge
 from jarvis_core.ai_worker import service as ai_service
 from jarvis_core.calendar_auth import CalendarVault
 from jarvis_core.profile_purge import PurgeError, _Vault, purge_secrets

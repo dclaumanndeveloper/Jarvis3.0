@@ -2,9 +2,8 @@ import json
 
 from jarvis_core import developer_publish as publish
 from jarvis_core.developer import DeveloperError, DeveloperMode
-from jarvis_core.receipts import EffectState
 from test_developer import sh
-from test_developer_pr import PR_URL, FakeGh, PRCase
+from test_developer_pr import PR_URL, PRCase
 
 
 class ReconcileTests(PRCase):

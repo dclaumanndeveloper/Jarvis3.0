@@ -19,9 +19,8 @@ from .storage import SQLiteRuntimeStore
 from .tasks import LocalTaskExecutor
 from .backups import LocalBackupService
 from .routines import LocalRoutineExecutor
-from .ollama import OllamaClient, OllamaError
 from .ai_providers import AIProviders
-from .conversation import DeterministicResponder, LocalAIResponder
+from .conversation import DeterministicResponder
 from .memory import LocalMemoryIndex
 from .projects import ProjectCatalog
 from .project_notebook import ProjectNotebook

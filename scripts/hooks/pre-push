@@ -1,0 +1,10 @@
+#!/bin/sh
+# Versioned pre-push hook. Install with: python scripts/dev.py hooks
+# Runs the static core check (no tests) so a failing lint or contract never reaches the remote.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+if [ -x .venv/bin/python ]; then PY=.venv/bin/python
+elif [ -x .venv/Scripts/python.exe ]; then PY=.venv/Scripts/python.exe
+elif command -v python3 >/dev/null 2>&1; then PY=python3
+else PY=python; fi
+exec "$PY" scripts/dev.py check --scope core

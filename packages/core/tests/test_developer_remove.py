@@ -1,7 +1,7 @@
 import shutil
 from pathlib import Path
 
-from jarvis_core.developer import DeveloperError, DeveloperMode
+from jarvis_core.developer import DeveloperError
 from jarvis_core.receipts import EffectState
 from regression_helpers import proposal
 from test_developer import DeveloperCase, sh

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 from jarvis_core.conversation import ConversationMessage, ConversationRole
 from jarvis_core.memory import LocalMemoryIndex
 from jarvis_core.notes import LocalNoteExecutor
-from jarvis_core.receipts import EffectState, ExecutionReceipt
+from jarvis_core.receipts import EffectState
 from jarvis_core.tasks import LocalTaskExecutor
 from jarvis_core.turns import ActionProposal
 

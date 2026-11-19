@@ -215,7 +215,7 @@ def parse_contacts(layer, payload, now, *, extra=None, center=None):
                 identity = str(props["id"])
                 name = label(props.get("name") or identity)
                 detail = "Velocidade média medida em 5 min · sentidos " + " · ".join(
-                    f"{item['name'][-1]}: {value:g} km/h" for item, value in zip(speeds, values)
+                    f"{item['name'][-1]}: {value:g} km/h" for item, value in zip(speeds, values, strict=True)
                 )
             elif layer == "earthquakes":
                 lon, lat, *_ = record["geometry"]["coordinates"]

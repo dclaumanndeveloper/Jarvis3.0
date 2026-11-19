@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from jarvis_core import usage_insights as ui
-from jarvis_core.storage import ActivityRow, InMemoryRuntimeStore
+from jarvis_core.storage import ActivityRow, InMemoryRuntimeStore, StorageError
 from jarvis_core.turns import ActionProposal
 from regression_helpers import OfflineCase
 
@@ -42,7 +42,7 @@ class ReportTests(OfflineCase):
 
     def test_a_weekday_habit_is_found_when_the_hour_varies(self):
         sundays = [NOW - timedelta(days=3 + 7 * week) for week in range(4)]  # Sundays
-        rows = [row("notes:create", moment.replace(hour=hour)) for moment, hour in zip(sundays, (2, 9, 15, 21))]
+        rows = [row("notes:create", moment.replace(hour=hour)) for moment, hour in zip(sundays, (2, 9, 15, 21), strict=True)]
         title = self.report(rows)["insights"]["routines"][0]["title"]
         self.assertIn("aos domingos", title)
         self.assertIn("4 semanas", title)
@@ -133,7 +133,7 @@ class StoreTests(OfflineCase):
             [("notes", "create", "consumed", "confirmed"), ("tasks", "create", "issued", None)],
         )
         self.assertEqual(store.activity_rows("2999-01-01T00:00:00+00:00"), ())
-        with self.assertRaises(Exception):
+        with self.assertRaises(StorageError):
             store.activity_rows("2000-01-01", 0)
 
 

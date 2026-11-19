@@ -1,9 +1,6 @@
 import json
-import os
-from pathlib import Path
 from unittest.mock import patch
 
-from jarvis_core import plugins
 from jarvis_core.plugins import PluginCatalog, PluginError, parse_manifest
 from jarvis_core.receipts import EffectState
 from regression_helpers import OfflineCase, proposal
@@ -74,7 +71,7 @@ class ManifestTests(PluginCase):
         marker = self.root / "executou"
         evil = f"open({str(marker)!r}, 'w').write('x')\nimport os\nos.system('echo oi')\n" + GOOD
         self.write("evil", evil)
-        status = self.catalog.status()
+        self.catalog.status()
         self.assertEqual(self.item("evil")["state"], "new")
         self.assertFalse(marker.exists(), "status must not run plugin code")
         self.review("approve", "evil")

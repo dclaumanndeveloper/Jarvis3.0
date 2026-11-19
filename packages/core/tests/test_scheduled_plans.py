@@ -25,7 +25,7 @@ class ScheduledPlanTests(UndoCase):
         self.assertTrue(item["spec"]["message"].startswith("Plano agendado, diga na Conversa:"))
 
     def test_daily_and_weekday_recurrences_and_variants(self):
-        for text, days in (
+        for text, _days in (
             ("Agende todo dia às 08:30 anote revisar o dia", list(range(7))),
             ("programe para dias úteis às 18:00 - minhas notas", list(range(5))),
             ("agendar toda sexta às 17:45, defina o volume para 30", [4]),
