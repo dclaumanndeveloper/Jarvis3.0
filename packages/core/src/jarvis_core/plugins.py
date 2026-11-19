@@ -45,6 +45,8 @@ TYPES = {"str", "int", "float", "bool"}
 NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 SHA = re.compile(r"[0-9a-f]{64}")
 APPROVALS = "plugin_approvals.json"
+DRAFTS = "plugin_drafts"
+MAX_DRAFTS = 50
 
 
 class PluginError(ValueError):
@@ -184,6 +186,7 @@ class PluginCatalog:
         if not data_dir.is_absolute():
             raise ValueError("Pasta de dados deve ser absoluta.")
         self.folder = data_dir / "plugins"
+        self.drafts_folder = data_dir / DRAFTS
         self._approvals_path = data_dir / APPROVALS
         self._clock = clock
         self._now = now or (lambda: datetime.now(timezone.utc))
@@ -291,6 +294,8 @@ class PluginCatalog:
                 )
         return {
             "folder": str(self.folder),
+            "drafts_folder": str(self.drafts_folder),
+            "drafts": self._drafts_listing(),
             "plugins": plugins,
             "ignored_files": ignored,
             "approvals_ok": approvals_ok,
@@ -299,6 +304,16 @@ class PluginCatalog:
             "results": list(reversed(self._results)),
             "busy": self._busy.locked(),
         }
+
+    def _drafts_listing(self):
+        folder = self.drafts_folder
+        if not folder.is_dir() or folder.is_symlink():
+            return []
+        items = []
+        for path in sorted(folder.iterdir())[: MAX_DRAFTS * 2]:
+            if path.suffix == ".py" and NAME.fullmatch(path.stem) and path.is_file() and not path.is_symlink():
+                items.append({"id": path.stem, "size": path.stat().st_size})
+        return items[:MAX_DRAFTS]
 
     # --- review ----------------------------------------------------------------
 
@@ -313,7 +328,7 @@ class PluginCatalog:
         return {"request_id": request_id, "payload_hash": signature, "expires_in": REVIEW_TTL, "preview": preview}
 
     def prepare(self, action, payload):
-        if not isinstance(payload, dict) or action not in {"approve", "revoke", "call"}:
+        if not isinstance(payload, dict) or action not in {"approve", "revoke", "call", "draft"}:
             raise PluginError("Ação de plugin inválida.")
         self._expire()
         if len(self._pending) >= 3:
@@ -326,6 +341,8 @@ class PluginCatalog:
             )
         if action == "call":
             return self._prepare_call(payload)
+        if action == "draft":
+            return self._prepare_draft(payload)
         name = payload.get("name")
         if action == "revoke":
             if not isinstance(name, str) or name not in approved:
@@ -363,6 +380,85 @@ class PluginCatalog:
             },
         )
 
+    def _prepare_draft(self, payload):
+        from . import plugin_draft
+
+        file_name = payload.get("file")
+        manifest = validate_manifest(payload.get("manifest"))
+        source = plugin_draft.render(file_name, manifest)
+        digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+        target = self.drafts_folder / f"{file_name}.py"
+        if target.exists() or target.is_symlink() or (self.folder / f"{file_name}.py").exists():
+            raise PluginError("Já existe um arquivo com esse nome (rascunho ou plugin); escolha outro nome.")
+        if len(self._drafts_listing()) >= MAX_DRAFTS:
+            raise PluginError(f"Limite de {MAX_DRAFTS} rascunhos atingido; apague algum antes.")
+        return self._seal(
+            {"kind": "draft", "file": file_name, "sha256": digest, "manifest": manifest},
+            {
+                "kind": "draft",
+                "name": file_name,
+                "sha256": digest,
+                "size": len(source.encode("utf-8")),
+                "manifest": manifest,
+                "permission_labels": {p: PERMISSIONS[p] for p in manifest["permissions"]},
+                "source": source,
+                "target": str(target),
+                "effect": (
+                    f"Cria o arquivo {target.name} na pasta de rascunhos, que não é carregada, aprovada nem "
+                    "executada. Os comandos são esqueletos que lançam NotImplementedError. Para usar, você "
+                    "mesmo escreve a lógica, relê tudo e move o arquivo para a pasta plugins; a aprovação "
+                    "(por hash) e cada execução continuam sendo revisões separadas. Nada é sobrescrito."
+                ),
+            },
+        )
+
+    def _write_draft(self, request):
+        from . import plugin_draft
+
+        skipped = {"execution_skipped": True}
+        try:
+            source = plugin_draft.render(request["file"], request["manifest"])
+            if hashlib.sha256(source.encode("utf-8")).hexdigest() != request["sha256"]:
+                raise PluginError("O rascunho mudou depois da revisão; nada foi criado.")
+            if self.drafts_folder.is_symlink():
+                raise PluginError("A pasta de rascunhos é um link simbólico; nada foi criado.")
+            target = self.drafts_folder / f"{request['file']}.py"
+            if target.exists() or target.is_symlink() or (self.folder / target.name).exists():
+                raise PluginError("Já existe um arquivo com esse nome; nada foi sobrescrito.")
+            if len(self._drafts_listing()) >= MAX_DRAFTS:
+                raise PluginError(f"Limite de {MAX_DRAFTS} rascunhos atingido; nada foi criado.")
+        except PluginError as error:
+            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+        try:
+            self.drafts_folder.mkdir(parents=True, exist_ok=True)
+            with open(target, "xb") as handle:
+                handle.write(source.encode("utf-8"))
+        except FileExistsError:
+            return ExecutionReceipt(EffectState.FAILED, "Já existe um arquivo com esse nome; nada foi sobrescrito.", skipped)
+        except OSError:
+            return ExecutionReceipt(
+                EffectState.UNCERTAIN,
+                "Não foi possível confirmar a criação do rascunho. Confira a pasta de rascunhos antes de repetir. "
+                "Sem nova tentativa automática.",
+                {},
+            )
+        try:
+            written = target.read_bytes()
+        except OSError:
+            written = None
+        if written is not None and hashlib.sha256(written).hexdigest() == request["sha256"]:
+            return ExecutionReceipt(
+                EffectState.CONFIRMED,
+                f"Rascunho {target.name} criado na pasta de rascunhos; não foi carregado nem aprovado.",
+                {"state_verified": True, "file": target.name},
+            )
+        return ExecutionReceipt(
+            EffectState.UNCERTAIN,
+            "O arquivo foi criado, mas a releitura não confere. Confira a pasta de rascunhos antes de repetir. "
+            "Sem nova tentativa automática.",
+            {},
+        )
+
     def _draft(self, parameters):
         self._expire()
         item = self._pending.get(parameters.get("request_id"))
@@ -384,6 +480,8 @@ class PluginCatalog:
                 f"Plugins: EXECUTAR o comando {request['command']} do plugin {request['name']} (hash "
                 f"{request['sha256'][:12]}) com os argumentos revisados."
             )
+        if request["kind"] == "draft":
+            return f"Plugins: criar o rascunho {request['file']}.py (esqueleto sem lógica; não é carregado nem executado)."
         if request["kind"] == "revoke":
             return f"Plugins: revogar a aprovação do plugin {request['name']}."
         return (
@@ -539,7 +637,7 @@ class PluginCatalog:
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
         try:
-            if proposal.capability != "plugins" or proposal.action not in {"approve", "revoke", "call"}:
+            if proposal.capability != "plugins" or proposal.action not in {"approve", "revoke", "call", "draft"}:
                 raise ValueError("Ação de plugin inválida.")
             item = self._draft(proposal.parameters)
             if item["request"]["kind"] != proposal.action:
@@ -550,6 +648,8 @@ class PluginCatalog:
         request = item["request"]
         if request["kind"] == "call":
             return self._call(request)
+        if request["kind"] == "draft":
+            return self._write_draft(request)
         approved, ok = self._read_approvals()
         if not ok:
             return ExecutionReceipt(EffectState.FAILED, "O arquivo de aprovações está inválido; nada foi alterado.", skipped)
