@@ -64,8 +64,9 @@ Em 19/11/2026 o inventário foi conferido contra o código do 3.0 e contra a est
   autônoma e notificações do sistema) foram lidas no código do 2.0 e registradas, junto com o monitor de
   logs. A linha da interface foi corrigida: omitia a aba Olho de Deus e o conteúdo de Sistema. A busca por
   palavra-chave é uma triagem, não uma prova de equivalência.
-- **Fora do alcance desta validação:** CI (o runner está falhando antes de qualquer passo), Windows, GUI
-  nativa, hardware e modelos reais. Nenhuma linha é **Migrada** além de Notas, Backup e Aprovação/recibos
+- **Fora do alcance desta validação:** CI (o runner não recebe jobs desde o commit `3365813`, quando todos os
+  6 jobs de Linux e Windows passaram), GUI nativa, hardware e modelos reais. O [roteiro de validação](VALIDATION.md)
+  diz o que só pode ser conferido no computador do usuário. Nenhuma linha é **Migrada** além de Notas, Backup e Aprovação/recibos
   locais, e nenhuma deve ser lida como paridade integral.
 
 ## Invariantes que toda nova migração deve preservar
