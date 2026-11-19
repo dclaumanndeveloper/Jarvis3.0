@@ -3,7 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 
 type State = { name: string; level: number; why: string };
 type Action = { label: string; key: string; attempts: number; confirmed: number; interval: [number, number]; verdict: string; how: string };
+type Latency = { since: string; samples: number; note: string; actions: { label: string; key: string; count: number; mean_ms: number; p50_ms: number; p95_ms: number; max_ms: number; uncertain: number; failed: number }[] };
 type Report = {
+  latency?: Latency;
   window: { days: number; confirmed_events: number; zone: string };
   statement: string; reflection: string[]; how: string;
   functional_state: { states: State[]; dominant: string; tone_hint: string; note: string };
@@ -44,6 +46,10 @@ export function SelfReport() {
         <tbody>{report.self_knowledge.actions.map(item => <tr key={item.key}><th scope="row">{item.label}</th><td>{item.attempts}</td><td>{item.confirmed}</td><td>{item.verdict}</td><td>{item.how}</td></tr>)}</tbody></table></div>}
       <h4>O que eu não faço ou não sei</h4>
       <ul>{report.self_knowledge.limits.map(item => <li key={item}>{item}</li>)}</ul>
+      {report.latency && <><h4>Tempo de execução das ações</h4>
+        {report.latency.actions.length === 0 ? <p>Nenhuma ação foi executada desde que o Jarvis abriu.</p> : <div className="table-scroll"><table><thead><tr><th scope="col">Ação</th><th scope="col">Execuções</th><th scope="col">Média</th><th scope="col">Mediana</th><th scope="col">p95</th><th scope="col">Máximo</th><th scope="col">Incertas</th><th scope="col">Falhas</th></tr></thead>
+          <tbody>{report.latency.actions.map(item => <tr key={item.key}><th scope="row">{item.label}</th><td>{item.count}</td><td>{item.mean_ms} ms</td><td>{item.p50_ms} ms</td><td>{item.p95_ms} ms</td><td>{item.max_ms} ms</td><td>{item.uncertain}</td><td>{item.failed}</td></tr>)}</tbody></table></div>}
+        <p role="note"><small>{report.latency.note}</small></p></>}
       <h4>Reflexão</h4>
       {report.reflection.map(item => <p key={item}>{item}</p>)}
       <p role="note"><small>{report.how}</small></p>

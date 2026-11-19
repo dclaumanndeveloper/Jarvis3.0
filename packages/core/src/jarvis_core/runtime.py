@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Protocol
 
 from .approvals import ApprovalStore
 from .capabilities import CapabilityRegistry, CapabilityState
 from .conversation import ConversationMessage, ConversationRole, DeterministicResponder
+from .latency import LatencyRecorder
 from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal, Turn, TurnStatus
 from .storage import InMemoryRuntimeStore, RuntimeStore
@@ -62,6 +64,7 @@ class CoreRuntime:
         self._store.invalidate_pending_approvals()
         self._turns: dict[str, Turn] = {}
         self._executors: dict[str, ActionExecutor] = {}
+        self._latency = LatencyRecorder()
 
     def receive(self, text: str) -> Turn:
         turn = Turn(text)
@@ -122,7 +125,9 @@ class CoreRuntime:
         days, zone = self_report.window(days), self_report.zone_of(zone_name)
         now = now or datetime.now(timezone.utc)
         rows = self._store.activity_rows((now - timedelta(days=days)).isoformat())
-        return self_report.report(rows, now, days, zone)
+        result = self_report.report(rows, now, days, zone)
+        result["latency"] = self._latency.report()
+        return result
 
     def usage_insights(self, days: int, zone_name: str, now=None) -> dict:
         """Read-only patterns from the local audit; computed on request, never stored or acted on."""
@@ -197,16 +202,21 @@ class CoreRuntime:
                 "Executor indisponível antes do despacho.",
                 {"execution_skipped": True},
             )
+        started = time.perf_counter()
         try:
             receipt = executor(proposal)
         except Exception:
+            self._latency.record(proposal.capability, proposal.action, time.perf_counter() - started, "uncertain")
             return ExecutionReceipt(
                 EffectState.UNCERTAIN,
                 "Executor interrompido; verifique possíveis efeitos antes de tentar novamente.",
             )
+        elapsed = time.perf_counter() - started
         if not isinstance(receipt, ExecutionReceipt):
+            self._latency.record(proposal.capability, proposal.action, elapsed, "uncertain")
             return ExecutionReceipt(
                 EffectState.UNCERTAIN,
                 "Executor retornou um recibo inválido; verifique possíveis efeitos.",
             )
+        self._latency.record(proposal.capability, proposal.action, elapsed, receipt.state)
         return receipt
