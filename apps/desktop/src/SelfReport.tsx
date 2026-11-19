@@ -1,0 +1,52 @@
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+
+type State = { name: string; level: number; why: string };
+type Action = { label: string; key: string; attempts: number; confirmed: number; interval: [number, number]; verdict: string; how: string };
+type Report = {
+  window: { days: number; confirmed_events: number; zone: string };
+  statement: string; reflection: string[]; how: string;
+  functional_state: { states: State[]; dominant: string; tone_hint: string; note: string };
+  self_knowledge: { actions: Action[]; limits: string[] };
+};
+
+export function SelfReport() {
+  const [days, setDays] = useState(30), [report, setReport] = useState<Report | null>(null);
+  const [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  async function ask() {
+    setBusy(true); setNotice("");
+    try {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      const next = await invoke<Report>("self_report", { days, zone });
+      if (mounted.current) setReport(next);
+    } catch (failure) { if (mounted.current) setNotice(String(failure)); }
+    finally { if (mounted.current) setBusy(false); }
+  }
+
+  return <details className="wide"><summary>Estado e autoconhecimento do Jarvis</summary>
+    <p>O que o Jarvis consegue dizer sobre o próprio funcionamento, calculado <strong>só quando você pede</strong> a partir dos registros de ações deste projeto (nomes, estados e horários; nunca texto). <strong>Não é um sentimento nem consciência</strong>: é um indicador, com a conta mostrada. Nada é guardado e nada disto executa ou autoriza ações.</p>
+    <div className="inline-form">
+      <label>Período<select value={days} disabled={busy} onChange={event => setDays(Number(event.target.value))}>{[7, 14, 30, 60, 90].map(value => <option key={value} value={value}>{value} dias</option>)}</select></label>
+      <button type="button" disabled={busy} onClick={() => void ask()}>Consultar</button>
+    </div>
+    {notice && <p role="status">{notice}</p>}
+    {report && <div aria-live="polite">
+      <p><strong>{report.statement}</strong></p>
+      <h4>Estado funcional: {report.functional_state.dominant}</h4>
+      <p><small>{report.functional_state.note}</small></p>
+      {report.functional_state.states.length === 0 ? <p>Nada em destaque nos últimos {report.window.days} dias.</p> : <ul>{report.functional_state.states.map(item => <li key={item.name}><label>{item.name} — {Math.round(item.level * 100)}%<meter min={0} max={1} value={item.level} aria-label={`${item.name} ${Math.round(item.level * 100)}%`} /></label><br /><small>{item.why}</small></li>)}</ul>}
+      {report.functional_state.tone_hint && <p role="note"><strong>Dica de tom sugerida:</strong> {report.functional_state.tone_hint} <small>(é só um texto; entra numa mensagem apenas se você inserir a identidade na conversa com IA e revisar o envio)</small></p>}
+      <h4>Autoconhecimento: o quanto cada ação tem dado certo</h4>
+      {report.self_knowledge.actions.length === 0 ? <p>Ainda não há ações confirmadas neste período.</p> : <div className="table-scroll"><table><thead><tr><th scope="col">Ação</th><th scope="col">Tentativas</th><th scope="col">Confirmadas</th><th scope="col">Veredito</th><th scope="col">Como foi calculado</th></tr></thead>
+        <tbody>{report.self_knowledge.actions.map(item => <tr key={item.key}><th scope="row">{item.label}</th><td>{item.attempts}</td><td>{item.confirmed}</td><td>{item.verdict}</td><td>{item.how}</td></tr>)}</tbody></table></div>}
+      <h4>O que eu não faço ou não sei</h4>
+      <ul>{report.self_knowledge.limits.map(item => <li key={item}>{item}</li>)}</ul>
+      <h4>Reflexão</h4>
+      {report.reflection.map(item => <p key={item}>{item}</p>)}
+      <p role="note"><small>{report.how}</small></p>
+    </div>}
+  </details>;
+}

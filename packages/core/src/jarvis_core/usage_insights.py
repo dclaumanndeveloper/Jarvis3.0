@@ -66,6 +66,11 @@ def label(capability, action):
     return LABELS.get(key) or "".join(c for c in key if c.isalnum() or c in ":_-")[:60]
 
 
+def safe_key(capability, action):
+    """The raw identifiers, reduced to safe characters; a label for people is `label()`."""
+    return "".join(c for c in f"{capability}:{action}" if c.isalnum() or c in ":_-")[:60]
+
+
 def _when(value, zone):
     try:
         moment = datetime.fromisoformat(value)
@@ -106,7 +111,7 @@ def report(rows, now, days, zone):
         outcomes[key][outcome or "sem recibo"] += 1
     top = [
         {
-            "label": label(*key), "key": f"{key[0]}:{key[1]}", "count": sum(counter.values()),
+            "label": label(*key), "key": safe_key(*key), "count": sum(counter.values()),
             "confirmed": counter["confirmed"], "dispatched": counter["dispatched"],
             "failed": counter["failed"], "uncertain": counter["uncertain"],
         }

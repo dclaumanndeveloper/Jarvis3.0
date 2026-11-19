@@ -113,6 +113,17 @@ class CoreRuntime:
     def recent_activity(self, limit: int = 100) -> tuple[AuditEntry, ...]:
         return self._store.recent_activity(limit)
 
+    def self_report(self, days: int, zone_name: str, now=None) -> dict:
+        """What the program can say about its own recent operation; read-only, on request, never stored."""
+        from datetime import datetime, timedelta, timezone
+
+        from . import self_report
+
+        days, zone = self_report.window(days), self_report.zone_of(zone_name)
+        now = now or datetime.now(timezone.utc)
+        rows = self._store.activity_rows((now - timedelta(days=days)).isoformat())
+        return self_report.report(rows, now, days, zone)
+
     def usage_insights(self, days: int, zone_name: str, now=None) -> dict:
         """Read-only patterns from the local audit; computed on request, never stored or acted on."""
         from datetime import datetime, timedelta, timezone
