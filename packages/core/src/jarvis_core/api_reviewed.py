@@ -1,0 +1,86 @@
+"""Shared description of the capabilities that follow preview -> proposals -> discard.
+
+Geo, identity, plugins and developer expose the same HTTP shape, so each is described once, as data,
+and ``local_api`` serves all of them with one code path. A new capability of this kind adds an entry
+here and a service attribute on ``LocalApiServer``; capabilities with their own rules (other status
+codes, extra parameters) keep their own route blocks.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewedRoutes:
+    capability: str  # name registered with the runtime, also the URL segment: /v1/<capability>
+    attribute: str  # attribute of LocalApiServer that holds the service
+    discarded: str  # message returned by POST /discard
+    received: str  # text of the turn that records a confirmation request
+    fallback: str  # error message when the failure carries no safe text
+    default_action: str | None = None  # action assumed by /preview when the payload has none
+    extras: tuple[tuple[str, str, str], ...] = ()  # (url suffix, service method, payload key)
+
+    @property
+    def prefix(self) -> str:
+        return f"/v1/{self.capability}"
+
+    @property
+    def error(self) -> str:
+        return f"invalid_{self.capability}_review"
+
+    @property
+    def unavailable(self) -> str:
+        return f"{self.capability}_unavailable"
+
+    def suffixes(self) -> frozenset[str]:
+        return frozenset({"preview", "proposals", "discard", *(extra[0] for extra in self.extras)})
+
+
+# Order matters only for a project switch, which resets the services in this order.
+REVIEWED = (
+    ReviewedRoutes(
+        "developer",
+        "_developer",
+        "Revisões do modo Desenvolvedor descartadas. Cópias já criadas não são removidas.",
+        "Operação do modo Desenvolvedor revisada",
+        "Revisão do modo Desenvolvedor indisponível ou expirada.",
+    ),
+    ReviewedRoutes(
+        "plugins",
+        "_plugins",
+        "Revisões de plugins descartadas. Aprovações já gravadas não mudam.",
+        "Operação de plugins revisada",
+        "Revisão de plugins indisponível ou expirada.",
+    ),
+    ReviewedRoutes(
+        "geo",
+        "_geo",
+        "Revisões do Olho de Deus descartadas. Os dados já consultados continuam na tela.",
+        "Consulta do Olho de Deus revisada",
+        "Revisão do Olho de Deus indisponível ou expirada.",
+        default_action="refresh",
+        extras=(("image", "image", "camera_id"),),
+    ),
+    ReviewedRoutes(
+        "identity",
+        "_identity",
+        "Revisões da identidade descartadas. Nada foi alterado.",
+        "Alteração de identidade revisada",
+        "Revisão da identidade indisponível ou expirada.",
+        default_action="save",
+    ),
+)
+BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
+
+
+def for_status(path: str) -> ReviewedRoutes | None:
+    """The spec whose status route is exactly ``path`` (``GET /v1/<capability>``)."""
+    return BY_PREFIX.get(path)
+
+
+def for_post(path: str) -> ReviewedRoutes | None:
+    """The spec that owns ``POST /v1/<capability>/<suffix>`` for one of its suffixes."""
+    prefix, _, suffix = path.rpartition("/")
+    spec = BY_PREFIX.get(prefix)
+    return spec if spec is not None and suffix in spec.suffixes() else None

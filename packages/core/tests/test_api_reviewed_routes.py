@@ -1,0 +1,243 @@
+"""Characterization of the routes shared by geo, identity, plugins and developer.
+
+These four capabilities expose the same HTTP shape: a status ``GET`` plus ``preview``,
+``proposals`` and ``discard``. The test pins that shape (status codes, error keys, messages,
+the five-approval cap, discard and project-switch revocation) so the routes can be refactored
+without changing behavior.
+"""
+
+import json
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from jarvis_core.backups import LocalBackupService
+from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
+from jarvis_core.geo import GeoPanel
+from jarvis_core.identity import DEFAULT, IdentityStore
+from jarvis_core.local_api import LocalApiServer
+from jarvis_core.plugins import PluginCatalog
+from jarvis_core.projects import ProjectCatalog
+from jarvis_core.runtime import CoreRuntime
+from jarvis_core.storage import SQLiteRuntimeStore
+from test_developer import DeveloperCase
+from test_plugins import GOOD
+
+CAPABILITIES = ("geo", "identity", "plugins", "developer")
+DISCARDED = {
+    "geo": "Revisões do Olho de Deus descartadas. Os dados já consultados continuam na tela.",
+    "identity": "Revisões da identidade descartadas. Nada foi alterado.",
+    "plugins": "Revisões de plugins descartadas. Aprovações já gravadas não mudam.",
+    "developer": "Revisões do modo Desenvolvedor descartadas. Cópias já criadas não são removidas.",
+}
+PATHS = {
+    "geo": "/v1/geo",
+    "identity": "/v1/identity",
+    "plugins": "/v1/plugins",
+    "developer": "/v1/developer",
+}
+
+
+class ReviewedRoutesTests(DeveloperCase):
+    allow_loopback = True
+
+    def setUp(self):
+        super().setUp()
+        (self.data / "plugins").mkdir()
+        (self.data / "plugins" / "clima.py").write_text(GOOD, encoding="utf-8")
+        self.services = {
+            "geo": GeoPanel(),
+            "identity": IdentityStore(self.data),
+            "plugins": PluginCatalog(self.data),
+            "developer": self.mode,
+        }
+        self.registry = CapabilityRegistry()
+        self.runtime = CoreRuntime(
+            self.registry, store=SQLiteRuntimeStore(self.root / "runtime.sqlite3")
+        )
+        for name, service in self.services.items():
+            self.registry.publish(CapabilityStatus(name, CapabilityState.READY))
+            self.runtime.register_executor(name, service)
+        self.projects = ProjectCatalog(self.root / "projetos")
+        self.other = self.projects.create("Outro")
+        self.server = self.start(self.services)
+
+    def start(self, services):
+        server = LocalApiServer(
+            self.runtime,
+            self.registry,
+            backups=LocalBackupService(self.root),
+            projects=self.projects,
+            **services,
+        )
+        server.start()
+        self.addCleanup(server.stop)
+        return server
+
+    def request(self, path, payload=None, token=True, server=None, raw=False):
+        server = server or self.server
+        body = (
+            None
+            if payload is None
+            else json.dumps(payload if raw else {**payload, "project_id": self.root.name}).encode()
+        )
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + server.token
+        try:
+            with urlopen(
+                Request(server.url + path, data=body, headers=headers), timeout=5
+            ) as response:
+                return response.status, json.load(response)
+        except HTTPError as error:
+            with error:
+                return error.code, json.load(error)
+
+    def valid(self, name, tag=""):
+        """A preview payload each service accepts; ``tag`` makes repeated ones differ."""
+        if name == "geo":
+            return {"action": "refresh", "layers": ["earthquakes"]}
+        if name == "identity":
+            return {"action": "save", "identity": {**DEFAULT, "name": "Ana" + tag}}
+        if name == "plugins":
+            return {"action": "approve", "name": "clima"}
+        return {"action": "prepare", "repository": str(self.repo)}
+
+    def preview(self, name, tag=""):
+        code, review = self.request(f"/v1/{name}/preview", self.valid(name, tag))
+        self.assertEqual(code, 200, (name, review))
+        return review
+
+    def approval(self, name, tag=""):
+        review = self.preview(name, tag)
+        code, approval = self.request(
+            f"/v1/{name}/proposals", {k: review[k] for k in ("request_id", "payload_hash")}
+        )
+        self.assertEqual(code, 201, (name, approval))
+        return approval
+
+    def confirm(self, approval):
+        return self.request(
+            f"/v1/note-proposals/{approval['approval_id']}/confirm", {"token": approval["token"]}
+        )
+
+    def test_status_requires_the_token_and_is_unavailable_without_the_service(self):
+        bare = self.start({})
+        for name in CAPABILITIES:
+            code, body = self.request(PATHS[name])
+            self.assertEqual(code, 200, name)
+            self.assertIsInstance(body, dict)
+            self.assertEqual(self.request(PATHS[name], token=False)[0], 401, name)
+            code, body = self.request(PATHS[name], server=bare)
+            self.assertEqual((code, body), (503, {"error": f"{name}_unavailable"}), name)
+
+    def test_post_routes_require_the_token_and_are_unavailable_without_the_service(self):
+        bare = self.start({})
+        for name in CAPABILITIES:
+            for suffix in ("preview", "proposals", "discard"):
+                self.assertEqual(
+                    self.request(f"/v1/{name}/{suffix}", {}, token=False)[0], 401, (name, suffix)
+                )
+                code, body = self.request(f"/v1/{name}/{suffix}", {}, server=bare)
+                self.assertEqual(
+                    (code, body), (503, {"error": f"{name}_unavailable"}), (name, suffix)
+                )
+
+    def test_a_valid_preview_is_200_and_an_invalid_one_is_a_422_with_the_capability_error_key(self):
+        for name in CAPABILITIES:
+            review = self.preview(name)
+            self.assertTrue(review["request_id"] and review["payload_hash"], name)
+            code, body = self.request(f"/v1/{name}/preview", {"action": "nao-existe"})
+            self.assertEqual((code, body["error"]), (422, f"invalid_{name}_review"), name)
+            self.assertTrue(isinstance(body["message"], str) and body["message"], name)
+            self.assertLessEqual(len(body["message"]), 300, name)
+
+    def test_proposals_create_an_approval_and_refuse_unknown_reviews(self):
+        for name in CAPABILITIES:
+            approval = self.approval(name)
+            self.assertTrue(approval["approval_id"] and approval["token"], name)
+            self.assertTrue(approval["proposal"]["summary"], name)
+            code, body = self.request(
+                f"/v1/{name}/proposals", {"request_id": "x", "payload_hash": "y"}
+            )
+            self.assertEqual((code, body["error"]), (422, f"invalid_{name}_review"), name)
+
+    def test_a_confirmation_is_single_use(self):
+        for name in CAPABILITIES:
+            approval = self.approval(name)
+            first = self.confirm(approval)[0]
+            self.assertEqual(first, 200, name)
+            self.assertNotEqual(self.confirm(approval)[0], 200, name)
+
+    def test_too_many_pending_reviews_are_refused_with_the_capability_error_key(self):
+        for name in CAPABILITIES:
+            refused = None
+            for index in range(6):
+                code, body = self.request(f"/v1/{name}/preview", self.valid(name, tag=str(index)))
+                if code != 200:
+                    refused = (code, body)
+                    break
+            self.assertIsNotNone(refused, f"{name} never limited its pending reviews")
+            self.assertEqual(
+                (refused[0], refused[1]["error"]), (422, f"invalid_{name}_review"), name
+            )
+            self.assertTrue(refused[1]["message"], name)
+            self.assertEqual(self.request(f"/v1/{name}/discard", {})[0], 200, name)
+            self.assertEqual(self.request(f"/v1/{name}/preview", self.valid(name))[0], 200, name)
+
+    def test_discard_returns_its_message_and_revokes_every_pending_approval(self):
+        for name in CAPABILITIES:
+            approval = self.approval(name)
+            code, body = self.request(f"/v1/{name}/discard", {})
+            self.assertEqual((code, body), (200, {"message": DISCARDED[name]}), name)
+            self.assertGreaterEqual(self.confirm(approval)[0], 400, name)
+
+    def test_a_project_switch_revokes_pending_approvals_of_all_four(self):
+        approvals = {name: self.approval(name) for name in CAPABILITIES}
+        code, _ = self.request("/v1/projects/activate", {"project_id": self.other.id}, raw=True)
+        self.assertEqual(code, 200)
+        for name, approval in approvals.items():
+            self.assertGreaterEqual(self.confirm(approval)[0], 400, name)
+
+
+class RegistryTests(DeveloperCase):
+    def test_routing_helpers_match_only_the_declared_routes(self):
+        from jarvis_core import api_reviewed as reviewed
+
+        for spec in reviewed.REVIEWED:
+            self.assertIs(reviewed.for_status(spec.prefix), spec)
+            for suffix in spec.suffixes():
+                self.assertIs(
+                    reviewed.for_post(f"{spec.prefix}/{suffix}"), spec, (spec.capability, suffix)
+                )
+        for path in (
+            "/v1/geo/outra",
+            "/v1/geo",
+            "/v1/geo/image/x",
+            "/v1/geox/preview",
+            "/v1/identity/image",
+            "/v1/plugins/camera",
+            "/v1/",
+            "",
+            "/v1/developer/preview/",
+            "/geo/preview",
+        ):
+            self.assertIsNone(reviewed.for_post(path), path)
+        for path in ("/v1/geo/preview", "/v1/unknown", "/v1/geo/", ""):
+            self.assertIsNone(reviewed.for_status(path), path)
+
+    def test_every_entry_is_consistent_with_the_server_and_has_distinct_names(self):
+        import inspect
+
+        from jarvis_core import api_reviewed as reviewed
+
+        parameters = inspect.signature(LocalApiServer.__init__).parameters
+        names = [spec.capability for spec in reviewed.REVIEWED]
+        self.assertEqual(len(set(names)), len(names))
+        self.assertEqual(set(names), set(CAPABILITIES))
+        for spec in reviewed.REVIEWED:
+            self.assertIn(
+                spec.capability, parameters, "LocalApiServer needs a keyword for each capability"
+            )
+            self.assertEqual(spec.attribute, "_" + spec.capability)
+            self.assertTrue(spec.discarded and spec.received and spec.fallback)
+            self.assertEqual(spec.error, f"invalid_{spec.capability}_review")
