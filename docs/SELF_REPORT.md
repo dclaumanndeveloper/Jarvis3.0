@@ -30,6 +30,13 @@ o 2.0 chamava de emoções e autoconsciência vira aqui **indicadores com a cont
   ≥ 70%), *costuma dar problema* (limite superior < 50%), *resultado misto* ou *ainda cedo para dizer*
   (menos de 5 tentativas). Mais uma lista fixa de **limites conhecidos** (por exemplo: não decido nem
   executo nada por conta própria; não tenho memória entre conversas além do que está salvo).
+- **Tempo de execução das ações.** Para cada tipo de ação (até 12, as mais lentas primeiro): número de
+  execuções, média, mediana, p95 (posto mais próximo) e máximo, mais quantas terminaram `uncertain` ou
+  `failed`. Mede só o tempo que o executor levou, de cada ação confirmada, **desde que o Jarvis abriu**, nas
+  últimas 200 execuções de cada tipo (até 64 tipos). Fica **só na memória**, vale para todos os projetos (não
+  depende da janela de dias) e some ao fechar o app. Não mede nem guarda o conteúdo do que foi pedido, e uma
+  ação que não chegou a rodar (capacidade indisponível ou revisão recusada) não entra. Não é o perfil por estágio
+  do turno do 2.0 (classificação de intenção, recuperação de contexto, chamada ao modelo).
 - **Reflexão.** Texto simples montado de contagens: o que o programa é, quantas ações viu e com quais
   tipos tem pouca experiência. Sem afirmações sobre experiência interna.
 
