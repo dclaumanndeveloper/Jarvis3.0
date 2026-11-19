@@ -353,6 +353,33 @@ class WorkerTests(OfflineCase):
         self.assertEqual(str(caught.exception), "A resposta não é JSON válido.", "no decoder internals leak")
         self.assertEqual(self.fetch(FakeResponse(headers={"Content-Type": "application/geo+json; charset=utf-8"}, body=b"[1]"))[0], [1])
 
+    def test_digitraffic_needs_gzip_and_only_it_may_use_it_within_a_bounded_expansion(self):
+        import gzip
+
+        payload = json.dumps({"features": []}).encode()
+        for host in ("meri.digitraffic.fi", "tie.digitraffic.fi"):
+            value, connection = self.fetch(
+                FakeResponse(headers={"Content-Type": "application/geo+json;charset=UTF-8", "Content-Encoding": "gzip"}, body=gzip.compress(payload)),
+                host=host,
+            )
+            self.assertEqual(value, {"features": []})
+            headers = connection.requests[0][2]
+            self.assertEqual((headers["Accept-Encoding"], headers["Digitraffic-User"]), ("gzip", "Jarvis3-EarthPanel"))
+        plain, _ = self.fetch(FakeResponse(body=payload), host="meri.digitraffic.fi")
+        self.assertEqual(plain, {"features": []}, "an uncompressed answer is fine too")
+        other, connection = self.fetch(FakeResponse(body=payload), host="earthquake.usgs.gov")
+        self.assertEqual(connection.requests[0][2]["Accept-Encoding"], "identity")
+        self.assertNotIn("Digitraffic-User", connection.requests[0][2])
+        bomb = gzip.compress(b"0" * (geo_worker.MAX_BYTES + 1))
+        good = gzip.compress(payload)
+        for host, body, encoding in (
+            ("earthquake.usgs.gov", good, "gzip"), ("meri.digitraffic.fi", bomb, "gzip"), ("meri.digitraffic.fi", good[:-6], "gzip"),
+            ("meri.digitraffic.fi", good + b"junk", "gzip"), ("meri.digitraffic.fi", b"nao e gzip", "gzip"),
+            ("meri.digitraffic.fi", good, "br"), ("meri.digitraffic.fi", good, "deflate"),
+        ):
+            with self.assertRaises(ValueError, msg=f"{host} {encoding} {len(body)}"):
+                self.fetch(FakeResponse(headers={"Content-Type": "application/json", "Content-Encoding": encoding}, body=body), host=host)
+
     def test_urls_come_from_the_table_never_from_the_request(self):
         connection = FakeConnection(FakeResponse(body=json.dumps({"features": [quake()]}).encode()))
         request = {"layer": "earthquakes", "latitude": 0, "longitude": 0, "now": NOW, "url": "https://evil.example/x", "host": "evil.example"}
