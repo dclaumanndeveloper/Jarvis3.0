@@ -2,7 +2,6 @@
 from collections import deque
 from contextlib import contextmanager
 from dataclasses import asdict
-from datetime import datetime, timezone
 import hashlib
 import json
 import math
@@ -175,7 +174,7 @@ class SemanticMemory:
                                     vectors = [normalized(value) for value in client.embed([self.text(entry) for entry in batch])]
                                     if dimensions is None: dimensions = len(vectors[0])
                                     if any(len(vector) != dimensions for vector in vectors): raise ValueError("Dimensões inconsistentes; lote não gravado.")
-                                    prepared.extend((entry["id"], item["binding"], digest(entry), json.dumps(vector)) for entry, vector in zip(batch, vectors))
+                                    prepared.extend((entry["id"], item["binding"], digest(entry), json.dumps(vector)) for entry, vector in zip(batch, vectors, strict=False))
                                     with self._lock: self._state["done"] = len(prepared)
                                 if client.model_identity() != item["identity"] or cancel.is_set(): raise ValueError("Modelo mudou ou geração cancelada; lote não gravado.")
                                 if self.entries([entry["id"] for entry in item["entries"]]) != item["entries"]: raise ValueError("Trechos mudaram durante a geração; lote não gravado.")
@@ -201,7 +200,7 @@ class SemanticMemory:
                                         if not isinstance(raw, str) or len(raw) > 200000: raise ValueError("Vetor armazenado excede limite seguro.")
                                         vector = normalized(json.loads(raw))
                                         if len(vector) != len(query): raise ValueError("Dimensões incompatíveis; reconstrua o índice para este modelo.")
-                                        score = max(-1.0, min(1.0, math.fsum(a * b for a, b in zip(query, vector))))
+                                        score = max(-1.0, min(1.0, math.fsum(a * b for a, b in zip(query, vector, strict=False))))
                                         found.append({**entry, "score": score})
                                 if client.model_identity() != item["identity"] or cancel.is_set(): raise InterruptedError()
                                 found.sort(key=lambda entry: (-entry["score"], entry["id"]))

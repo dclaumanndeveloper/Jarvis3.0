@@ -8,8 +8,9 @@ se impedirem uma verificação, registre a limitação, não invente aprovação
 1. Confira `git status --short`; preserve mudanças que não são suas.
 2. Leia [desenvolvimento](docs/DEVELOPMENT.md), [arquitetura](docs/ARCHITECTURE.md)
    e o [inventário de paridade](docs/CAPABILITY_PARITY.md).
-3. Leia o documento da capacidade que vai alterar. O código do 2.0 é referência,
-   não autorização para importar seu acoplamento ou afirmar paridade.
+3. Leia o documento da capacidade que vai alterar; para uma capacidade nova, siga o
+   [roteiro](docs/NEW_CAPABILITY.md). O código do 2.0 é referência, não autorização
+   para importar seu acoplamento ou afirmar paridade.
 4. Execute `python scripts/dev.py doctor` e declare escopos indisponíveis.
    Instalações ficam no setup explícito; nunca sobrescreva uma venv incompatível.
 5. Antes de editar, informe objetivo, fronteiras e verificação planejada.

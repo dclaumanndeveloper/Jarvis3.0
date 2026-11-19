@@ -5,7 +5,7 @@ from jarvis_core import geo, geo_image, geo_worker
 from jarvis_core.geo import GeoError, GeoPanel, parse_contacts, validate_contacts
 from jarvis_core.receipts import EffectState
 from regression_helpers import OfflineCase, proposal
-from test_geo import HELSINKI, NOW, FakeConnection, FakeResponse, public
+from test_geo import HELSINKI, FakeConnection, FakeResponse, public
 
 
 def jpeg(width=640, height=480, marker=0xC0):

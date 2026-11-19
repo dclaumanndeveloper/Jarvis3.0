@@ -1,12 +1,11 @@
 import subprocess
-from pathlib import Path
 from unittest.mock import patch
 
 from jarvis_core import desktop_worker
-from jarvis_core.desktop import POWER_DELAYS, SLEEP_ACTIONS, SLEEP_DELAY, DesktopError
+from jarvis_core.desktop import POWER_DELAYS, SLEEP_ACTIONS, SLEEP_DELAY
 from jarvis_core.receipts import EffectState
 from regression_helpers import proposal
-from test_desktop import DesktopCase, FakeShell
+from test_desktop import DesktopCase
 
 
 class PowerReceiptTests(DesktopCase):

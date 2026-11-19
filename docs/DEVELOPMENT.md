@@ -64,14 +64,36 @@ python scripts/dev.py check
 Modo estático padrão, **sem executar testes**:
 
 - contratos de versões, existência dos três locks, manifesto npm coerente;
-- diff check, lock Python atualizado, compileall, Ruff crítico no core e lint
-  completo dos scripts de infraestrutura;
+- diff check, lock Python atualizado, compileall, Ruff de **correção** (regras `F`, pyflakes, e
+  `B`, bugbear) em todo o core e seus testes, lint completo dos scripts de infraestrutura e **lint
+  completo de todo arquivo Python novo** desde `origin/main` (commitado, preparado ou ainda não
+  rastreado);
 - TypeScript e bundle Vite;
 - `cargo check --locked --all-targets` (compila alvos, não executa testes).
 
-O legado ainda não tem todo o estilo Ruff/rustfmt normalizado; não apresentamos
-esse gate como lint completo do produto. O Ruff crítico cobre erros de sintaxe
-e nomes indefinidos, sem esconder uma lista de falhas existentes.
+O legado ainda não tem todo o estilo Ruff/rustfmt normalizado (por exemplo `E501` e ordem de
+imports); não apresentamos esse gate como lint completo do produto. A dívida de estilo está
+isolada em arquivos antigos e **não cresce**: arquivo novo precisa passar no lint completo. O gate
+também não verifica tipos. Em checkout raso (sem `origin/main`), a etapa de arquivos novos é pulada
+com um aviso; o CI usa `fetch-depth: 0` para que ela rode.
+
+### Hook de pre-push (opcional)
+
+Para não publicar um commit que o gate recusaria, instale o hook versionado:
+
+```sh
+python scripts/dev.py hooks
+```
+
+Isso só define `core.hooksPath` como `scripts/hooks` neste clone. O `pre-push` roda
+`dev.py check --scope core` (estático, sem testes). Não use `--no-verify` para contorná-lo.
+
+### Teste de contrato do repositório
+
+`packages/core/tests/test_repository_contracts.py` roda junto da suíte do core e falha se um documento
+em `docs/` não estiver no índice do README, se um link relativo de Markdown estiver quebrado ou se o
+hook de pre-push não estiver versionado como executável. Ele evita que a documentação que guia os
+agentes se desencontre do código.
 
 Quando autorizado, habilite explicitamente as suítes existentes:
 

@@ -168,7 +168,7 @@ def report(rows, now, days, zone):
             })
 
     pairs = Counter()
-    for (first_time, first, _), (second_time, second, _) in zip(done, done[1:]):
+    for (first_time, first, _), (second_time, second, _) in zip(done, done[1:], strict=False):
         if first != second and second_time - first_time <= SEQUENCE_GAP:
             pairs[(first, second)] += 1
     for (first, second), count in sorted(pairs.items(), key=lambda item: (-item[1], item[0])):

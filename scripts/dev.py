@@ -78,6 +78,41 @@ def contracts() -> None:
             raise ValueError(f"npm lockfile drift: {key}")
 
 
+def added_python_files() -> list[str]:
+    """Python files added since the merge base with origin/main (committed, staged or untracked).
+
+    New files must pass the full configured lint; older files only the correctness rules, because
+    their style debt is not cleaned up yet. Without an origin/main (shallow checkout), nothing
+    is selected.
+    """
+    try:
+        base = subprocess.check_output(
+            ["git", "merge-base", "HEAD", "origin/main"],
+            cwd=ROOT, text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        added = subprocess.check_output(
+            ["git", "diff", "--name-only", "--diff-filter=A", base], cwd=ROOT, text=True
+        ).split()
+        added += subprocess.check_output(
+            ["git", "ls-files", "--others", "--exclude-standard"], cwd=ROOT, text=True
+        ).split()
+    except (subprocess.SubprocessError, OSError):
+        return []
+    return sorted(
+        {
+            name for name in added
+            if name.endswith(".py") and name.startswith(("packages/core/", "scripts/"))
+            and (ROOT / name).is_file()
+        }
+    )
+
+
+def install_hooks() -> None:
+    """Opt in to the versioned git hooks (a pre-push static check)."""
+    run(["git", "config", "core.hooksPath", "scripts/hooks"])
+    print("Hooks instalados: scripts/hooks (pre-push roda `dev.py check --scope core`).")
+
+
 def run(command: list[str], cwd: Path = ROOT) -> None:
     # No shell interpolation; executable lookup resolves .cmd shims on Windows.
     command = [
@@ -127,20 +162,21 @@ def check(scope: str, tests: bool) -> None:
         validate_versions(["python", "uv"])
         run(["uv", "lock", "--check"])
         run([str(PYTHON), "-m", "compileall", "-q", "packages/core/src", "scripts"])
-        # Legacy style is not clean yet: enforce syntax/undefined names across core,
-        # and the full configured lint rules on the new development entrypoint.
+        # Style debt in older files is not cleaned up yet (E501, import order), so across the
+        # whole core and its tests the gate enforces correctness (pyflakes F, bugbear B); the
+        # full configured rules apply to scripts/ and to every Python file added since main.
         run(
             [
-                str(PYTHON),
-                "-m",
-                "ruff",
-                "check",
-                "--select",
-                "E9,F821,F822,F823",
-                "packages/core/src",
+                str(PYTHON), "-m", "ruff", "check", "--select", "F,B",
+                "packages/core/src", "packages/core/tests",
             ]
         )
         run([str(PYTHON), "-m", "ruff", "check", "scripts"])
+        added = [name for name in added_python_files() if not name.startswith("scripts/")]
+        if added:
+            run([str(PYTHON), "-m", "ruff", "check", *added])
+        else:
+            print("Nenhum arquivo Python novo desde main para o lint completo.", flush=True)
         if tests:
             run([str(PYTHON), "-m", "unittest", "discover", "-s", "packages/core/tests", "-v"])
     if selected(scope, "frontend"):
@@ -164,7 +200,7 @@ def check(scope: str, tests: bool) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("doctor", "setup", "check"))
+    parser.add_argument("command", choices=("doctor", "setup", "check", "hooks"))
     parser.add_argument("--scope", choices=("all", "core", "frontend", "rust"), default="all")
     parser.add_argument(
         "--tests", action="store_true", help="Opt into core, frontend/browser and all Rust tests"
@@ -192,6 +228,8 @@ def main() -> int:
             if selected(args.scope, "rust"):
                 names += ["rustc"]
             validate_versions(names)
+        elif args.command == "hooks":
+            install_hooks()
         elif args.command == "setup":
             setup(args.scope)
         else:
@@ -205,7 +243,7 @@ def main() -> int:
     finally:
         report["duration_seconds"] = round(time.monotonic() - started, 2)
         # Doctor is read-only. Setup/check write only disposable diagnostic metadata.
-        if args.command != "doctor":
+        if args.command not in {"doctor", "hooks"}:
             directory = ROOT / ".artifacts"
             directory.mkdir(exist_ok=True)
             output = directory / f"{args.command}-{args.scope}.json"

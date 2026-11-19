@@ -193,7 +193,7 @@ class DeveloperMode:
                 sessions.append({**record, "available": Path(record["worktree"]).is_dir()})
         sessions.sort(key=lambda item: item["created_at"], reverse=True)
         try:
-            self.git
+            _ = self.git  # the property raises DeveloperError when Git is missing
             git_ready, message = True, "Git encontrado."
         except DeveloperError as error:
             git_ready, message = False, str(error)
@@ -822,7 +822,7 @@ class DeveloperMode:
             git.run(worktree, "add", "-A", "--", ".")
             staged = git.run(worktree, "diff", "--cached", "HEAD", "--no-renames", "--name-status", "-z")
             fields = [item for item in staged.split("\0") if item]
-            pairs = sorted([[status, path] for status, path in zip(fields[::2], fields[1::2])], key=lambda item: item[1])
+            pairs = sorted([[status, path] for status, path in zip(fields[::2], fields[1::2], strict=False)], key=lambda item: item[1])
             if pairs != request["entries"]:
                 raise DeveloperError("O que seria commitado difere da revisão; nada foi commitado.")
             git.run(

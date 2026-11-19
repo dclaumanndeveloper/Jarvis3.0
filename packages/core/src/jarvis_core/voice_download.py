@@ -94,7 +94,7 @@ def main():
         print(json.dumps({"paths": install(args.asset, args.root)}))
     except Exception as exc:
         print(json.dumps({"error": f"Download não concluído: {exc}"}))
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":
