@@ -85,8 +85,8 @@ velocidade média de 5 minutos por sentido, só de estações em coleta. Não h�
 - **URLs fixas:** o worker monta o endereço a partir de uma tabela de hosts; nada da requisição vira
   URL. Outro host, caminho relativo ou redirecionamento é recusado.
 - **Rede restrita:** HTTPS na porta 443, DNS **público** (respostas privadas, locais ou mistas são
-  recusadas e o IP verificado é o usado), TLS padrão, sem redirecionamentos, sem conteúdo comprimido,
-  tipo `application/json`, até **4 MiB** e **15 s** por pedido, num subprocesso com ambiente mínimo
+  recusadas e o IP verificado é o usado), TLS padrão, sem redirecionamentos, sem conteúdo comprimido (exceto `gzip` dos dois hosts da Fintraffic, que o exigem, com expansão limitada a 8 MiB),
+  tipo `application/json`, até **8 MiB** (já descomprimido) e **15 s** por pedido, num subprocesso com ambiente mínimo
   e prazo próprio (25 s no core, 22 s no worker).
 - **Dado não confiável:** cada registro é validado no worker **e de novo no core** (campos exatos,
   números finitos e dentro do intervalo, horários não futuros, texto sem caracteres de controle); um
@@ -108,3 +108,13 @@ matemática do globo tem testes Node, e o desenho foi conferido no Chromium com 
 especificação e2e `earth.spec.mjs` cobre o canvas, a seleção e a ausência de atualização automática).
 A resposta real dos provedores, a cobertura, o desempenho com 500 pontos, a WebView do Tauri e o
 Windows não foram observados.
+
+## O que já foi conferido com respostas reais
+
+Em 19/11/2026 foram baixadas uma resposta real de cada fonte (USGS, ISS, adsb.lol, Fintraffic AIS, TMS e
+câmeras, Caltrans D4) e uma imagem de cada fornecedor de câmera, e passadas pelos mesmos analisadores
+e validações do core: todas as camadas produziram contatos válidos e as duas imagens (1280×720 e
+320×260, JPEG) passaram na verificação de cabeçalho. Isso mostrou que a Fintraffic **recusa** (HTTP 406)
+pedidos sem `gzip`, e o worker passou a aceitá-lo só para esses dois hosts. **Não** foi exercitado o
+worker completo (resolução de DNS própria com IP fixado, que não funciona atrás do proxy do ambiente de
+desenvolvimento), a interface nativa nem o Windows.
