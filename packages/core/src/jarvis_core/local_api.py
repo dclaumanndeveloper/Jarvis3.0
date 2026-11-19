@@ -97,7 +97,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, ai_providers=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, ai_providers=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -131,6 +131,7 @@ class LocalApiServer:
             developer.profiles = self._ai_profile_lookup
         self._plugins = plugins
         self._geo = geo
+        self._identity = identity
         self._ai_providers = ai_providers
         self._commands = commands
         self._command_requests = {}
@@ -264,6 +265,8 @@ class LocalApiServer:
             self._plugins.close()
         if self._geo is not None:
             self._geo.close()
+        if self._identity is not None:
+            self._identity.close()
         if self._telegram is not None:
             self._telegram.close()
             try: self._telegram.drain_audit(self._runtime.record_scheduled_effect)
@@ -444,6 +447,9 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, outer._ai_providers.snapshot())
                     except (OSError, ValueError, TypeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_ai_profiles", "message": "Arquivo de provedores inválido; original preservado."})
+                if route.path == "/v1/identity":
+                    if outer._identity is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "identity_unavailable"})
+                    return self._json(HTTPStatus.OK, outer._identity.status())
                 if route.path == "/v1/geo":
                     if outer._geo is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "geo_unavailable"})
                     return self._json(HTTPStatus.OK, outer._geo.status())
@@ -594,6 +600,12 @@ class LocalApiServer:
                         outer._geo.reset()
                         for identifier, request in list(outer._note_requests.items()):
                             if request.proposal.capability == "geo":
+                                outer._note_requests.pop(identifier)
+                                outer._runtime.cancel_request(request)
+                    if outer._identity:
+                        outer._identity.reset()
+                        for identifier, request in list(outer._note_requests.items()):
+                            if request.proposal.capability == "identity":
                                 outer._note_requests.pop(identifier)
                                 outer._runtime.cancel_request(request)
                     return self._json(HTTPStatus.OK, {"id": project.id, "name": project.name})
@@ -769,6 +781,31 @@ class LocalApiServer:
                     except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error) as error:
                         message = str(error)[:300] if isinstance(error, ValueError) and not isinstance(error, (KeyError, RuntimeError)) else ""
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_geo_review", "message": message or "Revisão do Olho de Deus indisponível ou expirada."})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path in {"/v1/identity/preview", "/v1/identity/proposals", "/v1/identity/discard"}:
+                    payload = self._body()
+                    if payload is None: return
+                    service = outer._identity
+                    if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "identity_unavailable"})
+                    try:
+                        if route.path.endswith("/discard"):
+                            service.discard()
+                            for identifier, request in list(outer._note_requests.items()):
+                                if request.proposal.capability == "identity":
+                                    outer._note_requests.pop(identifier)
+                                    outer._runtime.cancel_request(request)
+                            return self._json(HTTPStatus.OK, {"message": "Revisões da identidade descartadas. Nada foi alterado."})
+                        if route.path.endswith("/preview"):
+                            return self._json(HTTPStatus.OK, service.prepare(payload.get("action", "save"), payload))
+                        if sum(request.proposal.capability == "identity" for request in outer._note_requests.values()) >= 5: raise ValueError("Descarte aprovações anteriores.")
+                        parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
+                        summary = service.summary(parameters)
+                        turn = outer._runtime.receive("Alteração de identidade revisada")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("identity", service.action(parameters), parameters, summary))
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error) as error:
+                        message = str(error)[:300] if isinstance(error, ValueError) and not isinstance(error, (KeyError, RuntimeError)) else ""
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_identity_review", "message": message or "Revisão da identidade indisponível ou expirada."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/plugins/preview", "/v1/plugins/proposals", "/v1/plugins/discard"}:
