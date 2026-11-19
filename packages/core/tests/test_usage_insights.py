@@ -104,6 +104,7 @@ class ReportTests(OfflineCase):
         hostile = self.report(daily("evil\x00<script>:a b", 8, [1, 2, 3]))
         self.assertNotIn("<", str(hostile["insights"]))
         self.assertNotIn("\x00", str(hostile))
+        self.assertNotIn("<", str(self.report(daily("evil\x00<script>:a b", 8, [1, 2, 3]))["top"]))
 
     def test_arguments_are_validated(self):
         for days in (0, 6, 91, "30", 30.0, None, True):

@@ -154,7 +154,14 @@ export function ProviderChat({ projectId, draft, onDraftChange, disabled, childr
   async function insertIdentity() {
     try {
       const status = await invoke<{ preface: string }>("identity", { action: "read", parameters: {} });
-      onDraftChange(current => (status.preface + "\n\n" + current.replace(status.preface, "").trimStart()).slice(0, 4000));
+      let hint = "";
+      try {
+        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+        const state = await invoke<{ functional_state: { tone_hint: string } }>("self_report", { days: 30, zone });
+        if (state.functional_state.tone_hint) hint = "\nDica de tom (indicador das ações recentes, não é uma ordem): " + state.functional_state.tone_hint;
+      } catch { /* the identity text is still inserted */ }
+      const text = status.preface + hint;
+      onDraftChange(current => (text + "\n\n" + current.replace(status.preface, "").replace(/\nDica de tom \(indicador[^\n]*/, "").trimStart()).slice(0, 4000));
     } catch { /* the message is left as it was */ }
   }
   return <div className="provider-chat"><label>Destino da conversa<select value={selected} disabled={disabled || flow.busy || !!flow.review} onChange={e => setSelected(e.target.value)}><option value="">Modo local atual · comandos e Ollama configurado</option>{flow.config?.profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {names[p.provider]} · {p.model}</option>)}</select></label>
