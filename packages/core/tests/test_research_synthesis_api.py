@@ -179,3 +179,32 @@ class SynthesisAPITests(OfflineCase):
         self.assertIsNone(self.service.status()["synthesis"])
         self.assertEqual(len(self.service.status()["read_sources"]), 1)
         self.assertEqual(len(self.fake.calls), 1)
+
+    def test_the_route_accepts_a_local_llama_profile_and_refuses_cloud_ones(self):
+        from test_developer_llama import CLOUD, LLAMA, FakeProfiles
+
+        catalog = FakeProfiles(LLAMA, CLOUD)
+        self.server = LocalApiServer(
+            self.runtime,
+            self.registry,
+            research=self.service,
+            backups=LocalBackupService(self.root),
+            ai_providers=catalog,
+        )
+        self.server.start()
+        self.addCleanup(self.server.stop)
+        self.assertEqual(
+            [item["id"] for item in self.request("/v1/research")[1]["llama_profiles"]],
+            [LLAMA["id"]],
+        )
+        identifier = self.read()
+        path = "/v1/research/synthesis-preview"
+        base = {"source_ids": [identifier], "question": "Pergunta privada de teste"}
+        with patch("jarvis_core.edit_model.llama_identity", return_value="llama_cpp:fake.gguf"):
+            code, review = self.request(path, {**base, "profile_id": LLAMA["id"]})
+        self.assertEqual((code, review["engine"], review["destination"]), (200, "llama_cpp", LLAMA["url"]))
+        code, refused = self.request(path, {**base, "profile_id": CLOUD["id"]})
+        self.assertEqual(code, 422)
+        self.assertEqual(self.request(path, {**base, "profile_id": "e" * 32})[0], 422)
+        self.assertEqual(self.fake.calls, [], "reviews send nothing")
+        self.assertEqual(self.request("/v1/research/discard", {})[0], 200)

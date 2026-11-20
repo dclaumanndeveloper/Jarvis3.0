@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal } from "./core";
-import { ResearchSynthesis, type Comparison, type ReadSource, type Synthesis, type SynthesisPreview } from "./ResearchSynthesis";
+import { ResearchSynthesis, type Comparison, type LlamaProfile, type ReadSource, type Synthesis, type SynthesisPreview } from "./ResearchSynthesis";
 
 type Settings = { enabled: boolean; endpoint: string };
 type FetchPreview = { request_id: string; payload_hash: string; kind: "search" | "read"; value: string; destination: string; expires_in: number };
 type Preview = FetchPreview | SynthesisPreview;
 type Source = { url: string; title: string; excerpt: string; text: string; truncated: boolean; retrieved_at: string };
-type Status = { state: string; busy: boolean; message: string; settings: Settings | null; configuration_error: string | null; result: { kind: string; sources: Source[]; notice: string } | null; read_sources?: ReadSource[]; synthesis_available?: boolean; synthesis?: Synthesis | Comparison | null };
+type Status = { state: string; busy: boolean; message: string; settings: Settings | null; configuration_error: string | null; result: { kind: string; sources: Source[]; notice: string } | null; read_sources?: ReadSource[]; synthesis_available?: boolean; llama_profiles?: LlamaProfile[]; synthesis?: Synthesis | Comparison | null };
 
 export function Research({ projectId }: { projectId: string }) {
   const [status, setStatus] = useState<Status | null>(null);
@@ -16,7 +16,7 @@ export function Research({ projectId }: { projectId: string }) {
   const [value, setValue] = useState("");
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [question, setQuestion] = useState("Sintetize os principais achados, divergências e lacunas destas fontes.");
-  const [mode, setMode] = useState<"synthesis" | "comparison">("synthesis"), [criteria, setCriteria] = useState("");
+  const [mode, setMode] = useState<"synthesis" | "comparison">("synthesis"), [criteria, setCriteria] = useState(""), [profile, setProfile] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [proposal, setProposal] = useState<NoteProposal | null>(null);
   const [reviewedSettings, setReviewedSettings] = useState<Settings | null>(null);
@@ -60,7 +60,7 @@ export function Research({ projectId }: { projectId: string }) {
   async function prepareSynthesis() {
     await run(async () => {
       const sourceIds = (status?.read_sources ?? []).filter(source => selected.has(source.source_id)).map(source => source.source_id);
-      const next = await api<SynthesisPreview>("synthesis_preview", { source_ids: sourceIds, question, ...(mode === "comparison" ? { criteria: criteria.split("\n").map(item => item.trim()).filter(Boolean) } : {}) });
+      const next = await api<SynthesisPreview>("synthesis_preview", { source_ids: sourceIds, question, ...(profile ? { profile_id: profile } : {}), ...(mode === "comparison" ? { criteria: criteria.split("\n").map(item => item.trim()).filter(Boolean) } : {}) });
       if (!active.current) return;
       setPreview(next); setDeadline(Date.now() + next.expires_in * 1000); setNow(Date.now());
     });
@@ -111,7 +111,7 @@ export function Research({ projectId }: { projectId: string }) {
       <small>Pronta significa configurada, não conectividade comprovada. Extratos e trechos não são sínteses. A síntese por IA abaixo exige fontes lidas e outra confirmação; pode conter erros.</small>
     </section>
     {status?.result && <section><h2>Fontes recebidas</h2><p>{status.result.notice}</p>{status.result.sources.length === 0 && <p>Nenhum resultado retornado; não significa ausência de informações na web.</p>}<ol className="research-sources">{status.result.sources.map((source, index) => <li key={source.url}><h3>[{index + 1}] {source.title}</h3><p className="research-url"><button type="button" role="link" className="source-link" disabled={blocked || changed} title="Revisar leitura no Jarvis; nenhum envio agora" onClick={() => void prepare("read", source.url)}>{source.url}</button></p><small>Recebido: {source.retrieved_at} · não é data de publicação.</small><p className="research-excerpt">{source.excerpt}</p>{source.text && <details><summary>Texto extraído {source.truncated ? "(limitado aos primeiros 12.000 caracteres)" : ""}</summary><pre className="note-content">{source.text}</pre></details>}{status.result?.kind === "search" && <button disabled={blocked || changed} onClick={() => void prepare("read", source.url)}>Revisar leitura desta fonte</button>}</li>)}</ol></section>}
-    <ResearchSynthesis sources={status?.read_sources ?? []} selected={selected} question={question} available={!!status?.synthesis_available} blocked={blocked || changed} preview={preview?.kind === "synthesize" ? preview : null} result={status?.synthesis ?? null} mode={mode} criteria={criteria} onMode={setMode} onCriteria={setCriteria} onSelect={identifier => setSelected(previous => { const next = new Set(previous); if (next.has(identifier)) next.delete(identifier); else next.add(identifier); return next; })} onQuestion={setQuestion} onPrepare={() => void prepareSynthesis()} onRead={url => void prepare("read", url)} />
+    <ResearchSynthesis sources={status?.read_sources ?? []} selected={selected} question={question} available={!!status?.synthesis_available} blocked={blocked || changed} preview={preview?.kind === "synthesize" ? preview : null} result={status?.synthesis ?? null} mode={mode} criteria={criteria} profiles={status?.llama_profiles ?? []} profile={profile} onProfile={setProfile} onMode={setMode} onCriteria={setCriteria} onSelect={identifier => setSelected(previous => { const next = new Set(previous); if (next.has(identifier)) next.delete(identifier); else next.add(identifier); return next; })} onQuestion={setQuestion} onPrepare={() => void prepareSynthesis()} onRead={url => void prepare("read", url)} />
     {preview?.kind === "synthesize" && !proposal && <aside className="proposal"><p>{expired ? "Prévia expirada; descarte e revise novamente." : "Revise os textos acima. O próximo passo ainda não envia conteúdo ao modelo."}</p><button disabled={busy || expired} onClick={() => void propose("synthesize")}>Preparar aprovação da síntese</button></aside>}
       {proposal && <aside className="proposal" aria-label="Aprovação de pesquisa"><h3>Confirmar uma única operação</h3><p>{proposal.summary}</p>{reviewedSettings && <pre className="note-content">{JSON.stringify(reviewedSettings, null, 2)}</pre>}<button disabled={busy || uncertain || expired} onClick={() => void run(async () => {
         try {

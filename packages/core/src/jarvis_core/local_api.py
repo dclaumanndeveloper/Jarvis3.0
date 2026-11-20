@@ -126,6 +126,8 @@ class LocalApiServer:
         self._agenda = agenda
         self._vision = vision
         self._research = research
+        if research is not None:
+            research.profiles = self._ai_profile_lookup
         self._page_monitors = page_monitors
         self._calendars = calendars
         self._telegram = telegram
@@ -791,7 +793,7 @@ class LocalApiServer:
                                     outer._runtime.cancel_request(request)
                             return self._json(HTTPStatus.OK, {"message": "Pesquisa cancelada/descartada. Envio já realizado não pode ser desfeito."})
                         if route.path.endswith("/synthesis-preview"):
-                            return self._json(HTTPStatus.OK, outer._research.preview_synthesis(payload.get("source_ids"), payload.get("question"), payload.get("criteria")))
+                            return self._json(HTTPStatus.OK, outer._research.preview_synthesis(payload.get("source_ids"), payload.get("question"), payload.get("criteria"), payload.get("profile_id")))
                         if route.path.endswith("/preview"):
                             return self._json(HTTPStatus.OK, outer._research.preview(payload.get("kind"), payload.get("value")))
                         from .web_research import digest

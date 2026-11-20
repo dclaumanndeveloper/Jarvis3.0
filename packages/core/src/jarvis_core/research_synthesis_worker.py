@@ -9,7 +9,59 @@ from .local_ai_settings import LocalAISettings
 from .ollama import OllamaClient
 
 
+def _llama(request, mark_sent):
+    """The same bounded request against a local llama.cpp profile; identity pinned before and after."""
+    from . import edit_model
+    from .research_comparison import SCHEMA as COMPARE_SCHEMA
+    from .research_comparison import SYSTEM as COMPARE_SYSTEM
+    from .research_synthesis import SCHEMA, SYSTEM
+
+    config = request["config"]
+    sources = request["sources"]
+    question = request["question"]
+    criteria = request.get("criteria")
+    if (
+        not isinstance(question, str)
+        or not question.strip()
+        or len(question) > 1000
+        or not isinstance(sources, list)
+        or not (2 if criteria is not None else 1) <= len(sources) <= 3
+        or any(
+            not isinstance(item.get("text"), str) or not 1 <= len(item["text"]) <= 6000
+            for item in sources
+        )
+        or (criteria is not None and (not isinstance(criteria, list) or not 1 <= len(criteria) <= 4))
+    ):
+        raise ValueError("Entrada de síntese inválida.")
+    if edit_model.identity_info(edit_model.llama_identity(config)) != request["identity"]:
+        raise ValueError("Identidade do modelo mudou.")
+    if criteria is not None:
+        schema, system = COMPARE_SCHEMA, COMPARE_SYSTEM
+        user = {"objective": question, "criteria": criteria, "sources": sources}
+    else:
+        schema, system = SCHEMA, SYSTEM
+        user = {"question": question, "sources": sources}
+    mark_sent()
+    result = edit_model.llama_json(
+        config,
+        system + "\nEsquema JSON:\n" + json.dumps(schema),
+        json.dumps(user, ensure_ascii=False),
+        schema,
+        max_tokens=2048,
+        timeout=75,
+    )
+    if edit_model.identity_info(edit_model.llama_identity(config)) != request["identity"]:
+        raise ValueError("Identidade do modelo mudou.")
+    if criteria is None:
+        from .research_synthesis import validate_response
+
+        validate_response(result, sources)  # also run by the core; fail early without a result
+    return result
+
+
 def synthesize(request, mark_sent):
+    if request.get("engine") == "llama_cpp":
+        return _llama(request, mark_sent)
     config = LocalAISettings.validate(request["config"])
     if not config["enabled"]:
         raise ValueError("IA local desativada.")
