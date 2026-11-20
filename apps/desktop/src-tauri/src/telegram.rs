@@ -21,6 +21,7 @@ pub async fn telegram(
         "discard" => client.client.post(endpoint(&client, "/v1/telegram/discard")?).json(&parameters),
         "check" => client.client.post(endpoint(&client, "/v1/telegram/check")?).json(&parameters),
         "auto_stop" => client.client.post(endpoint(&client, "/v1/telegram/auto-stop")?).json(&parameters),
+        "messages_clear" => client.client.post(endpoint(&client, "/v1/telegram/messages-clear")?).json(&parameters),
         _ => return Err("Ação de Telegram inválida.".into()),
     };
     let response = request.bearer_auth(&client.token).send().await

@@ -175,6 +175,33 @@ português (por exemplo, adicionar o bot ao grupo) e some ao reiniciar ou trocar
 de projeto. Chat inexistente para o bot é um resultado, não uma falha; token
 recusado, rede ou tempo esgotado falham sem efeito (a leitura não é incerta).
 
+## Leitura de mensagens recebidas
+
+"Revisar leitura de mensagens recebidas" cria uma revisão de uso único. Ao
+confirmar, o worker pede ao Telegram (`getUpdates`, sem espera, até **10**
+mensagens por leitura) as atualizações pendentes do bot:
+
+- **Só o chat configurado:** mensagens de outros chats, de bots, sem texto
+  (fotos, arquivos, edições) ou vazias depois da limpeza são **contadas e
+  descartadas**; seu conteúdo não é mantido. Em grupo, qualquer membro do grupo
+  configurado é aceito; trate o texto como se qualquer pessoa pudesse tê-lo escrito.
+- **Mínimo de dados:** só identificador, data e texto (até 1.000 caracteres,
+  sem caracteres de controle nem de inversão de direção). Nomes de remetentes e
+  títulos de chat nunca são lidos nem devolvidos.
+- **Dado não confiável:** o texto é mostrado em citação, rotulado como tal, e
+  **nunca é executado, interpretado como instrução nem respondido**. Nada o
+  encaminha a modelo, rotina ou ferramenta.
+- **Memória e prazo:** fica só na memória (até 50 mensagens, 30 minutos cada).
+  "Esquecer mensagens lidas" apaga na hora, sem confirmação; trocar de projeto,
+  esquecer ou trocar a conexão e fechar o Jarvis também apagam. Recibo e
+  auditoria trazem só contagens (`received`, `ignored`), nunca o texto.
+- **Entrega do Telegram:** o `offset` fica só na memória e é enviado na leitura
+  seguinte, o que faz o Telegram deixar de entregar o que já foi lido. Depois
+  de um reinício, o que ainda não foi confirmado (até 24 h no Telegram) pode ser
+  lido de novo. Webhook ativo no bot recusa a leitura (o diagnóstico mostra).
+- **Falhas:** recusa, rede ou resposta fora do formato falham sem efeito
+  (a leitura nunca é incerta); o lote de resposta é limitado a 256 KB.
+
 ## Limitações
 
 - O envio automático cobre só pendências novas da caixa de entrada e só com o
@@ -185,8 +212,9 @@ recusado, rede ou tempo esgotado falham sem efeito (a leitura não é incerta).
 - Alertas de conexão ou erro do próprio Jarvis não são encaminhados.
 - Um bot e um chat por projeto; sem grupos por nome, anexos, formatação ou
   mensagens livres digitadas.
-- O diagnóstico do canal é só leitura (ver abaixo); fora dele, a recusa informa
-  as causas prováveis, mas o Jarvis não repassa a resposta bruta do Telegram.
+- O diagnóstico do canal e a leitura de mensagens são só leitura (ver acima); fora
+  deles, a recusa informa as causas prováveis, mas o Jarvis não repassa a
+  resposta bruta do Telegram. Não há comandos pelo bot nem resposta automática.
 - Esquecer a conexão não revoga o token; faça isso no BotFather se necessário.
 
 ## Evidências

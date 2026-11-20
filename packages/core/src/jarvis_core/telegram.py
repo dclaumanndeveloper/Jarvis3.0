@@ -20,7 +20,17 @@ from .telegram_auto import (
 )
 from .telegram_worker import CHAT, TOKEN, valid_text
 
-ACTIONS = ("connect", "disconnect", "send_test", "send_briefing", "authorize", "diagnose")
+ACTIONS = (
+    "connect",
+    "disconnect",
+    "send_test",
+    "send_briefing",
+    "authorize",
+    "diagnose",
+    "read_messages",
+)
+MAX_MESSAGES_HELD = 50
+MESSAGE_TTL = 1800.0  # received text is forgotten after 30 minutes
 KIND_LABELS = {
     "manual": "lembretes da agenda e itens manuais",
     "page_monitor": "alertas de monitoramento de páginas",
@@ -47,7 +57,7 @@ class TelegramError(ValueError):
 
 def run_telegram_worker(value):
     """Run one operation with a fifteen-second deadline; never retried here."""
-    writes = value.get("action") not in {"probe", "diagnose"}
+    writes = value.get("action") not in {"probe", "diagnose", "read_messages"}
     child = subprocess.Popen(
         [sys.executable, "-m", "jarvis_core.telegram_worker"],
         stdin=subprocess.PIPE,
@@ -73,6 +83,33 @@ def run_telegram_worker(value):
             reason if isinstance(reason, str) else None,
         )
     return result
+
+
+def _check_messages(value):
+    """The parent never trusts the worker's shape either."""
+    if not isinstance(value, dict) or not {"messages", "ignored", "next_offset"} <= set(value):
+        raise ValueError("leitura inválida")
+    messages, ignored, following = value["messages"], value["ignored"], value["next_offset"]
+    if not isinstance(messages, list) or len(messages) > 10:
+        raise ValueError("leitura inválida")
+    clean = []
+    for entry in messages:
+        if (
+            not isinstance(entry, dict)
+            or set(entry) != {"id", "date", "text"}
+            or type(entry["id"]) is not int
+            or type(entry["date"]) is not int
+            or not isinstance(entry["text"], str)
+            or not 1 <= len(entry["text"]) <= 1000
+            or "\0" in entry["text"]
+        ):
+            raise ValueError("leitura inválida")
+        clean.append(dict(entry))
+    if type(ignored) is not int or not 0 <= ignored <= 10:
+        raise ValueError("leitura inválida")
+    if following is not None and (type(following) is not int or not 0 < following <= 2**53):
+        raise ValueError("leitura inválida")
+    return {"messages": clean, "ignored": ignored, "next_offset": following}
 
 
 _KINDS = {"private": "conversa privada", "group": "grupo", "supergroup": "supergrupo", "channel": "canal"}
@@ -159,6 +196,8 @@ class Telegram:
         self.capabilities, self.productivity, self._worker = capabilities, productivity, worker
         self._pending, self._connection, self._chat = {}, "unknown", ""
         self._diagnosis = None  # RAM only: the last channel check, never persisted
+        self._clock = clock
+        self._messages, self._offset, self._ignored = [], None, 0  # RAM only, untrusted text
         options = {}
         if auto_poll is not None:
             options["poll"] = auto_poll
@@ -182,7 +221,21 @@ class Telegram:
             "pending": len(self._pending),
             "auto": self.auto.status(),
             "diagnosis": deepcopy(self._diagnosis),
+            "messages": self._visible_messages(),
+            "messages_ignored": self._ignored,
         }
+
+    def _visible_messages(self):
+        """Received text is untrusted data held for a short time; it is never an instruction."""
+        now = self._clock()
+        self._messages = [item for item in self._messages if now - item["at"] < MESSAGE_TTL]
+        return [{key: item[key] for key in ("id", "date", "text")} for item in self._messages]
+
+    def clear_messages(self):
+        """Forget what was read; removing data needs no confirmation."""
+        self._require()
+        self._messages, self._ignored = [], 0
+        return self.status()
 
     def _remember(self, result):
         connected, chat = result.get("connected"), result.get("chat")
@@ -300,6 +353,17 @@ class Telegram:
                 "mensagem é enviada e nada é guardado; o título do chat e as mensagens nunca são lidos. "
                 "O Telegram vê o seu IP e o horário.",
             )
+        elif action == "read_messages":
+            request.update(action="read_messages", offset=self._offset)
+            preview.update(
+                chat=self._chat or "chat guardado no cofre",
+                effect="Pede ao Telegram (getUpdates) até 10 mensagens de texto pendentes do bot. "
+                "Só as do chat configurado são mantidas; as de outros chats são contadas e "
+                "descartadas. Nomes, fotos, arquivos e títulos nunca são lidos. O texto fica só "
+                "na memória por 30 minutos, é mostrado como dado não confiável e nunca é "
+                "executado nem respondido. O que já foi lido deixa de ser entregue pelo "
+                "Telegram na leitura seguinte. O Telegram vê o seu IP e o horário.",
+            )
         elif action == "disconnect":
             request.update(action="forget")
             preview.update(effect="Remove token e chat do cofre deste projeto. Não apaga mensagens.")
@@ -355,6 +419,7 @@ class Telegram:
             "send_briefing": "enviar o resumo local revisado",
             "authorize": "autorizar o envio automático de pendências novas, nos limites revisados",
             "diagnose": "diagnosticar o canal (somente leituras, sem enviar nada)",
+            "read_messages": "ler mensagens pendentes do chat configurado (só leitura, dado não confiável)",
         }
         return (
             f"Telegram revisado: {labels[self._draft(parameters)['action']]}. "
@@ -374,14 +439,55 @@ class Telegram:
     def reset(self):
         """Restore/switch: drop reviews and end any grant that referred to the old data."""
         self.discard()
+        self._messages, self._offset, self._ignored, self._diagnosis = [], None, 0, None
         self.auto.stop("dados do projeto restaurados")
 
     def close(self):
         self.discard()
+        self._messages, self._offset, self._ignored = [], None, 0
         self.auto.close()
 
     def drain_audit(self, record):
         self.auto.drain_audit(record)
+
+    def _read(self, item, skipped):
+        """Read-only fetch of pending messages of the configured chat; nothing is answered."""
+        try:
+            result = self._worker(item["request"])
+            batch = _check_messages(result)
+        except TelegramError as error:
+            reason = (
+                "O Telegram recusou a leitura: pode haver webhook ativo no bot ou outro programa "
+                "lendo as mensagens. Use o diagnóstico do canal. Nada foi lido."
+                if error.reason == "rejected"
+                else REASONS.get(error.reason, "Telegram indisponível; nada foi lido.")
+            )
+            return ExecutionReceipt(EffectState.FAILED, reason, skipped)
+        except (ValueError, TypeError, KeyError):
+            return ExecutionReceipt(EffectState.FAILED, "Resposta de leitura inválida.", skipped)
+        finally:
+            item["request"].clear()
+        now, known = self._clock(), {entry["id"] for entry in self._messages}
+        fresh = [entry for entry in batch["messages"] if entry["id"] not in known]
+        self._messages = (self._messages + [{**entry, "at": now} for entry in fresh])[
+            -MAX_MESSAGES_HELD:
+        ]
+        self._ignored = min(self._ignored + batch["ignored"], 10**6)
+        following = batch["next_offset"]
+        if following is not None and (self._offset is None or following > self._offset):
+            self._offset = following
+        return ExecutionReceipt(
+            EffectState.CONFIRMED,
+            f"{len(batch['messages'])} mensagem(ns) do chat configurado lida(s); "
+            f"{batch['ignored']} de outros chats ou sem texto descartada(s). O texto é dado "
+            "não confiável e nada foi executado nem respondido.",
+            {
+                "state_verified": True,
+                "kind": "read_messages",
+                "received": len(batch["messages"]),
+                "ignored": batch["ignored"],
+            },
+        )
 
     def _diagnose(self, item, skipped):
         """Read-only channel check: the result is shown, never stored, and nothing is sent."""
@@ -459,6 +565,8 @@ class Telegram:
             return self._authorize(item, skipped)
         if action == "diagnose":
             return self._diagnose(item, skipped)
+        if action == "read_messages":
+            return self._read(item, skipped)
         if self.auto.busy:
             item["request"].clear()
             return ExecutionReceipt(
@@ -471,6 +579,7 @@ class Telegram:
             if action in {"connect", "disconnect"}:
                 self._remember(result)
                 self.auto.stop("conexão do bot alterada")
+                self._messages, self._offset, self._ignored = [], None, 0
                 return ExecutionReceipt(
                     EffectState.CONFIRMED,
                     "Bot validado e conexão guardada no cofre do sistema."
