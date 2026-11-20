@@ -112,6 +112,32 @@ a salva desse provedor; para trocar uma conta já carregada, esqueça antes.
   cofre ou erro ao registrar resultado produzem recibo **incerto**, sem reenvio.
   Confira no provedor antes de preparar uma nova alteração.
 
+### Outros calendários da conta (somente consulta)
+
+Além do calendário principal, a **consulta** pode ler outro calendário da conta,
+sempre como leitura. Nenhum escopo OAuth novo é pedido.
+
+- **Outlook:** **Revisar lista de calendários da conta** (`GET /me/calendars`, até 50,
+  só nome, ID e se a conta pode editar). Depois de confirmada, a lista aparece num
+  seletor e uma consulta pode escolher um calendário **dessa lista**; o calendário
+  padrão equivale ao principal. Um ID que não esteja na lista confirmada é recusado.
+  Calendários compartilhados por outras pessoas só aparecem se o Graph os devolver
+  com a permissão atual (`Calendars.Read`); sem `Calendars.Read.Shared` a leitura pode
+  ser recusada, e isso é tratado como falha da consulta, sem retry.
+- **Google:** a listagem (`calendarList`) exige um escopo que o Jarvis não pede, então
+  não há lista. Informe o **ID do calendário** (por exemplo
+  `equipe@group.calendar.google.com`) no campo da consulta; o escopo
+  `calendar.events` já cobre os calendários a que a conta tem acesso. O ID é validado
+  (`[A-Za-z0-9_.@#+-]`, 3–200 caracteres) e vai codificado no caminho.
+- **Sempre somente consulta:** eventos de calendário não principal chegam com
+  `editable=false` e sem resposta a convite; o serviço recusa alterar, excluir ou
+  responder a partir dessa consulta, e o adaptador também marca os eventos assim.
+  Criar eventos continua só no principal.
+- A lista fica **só em memória** por cinco minutos e é esquecida ao descartar,
+  desconectar ou trocar de projeto; nunca vai ao histórico, ao backup nem à auditoria.
+  Os endereços chamados são montados internamente e conferidos contra um padrão
+  fechado (nenhum link da resposta é seguido).
+
 ### Responder a convites (RSVP)
 
 Em eventos que **você recebeu** como convidado, a consulta mostra "Convite
@@ -200,8 +226,9 @@ não valida login real, permissões da organização, comportamento do ETag Micr
 notificações do provedor, cofre nativo ou GUI Tauri. CI compila Rust Linux/Windows.
 Não foi criada conta/aplicativo OAuth nem consultada agenda pessoal para testar.
 
-Paridade permanece **parcial**: calendário principal, eventos simples e resposta a
-convites recebidos, sem calendários secundários/compartilhados, sync/delta/webhooks,
+Paridade permanece **parcial**: calendário principal, eventos simples, resposta a
+convites recebidos e consulta (só leitura) de outros calendários, sem escrita neles, sem
+listagem no Google, sem sync/delta/webhooks,
 convites criados pelo Jarvis (sem participantes), recorrência/all-day em escrita,
 serviço em background ou execução por modelos. O RSVP não foi exercido contra contas
 reais: os testes usam provedores sintéticos, e o comportamento real do `If-Match` do
