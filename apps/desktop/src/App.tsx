@@ -31,6 +31,7 @@ import { UsageInsights } from "./UsageInsights";
 import { SelfReport } from "./SelfReport";
 import { IdentityPanel } from "./Identity";
 import { GGUFModelsPanel } from "./GGUFModels";
+import { LlamaServerPanel } from "./LlamaServer";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { AlertItem, AuditEntry, Capability, ContextProposal, ConversationMessage, MemoryEntry, MemoryExclusionProposal, NoteListItem, NoteProposal, Productivity, Project, RoutineItem, TaskItem, activateProject, confirmMemoryContext, confirmMemoryExclusion, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, createProject, discardMemoryContext, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getMemorySettings, getProductivity, getSpeechStatus, getVoiceStatus, listMemory, listNotes, listProjects, listRoutines, listTasks, previewBackup, proposeMemoryContext, proposeMemoryExclusion, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, searchMemory, setMemoryRetention, speakText, submitTurn, transcribeVoice } from "./core";
 
@@ -400,6 +401,7 @@ export function App() {
       {activeView === "system" && <Profiles />}
       {activeView === "system" && <details><summary>Identidade do Jarvis — nome, tom, valores e limites</summary><IdentityPanel /></details>}
       {activeView === "system" && <details><summary>Modelos GGUF locais — importar e apagar arquivos .gguf</summary><GGUFModelsPanel /></details>}
+      {activeView === "system" && <details><summary>Servidor llama.cpp local — iniciar e parar o llama-server</summary><LlamaServerPanel /></details>}
       {activeView === "system" && <details><summary>Plugins — código de terceiros aprovado por arquivo</summary><Plugins /></details>}
       {activeView === "system" && <VoiceSettings key={`voice-${activeProjectId}`} onSaved={refresh} />}
       {activeView === "system" && <LocalMCP key={`mcp-${activeProjectId}`} />}
