@@ -248,6 +248,7 @@ documento novo apareça nesta lista.
 - [Mapa de relações da memória](docs/MEMORY_GRAPH.md)
 - [Calibração do microfone — medir ruído e nível da voz](docs/MIC_CALIBRATION.md)
 - [Roteiro para a paridade funcional completa](docs/PARITY_ROADMAP.md)
+- [Tempo de tela — programas em foco por dia](docs/SCREEN_TIME.md)
 - [Servidor llama.cpp local — iniciar e parar](docs/LLAMA_SERVER.md)
 - [Identidade do Jarvis (fase 12c)](docs/IDENTITY.md)
 - [Revisão da infraestrutura — recorte Wake opt-in](docs/INFRA_REVIEW.md)

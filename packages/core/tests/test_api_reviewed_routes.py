@@ -18,6 +18,7 @@ from jarvis_core.geo import GeoPanel
 from jarvis_core.gguf_models import GGUFModels
 from jarvis_core.identity import DEFAULT, IdentityStore
 from jarvis_core.llama_server import LlamaServer
+from jarvis_core.screen_time import ScreenTime
 from jarvis_core.local_api import LocalApiServer
 from jarvis_core.plugins import PluginCatalog
 from jarvis_core.projects import ProjectCatalog
@@ -28,7 +29,7 @@ from test_gguf_models import gguf_bytes
 from test_llama_server import FakeProcess
 from test_plugins import GOOD
 
-CAPABILITIES = ("geo", "identity", "plugins", "developer", "gguf", "llama_server")
+CAPABILITIES = ("geo", "identity", "plugins", "developer", "gguf", "llama_server", "screen_time")
 DISCARDED = {
     "geo": "Revisões do Olho de Deus descartadas. Os dados já consultados continuam na tela.",
     "identity": "Revisões da identidade descartadas. Nada foi alterado.",
@@ -36,6 +37,7 @@ DISCARDED = {
     "developer": "Revisões do modo Desenvolvedor descartadas. Cópias já criadas não são removidas.",
     "gguf": "Revisões de modelos GGUF descartadas; uma cópia em andamento foi cancelada e nada fica pela metade.",
     "llama_server": "Revisões do servidor llama.cpp descartadas. Um servidor que já está rodando continua; use Parar.",
+    "screen_time": "Revisões do tempo de tela descartadas. Um registro que já está ligado continua; use Parar.",
 }
 PATHS = {
     "geo": "/v1/geo",
@@ -44,6 +46,7 @@ PATHS = {
     "developer": "/v1/developer",
     "gguf": "/v1/gguf",
     "llama_server": "/v1/llama_server",
+    "screen_time": "/v1/screen_time",
 }
 
 
@@ -85,6 +88,10 @@ class ReviewedRoutesTests(DeveloperCase):
             poll=0.05,
         )
         self.addCleanup(self.services["llama_server"].close)
+        self.services["screen_time"] = ScreenTime(
+            self.data, foreground=lambda: "app.exe", idle=lambda: 0.0, interval=0.05
+        )
+        self.addCleanup(self.services["screen_time"].close)
         self.registry = CapabilityRegistry()
         self.runtime = CoreRuntime(
             self.registry, store=SQLiteRuntimeStore(self.root / "runtime.sqlite3")
@@ -135,6 +142,8 @@ class ReviewedRoutesTests(DeveloperCase):
             return {"action": "save", "identity": {**DEFAULT, "name": "Ana" + tag}}
         if name == "plugins":
             return {"action": "approve", "name": "clima"}
+        if name == "screen_time":
+            return {"action": "start"}
         if name == "llama_server":
             return {
                 "action": "start",
