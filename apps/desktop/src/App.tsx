@@ -22,6 +22,7 @@ import { Meetings } from "./Meetings";
 import { ProductivityHub } from "./ProductivityHub";
 import { Telegram } from "./Telegram";
 import { MemoryMaintenance } from "./MemoryMaintenance";
+import { MemoryGraphPanel } from "./MemoryGraph";
 import { SemanticMemory } from "./SemanticMemory";
 import { Workouts } from "./Workouts";
 import { AppleHealth } from "./AppleHealth";
@@ -409,6 +410,7 @@ export function App() {
       {activeView === "productivity" && <ProductivityHub key={activeProjectId} onOpenTask={id => { setTaskFocusId(id); setActiveView("tasks"); }} />}
       {activeView === "productivity" && activeProjectId && <details><summary>Telegram — envio revisado do resumo local</summary><Telegram key={`telegram-${activeProjectId}`} projectId={activeProjectId} /></details>}
       {activeView === "memory" && <MemoryMaintenance key={activeProjectId} onChanged={async () => { setMemoryEntries(null); setSelectedMemory(new Set()); setContextProposal(null); await refreshManagedMemory(); }} />}
+      {activeView === "memory" && <details><summary>Mapa de relações — itens que falam das mesmas coisas</summary><MemoryGraphPanel key={`graph-${activeProjectId}`} /></details>}
       {activeView === "memory" && <details open={semanticOpen} onToggle={event => setSemanticOpen(event.currentTarget.open)}><summary>Busca por significado — embeddings locais opcionais</summary>{semanticOpen && <SemanticMemory key={activeProjectId} contextLocked={!!contextProposal || confirmedContextId !== null} onResults={entries => { setMemoryEntries(entries); setSelectedMemory(new Set()); setContextProposal(null); setNotice("Resultados disponíveis na seleção de contexto. Selecione até oito e revise antes de confirmar."); }} />}</details>}
       {activeView === "health" && <div key={activeProjectId}><AppleHealth /><Workouts /></div>}
 
