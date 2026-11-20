@@ -3,7 +3,7 @@
 Em **Sistema → Modelos GGUF locais**, você importa para a pasta de modelos do Jarvis um arquivo `.gguf` que já
 tem no computador, **baixa** um de um endereço HTTPS que você informa e apaga os que não quer mais. Cobre duas de
 três entregas da linha "instalação de GGUF" do [inventário de paridade](CAPABILITY_PARITY.md): **importação local
-e remoção**, e **download revisado**. O início do servidor llama.cpp ainda **não** existe. Os perfis llama.cpp continuam sendo cadastrados por você em
+e remoção**, e **download revisado**. A terceira, iniciar o servidor, está em [LLAMA_SERVER.md](LLAMA_SERVER.md). Os perfis llama.cpp continuam sendo cadastrados por você em
 [Provedores de IA](AI_PROVIDERS.md); este painel não cria nem altera perfis.
 
 ## O que existe
@@ -76,8 +76,8 @@ enquanto o tamanho do modelo bate.
 
 ## O que não existe
 
-- **Início do servidor llama.cpp**: planejado como a próxima entrega, com desenho próprio por ser execução de
-  processo.
+- **Início do servidor llama.cpp**: é outra capacidade, descrita em [LLAMA_SERVER.md](LLAMA_SERVER.md); este painel
+  só cuida dos arquivos.
 - Retomar download interrompido, baixar vários arquivos de uma vez, listar repositórios ou escolher quantizações,
   tokens de acesso (modelos "gated" do Hugging Face) e verificação de assinatura do publicador.
 - Verificação de procedência, assinatura ou segurança do modelo. Um cabeçalho GGUF válido **não** prova que o

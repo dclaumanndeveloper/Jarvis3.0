@@ -78,6 +78,15 @@ REVIEWED = (
         "Revisão de modelos GGUF indisponível ou expirada.",
         default_action="import",
     ),
+    ReviewedRoutes(
+        "llama_server",
+        "_llama_server",
+        "Revisões do servidor llama.cpp descartadas. Um servidor que já está rodando continua; use Parar.",
+        "Início do servidor llama.cpp revisado",
+        "Revisão do servidor llama.cpp indisponível ou expirada.",
+        default_action="start",
+        extras=(("stop", "stop", "reason"), ("forget", "forget_orphan", "reason")),
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 

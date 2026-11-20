@@ -6,7 +6,9 @@ the five-approval cap, discard and project-switch revocation) so the routes can 
 without changing behavior.
 """
 
+import hashlib
 import json
+import sys
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -15,6 +17,7 @@ from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, Capabi
 from jarvis_core.geo import GeoPanel
 from jarvis_core.gguf_models import GGUFModels
 from jarvis_core.identity import DEFAULT, IdentityStore
+from jarvis_core.llama_server import LlamaServer
 from jarvis_core.local_api import LocalApiServer
 from jarvis_core.plugins import PluginCatalog
 from jarvis_core.projects import ProjectCatalog
@@ -22,15 +25,17 @@ from jarvis_core.runtime import CoreRuntime
 from jarvis_core.storage import SQLiteRuntimeStore
 from test_developer import DeveloperCase
 from test_gguf_models import gguf_bytes
+from test_llama_server import FakeProcess
 from test_plugins import GOOD
 
-CAPABILITIES = ("geo", "identity", "plugins", "developer", "gguf")
+CAPABILITIES = ("geo", "identity", "plugins", "developer", "gguf", "llama_server")
 DISCARDED = {
     "geo": "Revisões do Olho de Deus descartadas. Os dados já consultados continuam na tela.",
     "identity": "Revisões da identidade descartadas. Nada foi alterado.",
     "plugins": "Revisões de plugins descartadas. Aprovações já gravadas não mudam.",
     "developer": "Revisões do modo Desenvolvedor descartadas. Cópias já criadas não são removidas.",
     "gguf": "Revisões de modelos GGUF descartadas; uma cópia em andamento foi cancelada e nada fica pela metade.",
+    "llama_server": "Revisões do servidor llama.cpp descartadas. Um servidor que já está rodando continua; use Parar.",
 }
 PATHS = {
     "geo": "/v1/geo",
@@ -38,6 +43,7 @@ PATHS = {
     "plugins": "/v1/plugins",
     "developer": "/v1/developer",
     "gguf": "/v1/gguf",
+    "llama_server": "/v1/llama_server",
 }
 
 
@@ -57,6 +63,28 @@ class ReviewedRoutesTests(DeveloperCase):
         }
         self.addCleanup(self.services["gguf"].close)
         (self.root / "model.gguf").write_bytes(gguf_bytes(1 << 20))
+        folder = self.data / "models"
+        folder.mkdir(exist_ok=True)
+        content = gguf_bytes(4096)
+        (folder / "serve.gguf").write_bytes(content)
+        (folder / "serve.gguf.sha256").write_text(
+            json.dumps({"sha256": hashlib.sha256(content).hexdigest(), "size": 4096})
+        )
+        self.binary = self.root / (
+            "llama-server.exe" if sys.platform == "win32" else "llama-server"
+        )
+        self.binary.write_text("#!/bin/sh\nexit 0\n")
+        self.binary.chmod(0o755)
+        self.services["llama_server"] = LlamaServer(
+            self.data,
+            models=self.services["gguf"],
+            spawn=lambda *a: FakeProcess(),
+            probe=lambda *a: False,
+            free_port=lambda port: True,
+            grace=0.05,
+            poll=0.05,
+        )
+        self.addCleanup(self.services["llama_server"].close)
         self.registry = CapabilityRegistry()
         self.runtime = CoreRuntime(
             self.registry, store=SQLiteRuntimeStore(self.root / "runtime.sqlite3")
@@ -107,8 +135,19 @@ class ReviewedRoutesTests(DeveloperCase):
             return {"action": "save", "identity": {**DEFAULT, "name": "Ana" + tag}}
         if name == "plugins":
             return {"action": "approve", "name": "clima"}
+        if name == "llama_server":
+            return {
+                "action": "start",
+                "binary": str(self.binary),
+                "model": "serve.gguf",
+                "port": 9000 + int(tag or 0),
+            }
         if name == "gguf":
-            return {"action": "import", "path": str(self.root / "model.gguf"), "name": f"m{tag}.gguf"}
+            return {
+                "action": "import",
+                "path": str(self.root / "model.gguf"),
+                "name": f"m{tag}.gguf",
+            }
         return {"action": "prepare", "repository": str(self.repo)}
 
     def preview(self, name, tag=""):

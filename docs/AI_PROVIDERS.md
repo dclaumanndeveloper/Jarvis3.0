@@ -71,8 +71,9 @@ a operação e só a atualização do painel falha, a UI preserva a confirmaçã
 - NVIDIA NIM: destino fixo `https://integrate.api.nvidia.com/v1/chat/completions`,
   Bearer e `max_tokens=1024`. Não é adaptador para servidor NIM próprio.
 - llama.cpp: servidor já iniciado pelo usuário, sem autenticação nesta fase,
-  em loopback, `/v1/chat/completions`, `max_tokens=1024`. Não inicia um executável;
-  o arquivo GGUF pode ser importado em [Modelos GGUF locais](GGUF_MODELS.md). Configure o nome/alias servido pelo servidor.
+  em loopback, `/v1/chat/completions`, `max_tokens=1024`. O perfil não inicia nada;
+  o arquivo GGUF vem de [Modelos GGUF locais](GGUF_MODELS.md) e o servidor pode ser iniciado em
+  [Servidor llama.cpp local](LLAMA_SERVER.md). Configure o nome/alias servido pelo servidor.
 - Ollama: `/api/chat`, geração limitada; antes de enviar texto, verifica digest,
   capability de texto e ausência de metadados remotos/cloud. Não baixa modelos.
 

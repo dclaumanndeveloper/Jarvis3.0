@@ -180,6 +180,13 @@ class GGUFModels:
             pass
         return None
 
+    def find(self, name):
+        """One installed model (name, size, SHA-256 note and full path), or None."""
+        with self._lock:
+            models, _ = self._scan()
+        found = next((item for item in models if item["name"] == name), None)
+        return None if found is None else {**found, "path": str(self.dir / found["name"])}
+
     def status(self):
         with self._lock:
             models, partials = self._scan()

@@ -46,6 +46,7 @@ from .developer import DeveloperMode
 from .plugins import PluginCatalog
 from .geo import GeoPanel
 from .gguf_models import GGUFModels
+from .llama_server import LlamaServer
 from .identity import IdentityStore
 from .system_info import SystemInfo
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
@@ -172,6 +173,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     gguf = GGUFModels(settings.data_dir)
     capabilities.publish(CapabilityStatus("gguf", CapabilityState.READY, "Modelos GGUF: nada é copiado, baixado ou executado ao iniciar; importar ou apagar exige revisão e confirmação."))
     runtime.register_executor("gguf", gguf)
+    llama_server = LlamaServer(settings.data_dir, models=gguf)
+    capabilities.publish(CapabilityStatus("llama_server", CapabilityState.READY, "Servidor llama.cpp: nada inicia sozinho; iniciar exige revisão e confirmação, e parar é sempre possível."))
+    runtime.register_executor("llama_server", llama_server)
     desktop = DesktopControl(capabilities)
     if desktop.supported:
         capabilities.publish(CapabilityStatus("desktop", CapabilityState.READY, "Abrir pastas conhecidas, último download, sites HTTPS e aplicativos listados por comando revisado na conversa; nada é aberto ao iniciar."))
@@ -208,6 +212,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         geo=geo,
         identity=identity,
         gguf=gguf,
+        llama_server=llama_server,
         ai_providers=ai_providers,
         commands=commands,
     )
