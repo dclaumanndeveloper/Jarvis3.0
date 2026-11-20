@@ -47,6 +47,7 @@ from .plugins import PluginCatalog
 from .geo import GeoPanel
 from .gguf_models import GGUFModels
 from .llama_server import LlamaServer
+from .screen_time import ScreenTime
 from .identity import IdentityStore
 from .system_info import SystemInfo
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
@@ -176,6 +177,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     llama_server = LlamaServer(settings.data_dir, models=gguf)
     capabilities.publish(CapabilityStatus("llama_server", CapabilityState.READY, "Servidor llama.cpp: nada inicia sozinho; iniciar exige revisão e confirmação, e parar é sempre possível."))
     runtime.register_executor("llama_server", llama_server)
+    screen_time = ScreenTime(settings.data_dir)
+    capabilities.publish(CapabilityStatus("screen_time", CapabilityState.READY if screen_time.status()["supported"] else CapabilityState.DISABLED, "Tempo de tela: só o nome do programa em foco, por dia; nada liga sozinho, ligar exige revisão e confirmação, e parar é sempre possível." if screen_time.status()["supported"] else "Tempo de tela: só tem leitor no Windows."))
+    runtime.register_executor("screen_time", screen_time)
     desktop = DesktopControl(capabilities)
     if desktop.supported:
         capabilities.publish(CapabilityStatus("desktop", CapabilityState.READY, "Abrir pastas conhecidas, último download, sites HTTPS e aplicativos listados por comando revisado na conversa; nada é aberto ao iniciar."))
@@ -213,6 +217,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         identity=identity,
         gguf=gguf,
         llama_server=llama_server,
+        screen_time=screen_time,
         ai_providers=ai_providers,
         commands=commands,
     )

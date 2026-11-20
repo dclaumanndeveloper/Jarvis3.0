@@ -87,6 +87,15 @@ REVIEWED = (
         default_action="start",
         extras=(("stop", "stop", "reason"), ("forget", "forget_orphan", "reason")),
     ),
+    ReviewedRoutes(
+        "screen_time",
+        "_screen_time",
+        "Revisões do tempo de tela descartadas. Um registro que já está ligado continua; use Parar.",
+        "Operação de tempo de tela revisada",
+        "Revisão do tempo de tela indisponível ou expirada.",
+        default_action="start",
+        extras=(("stop", "stop", "reason"),),
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 
