@@ -202,6 +202,23 @@ mensagens por leitura) as atualizações pendentes do bot:
 - **Falhas:** recusa, rede ou resposta fora do formato falham sem efeito
   (a leitura nunca é incerta); o lote de resposta é limitado a 256 KB.
 
+### Comandos a partir das mensagens lidas
+
+Cada mensagem lida tem o botão **Copiar para a conversa (sem enviar)**. Ele só
+coloca o texto no campo da Conversa e abre essa tela; **nada é enviado** até
+você ler, editar se quiser e apertar "Enviar mensagem". Dali em diante vale o
+fluxo normal dos [comandos locais](CONVERSATION_COMMANDS.md): consultas não
+alteram dados e qualquer escrita aparece num cartão de confirmação de uso único
+no app, com recibo e auditoria. Isso mantém a regra de que texto externo nunca
+autoriza nada: o Telegram só *dita*, quem decide é você, no app.
+
+- Não há caminho novo no núcleo: a mensagem não chega à fila de comandos, a
+  modelos, a rotinas nem a ferramentas sem esse gesto seu.
+- O Jarvis **nunca responde ao Telegram sozinho** (nem o resultado do comando);
+  envios continuam só pelos fluxos revisados acima.
+- Texto que não for um comando reconhecido segue como qualquer mensagem digitada
+  (por exemplo, para a IA local, se você a usar) e só depois do seu envio.
+
 ## Limitações
 
 - O envio automático cobre só pendências novas da caixa de entrada e só com o
@@ -214,7 +231,7 @@ mensagens por leitura) as atualizações pendentes do bot:
   mensagens livres digitadas.
 - O diagnóstico do canal e a leitura de mensagens são só leitura (ver acima); fora
   deles, a recusa informa as causas prováveis, mas o Jarvis não repassa a
-  resposta bruta do Telegram. Não há comandos pelo bot nem resposta automática.
+  resposta bruta do Telegram. Comandos pelo bot são ditados e confirmados no app (copiar para a conversa); não há execução nem resposta automática.
 - Esquecer a conexão não revoga o token; faça isso no BotFather se necessário.
 
 ## Evidências

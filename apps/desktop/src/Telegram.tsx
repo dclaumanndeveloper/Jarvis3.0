@@ -13,7 +13,7 @@ const kindLabels: Record<Kind, string> = { manual: "Lembretes da agenda e itens 
 const autoStates: Record<string, string> = { idle: "Sem autorização", armed: "Autorizado", stopped: "Parado", expired: "Período concluído", exhausted: "Limite de mensagens atingido", completed: "Concluído", uncertain: "Encerrado por resultado incerto" };
 const connections = { unknown: "Não consultada nesta sessão", connected: "Conexão guardada no cofre", absent: "Sem conexão guardada" };
 
-export function Telegram({ projectId }: { projectId: string }) {
+export function Telegram({ projectId, onUseText }: { projectId: string; onUseText?: (text: string) => void }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [token, setToken] = useState(""), [chatId, setChatId] = useState("");
   const [hours, setHours] = useState(24), [persistDays, setPersistDays] = useState(0), [kinds, setKinds] = useState<Kind[]>([]);
@@ -65,7 +65,8 @@ export function Telegram({ projectId }: { projectId: string }) {
     {status?.diagnosis && <div role="status" aria-label="Diagnóstico do canal"><h3>Diagnóstico do canal (nesta sessão)</h3><ul>{status.diagnosis.hints.map(hint => <li key={hint}>{hint}</li>)}{status.diagnosis.pending_updates !== null && <li>Atualizações pendentes no bot: {status.diagnosis.pending_updates}</li>}</ul></div>}
     {status && (status.messages.length > 0 || status.messages_ignored > 0) && <div aria-label="Mensagens recebidas"><h3>Mensagens recebidas (dado não confiável, só nesta sessão)</h3>
       <p>O texto abaixo veio do Telegram e pode ser enganoso. Nada dele é executado, respondido ou tratado como instrução. {status.messages_ignored > 0 ? `${status.messages_ignored} mensagem(ns) de outros chats ou sem texto foram descartadas. ` : ""}Some em 30 minutos.</p>
-      <ul>{status.messages.map(message => <li key={message.id}><small>{new Date(message.date * 1000).toLocaleString()}</small><blockquote><pre className="note-content">{message.text}</pre></blockquote></li>)}</ul>
+      <ul>{status.messages.map(message => <li key={message.id}><small>{new Date(message.date * 1000).toLocaleString()}</small><blockquote><pre className="note-content">{message.text}</pre></blockquote>{onUseText && <button type="button" className="secondary small" onClick={() => onUseText(message.text)}>Copiar para a conversa (sem enviar)</button>}</li>)}</ul>
+      {onUseText && <p>Para usar uma mensagem como comando, copie-a para a Conversa: ela só é enviada se você enviar, e qualquer ação ainda pede o cartão de confirmação no app. O Jarvis nunca responde ao Telegram sozinho.</p>}
       <button className="secondary" disabled={busy} onClick={() => void run(async () => { const next = await api<Status>("messages_clear"); if (mounted.current) { setStatus(next); setNotice("Mensagens recebidas esquecidas."); } })}>Esquecer mensagens lidas</button></div>}
     <details><summary>Conectar ou substituir o bot</summary><p>Crie um bot no BotFather do Telegram, envie uma mensagem a ele e informe o token e o ID numérico do seu chat. O token é validado no Telegram e guardado só no cofre do Windows/macOS/Secret Service, por projeto; nunca em arquivo, backup ou histórico. Sem cofre disponível, a conexão é recusada.</p>
       <fieldset disabled={blocked}><legend>Bot e chat</legend><label>Token do bot<input type="password" value={token} maxLength={80} autoComplete="new-password" onChange={event => setToken(event.target.value)} /></label><label>ID numérico do chat<input value={chatId} maxLength={21} inputMode="numeric" autoComplete="off" onChange={event => setChatId(event.target.value)} /></label>
