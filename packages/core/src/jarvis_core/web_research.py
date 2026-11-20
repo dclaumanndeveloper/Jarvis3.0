@@ -73,6 +73,8 @@ class WebResearch:
         self.path, self.project_id = workspace / "web-research.json", workspace.name
         self.capabilities, self.worker = capabilities, worker
         self.local_ai, self.synthesis_worker = local_ai, synthesis_worker
+        # Set by the API server: profiles(identifier=None) lists or finds this project's AI profiles.
+        self.profiles = None
         self._sources, self._synthesis = {}, None
         self._lock, self._cancel, self._pending, self._receipts = RLock(), Event(), {}, deque()
         self._busy, self._closed, self._thread = False, False, None
@@ -136,17 +138,20 @@ class WebResearch:
                 "Configuração de pesquisa inválida; original preservado.",
             )
         self.capabilities.publish(CapabilityStatus("research", state, message))
+        self._publish_synthesis(state is CapabilityState.READY)
+
+    def _publish_synthesis(self, research_ready):
+        """Synthesis is ready with an enabled Ollama or at least one local llama.cpp profile."""
         try:
-            configured = state is CapabilityState.READY and self._ai()["enabled"]
-            synth_state = CapabilityState.READY if configured else CapabilityState.DISABLED
+            configured = research_ready and (self._ai()["enabled"] or bool(self.llama_profiles()))
         except (OSError, ValueError, TypeError):
-            synth_state = CapabilityState.DISABLED
+            configured = research_ready and bool(self.llama_profiles())
         self.capabilities.publish(
             CapabilityStatus(
                 "research_synthesis",
-                synth_state,
-                "Síntese exige fontes lidas, pesquisa habilitada, IA local configurada "
-                "e confirmação separada.",
+                CapabilityState.READY if configured else CapabilityState.DISABLED,
+                "Síntese exige fontes lidas, pesquisa habilitada, IA local (Ollama ou perfil "
+                "llama.cpp) configurada e confirmação separada.",
             )
         )
 
@@ -155,16 +160,62 @@ class WebResearch:
             raise ValueError("Configure e habilite o Ollama em Sistema → IA local.")
         return LocalAISettings.validate(self.local_ai.snapshot())
 
+    def llama_profiles(self):
+        """Local llama.cpp profiles of this project; cloud profiles would send the texts away."""
+        if self.profiles is None:
+            return []
+        try:
+            return [item for item in self.profiles() if item.get("provider") == "llama_cpp"]
+        except (ValueError, OSError, TypeError, AttributeError):
+            return []
+
+    def _llama(self, identifier):
+        if self.profiles is None or not isinstance(identifier, str):
+            raise ValueError("Perfil de IA indisponível.")
+        try:
+            found = self.profiles(identifier)
+        except (ValueError, OSError, TypeError):
+            found = None
+        if not isinstance(found, dict):
+            raise ValueError("Perfil de IA não encontrado neste projeto.")
+        if found.get("provider") != "llama_cpp":
+            raise ValueError(
+                "Só perfis llama.cpp locais podem sintetizar: perfis em nuvem enviariam os "
+                "textos ao provedor."
+            )
+        return found
+
+    def _engine_config(self, value):
+        """The live config an item was reviewed against: Ollama settings or a llama.cpp profile."""
+        if value.get("engine") == "llama_cpp":
+            return self._llama(value["config"]["id"])
+        return self._ai()
+
+    def _llama_identity(self, config):
+        from . import edit_model
+
+        try:
+            return edit_model.identity_info(edit_model.llama_identity(config))
+        except (edit_model.EditModelError, ValueError, OSError):
+            raise ValueError(
+                "O servidor llama.cpp local está indisponível ou não respondeu como esperado."
+            ) from None
+
     def status(self):
         try:
             settings, error = self.settings(), None
         except (OSError, ValueError, TypeError, RecursionError):
             settings, error = None, "Configuração de pesquisa inválida; original preservado."
+        self._publish_synthesis(error is None and settings["enabled"])
         with self._lock:
             self._expire()
             return {
                 **deepcopy(self._state),
                 "busy": self._busy,
+                "llama_profiles": [
+                    {"id": item["id"], "name": item["name"], "model": item["model"]}
+                    for item in self.llama_profiles()
+                ],
                 "settings": settings,
                 "configuration_error": error,
                 "read_sources": deepcopy(list(self._sources.values())),
@@ -237,8 +288,8 @@ class WebResearch:
             raise ValueError("Revisão expirada, alterada ou descartada. Revise novamente.")
         value = item["value"]
         if value["kind"] == "synthesize" and (
-            value["config"] != self._ai()
-            or not value["config"]["enabled"]
+            value["config"] != self._engine_config(value)
+            or not value["config"].get("enabled", True)
             or any(
                 source["source_id"] not in self._sources
                 or digest(
@@ -255,7 +306,7 @@ class WebResearch:
             raise ValueError("Fontes/modelo/configuração mudaram. Prepare nova revisão.")
         return item["value"]
 
-    def preview_synthesis(self, source_ids, question, criteria=None):
+    def preview_synthesis(self, source_ids, question, criteria=None, profile_id=None):
         if criteria is not None:
             criteria = clean_criteria(criteria)
         if (
@@ -272,8 +323,10 @@ class WebResearch:
                 if criteria is not None
                 else "Selecione de uma a três fontes lidas e uma pergunta até 1.000 caracteres."
             )
-        settings, config = self.settings(), self._ai()
-        if not settings["enabled"] or not config["enabled"]:
+        engine = "ollama" if profile_id in (None, "") else "llama_cpp"
+        settings = self.settings()
+        config = self._ai() if engine == "ollama" else self._llama(profile_id)
+        if not settings["enabled"] or not config.get("enabled", True):
             raise ValueError("Habilite pesquisa e IA local antes de revisar a síntese.")
         with self._lock:
             self._expire()
@@ -297,9 +350,14 @@ class WebResearch:
                 }
                 for index, identifier in enumerate(source_ids)
             ]
-        identity = OllamaClient(config["url"], config["model"], timeout_s=5).text_identity()
+        identity = (
+            OllamaClient(config["url"], config["model"], timeout_s=5).text_identity()
+            if engine == "ollama"
+            else self._llama_identity(config)
+        )
         value = {
             "kind": "synthesize",
+            "engine": engine,
             "sources": sources,
             "question": question.strip(),
             "criteria": criteria,
@@ -308,7 +366,12 @@ class WebResearch:
             "settings": settings,
         }
         with self._lock:
-            if self._closed or self._busy or self._ai() != config or self.settings() != settings:
+            if (
+                self._closed
+                or self._busy
+                or self._engine_config({"engine": engine, "config": config}) != config
+                or self.settings() != settings
+            ):
                 raise ValueError("Configuração mudou durante a revisão.")
             identifier, signature = secrets.token_hex(16), digest(value)
             self._pending[identifier] = {
@@ -324,6 +387,8 @@ class WebResearch:
                 "question": value["question"],
                 "criteria": deepcopy(criteria),
                 "destination": config["url"],
+                "engine": engine,
+                "profile_name": config["name"] if engine == "llama_cpp" else None,
                 "identity": identity,
                 "expires_in": 300,
             }
@@ -345,15 +410,20 @@ class WebResearch:
             if action == "synthesize":
                 if item["kind"] != "synthesize":
                     raise ValueError("Prévia de síntese ausente.")
+                target = (
+                    "ao Ollama local"
+                    if item.get("engine", "ollama") == "ollama"
+                    else f"ao servidor llama.cpp local (perfil {item['config']['name']})"
+                )
                 if item.get("criteria") is not None:
                     return (
                         "Enviar somente o objetivo, os critérios e os textos selecionados/revisados "
-                        "ao Ollama local para uma tabela comparativa, sem ferramentas. Valores com "
+                        f"{target} para uma tabela comparativa, sem ferramentas. Valores com "
                         "citação literal não comprovam fatos nem preços vigentes; a recomendação é "
                         "opinião. Não buscar outras fontes."
                     )
                 return (
-                    "Enviar somente a pergunta e os textos selecionados/revisados ao Ollama local, "
+                    f"Enviar somente a pergunta e os textos selecionados/revisados {target}, "
                     "sem ferramentas. Validar citações não comprova interpretação ou fatos. "
                     "Não buscar outras fontes."
                 )
@@ -442,7 +512,7 @@ class WebResearch:
                 output = self.synthesis_worker(
                     {
                         key: item[key]
-                        for key in ("config", "identity", "question", "sources", "criteria")
+                        for key in ("engine", "config", "identity", "question", "sources", "criteria")
                     },
                     cancel,
                 )
@@ -461,7 +531,7 @@ class WebResearch:
                 if cancel.is_set() or self._closed or self.settings() != item["settings"]:
                     raise InterruptedError()
                 if synthesis:
-                    if self._ai() != item["config"]:
+                    if self._engine_config(item) != item["config"]:
                         raise ValueError("Configuração mudou.")
                     result = (
                         validate_comparison(output["result"], item["sources"], item["criteria"])

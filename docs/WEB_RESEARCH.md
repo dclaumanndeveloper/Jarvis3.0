@@ -122,8 +122,8 @@ não são considerados páginas lidas e nunca entram diretamente na síntese.
 
 Em **Síntese com IA local e citações**:
 
-1. Configure/habilite um modelo de texto em **Sistema → IA local**. A síntese usa
-   essa preferência já existente; não baixa modelos nem habilita IA por conta própria.
+1. Configure/habilite um modelo de texto em **Sistema → IA local** (ou use um perfil
+   llama.cpp local, abaixo). A síntese usa essa preferência já existente; não baixa modelos nem habilita IA por conta própria.
 2. Selecione manualmente de uma a três páginas e escreva uma pergunta de até
    1.000 caracteres. A revisão faz somente consultas de metadados locais ao
    Ollama (`tags`/`show`), sem gerar texto ou acessar outras páginas.
@@ -162,6 +162,28 @@ antes/depois da inferência; modelos cloud/remotos reportados são recusados.
 Mudanças de configuração/fontes ou expiração invalidam o pedido. Isso depende da
 honestidade do processo Ollama local e não é atestado criptográfico da execução.
 O Ollama é outro processo: considere sua política de logs/cache.
+
+### Síntese com perfil llama.cpp local
+
+Em vez do Ollama, o seletor **Modelo da síntese** aceita um **perfil llama.cpp local**
+cadastrado em *Sistema → Provedores de IA* (mesmo desenho do [modo Desenvolvedor](DEVELOPER_MODE.md)):
+
+- só perfis `llama_cpp` em loopback aparecem; **perfis em nuvem são recusados** na API
+  (`profile_id` de nuvem, inexistente ou malformado vira erro 422 sem revisão), porque
+  enviariam os textos a um provedor;
+- a revisão consulta apenas `GET /v1/models` no servidor e fixa o que ele diz servir
+  (nome e SHA-256 da lista); a prévia mostra destino, perfil e os mesmos textos exatos;
+- a confirmação e o worker conferem de novo perfil (URL, modelo, provedor) e identidade,
+  antes e depois da inferência; perfil trocado/removido invalida a aprovação sem enviar nada;
+- uma única chamada `POST /v1/chat/completions` sem streaming, sem ferramentas, temperatura 0,
+  até 2.048 tokens e 75 s, sem repetição; resposta incompleta, com ferramenta, recusa, acima do
+  limite ou que falhe a validação de citações descarta **tudo**;
+- comparação em tabela usa o mesmo caminho, com o prompt e o esquema da comparação;
+- a síntese fica disponível com **só** um perfil llama.cpp (sem Ollama habilitado).
+
+O servidor llama.cpp é outro processo: sua política de logs vale. Não validado aqui com um
+servidor llama.cpp real nem com a GUI nativa; o worker foi exercitado contra um servidor
+falso em loopback.
 
 Há um único trabalho de pesquisa **ou** síntese por vez. O subprocesso de síntese
 tem deadline/watchdog independente de 90 segundos e é encerrado ao cancelar.

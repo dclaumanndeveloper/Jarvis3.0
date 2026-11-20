@@ -1,32 +1,37 @@
 export type ReadSource = { source_id: string; label?: string; url: string; title: string; text: string; truncated: boolean; retrieved_at: string };
-export type SynthesisPreview = { kind: "synthesize"; request_id: string; payload_hash: string; destination: string; expires_in: number; question: string; criteria: string[] | null; sources: ReadSource[]; identity: { name: string; digest: string } };
+export type LlamaProfile = { id: string; name: string; model: string };
+export type SynthesisPreview = { kind: "synthesize"; engine?: "ollama" | "llama_cpp"; profile_name?: string | null; request_id: string; payload_hash: string; destination: string; expires_in: number; question: string; criteria: string[] | null; sources: ReadSource[]; identity: { name: string; digest: string } };
 type Claim = { text: string; evidence: { source: string; quote: string }[] };
 export type Comparison = { kind: "comparison"; question: string; criteria: string[]; identity: { name: string; digest: string }; sources: ReadSource[]; rows: { source: string; cells: { criterion: string; value: string; quote: string | null; verified: boolean }[] }[]; recommendation: { source: string | null; reason: string } };
 export type Synthesis = { kind?: undefined; question: string; identity: { name: string; digest: string }; sources: ReadSource[]; findings: Claim[]; disagreements: Claim[]; gaps: string[] };
 
-export function ResearchSynthesis({ sources, selected, question, available, blocked, preview, result, mode, criteria, onMode, onCriteria, onSelect, onQuestion, onPrepare, onRead }: {
-  sources: ReadSource[]; selected: Set<string>; question: string; available: boolean; blocked: boolean; preview: SynthesisPreview | null; result: Synthesis | Comparison | null;
+export function ResearchSynthesis({ sources, selected, question, available, blocked, preview, result, mode, criteria, profiles, profile, onProfile, onMode, onCriteria, onSelect, onQuestion, onPrepare, onRead }: {
+  profiles: LlamaProfile[]; profile: string; onProfile: (id: string) => void; sources: ReadSource[]; selected: Set<string>; question: string; available: boolean; blocked: boolean; preview: SynthesisPreview | null; result: Synthesis | Comparison | null;
   mode: "synthesis" | "comparison"; criteria: string; onMode: (mode: "synthesis" | "comparison") => void; onCriteria: (criteria: string) => void;
   onSelect: (id: string) => void; onQuestion: (question: string) => void; onPrepare: () => void; onRead: (url: string) => void;
 }) {
   const count = sources.filter(source => selected.has(source.source_id)).length;
   const comparing = mode === "comparison";
+  const chosen = profiles.find(item => item.id === profile);
+  const target = chosen ? "llama.cpp local" : "Ollama";
   const criteriaList = criteria.split("\n").map(item => item.trim()).filter(Boolean);
   const ready = comparing ? count >= 2 && criteriaList.length >= 1 && criteriaList.length <= 4 : count >= 1;
   return <section className="research-synthesis"><h2>Síntese e comparação com IA local e citações</h2>
     <fieldset disabled={blocked}><legend>O que fazer com as fontes</legend><label><input type="radio" name="research-mode" checked={!comparing} onChange={() => onMode("synthesis")} /> Sintetizar (1 a 3 fontes)</label> <label><input type="radio" name="research-mode" checked={comparing} onChange={() => onMode("comparison")} /> Comparar em tabela (2 a 3 fontes, até 4 critérios)</label></fieldset>
     <p>Leia primeiro as páginas desejadas. Até cinco leituras ficam nesta sessão; selecione de uma a três. Não há busca adicional nem envio automático ao modelo.</p>
-    {!available && <p>Habilite a pesquisa e configure/habilite um modelo de texto local em Sistema → IA local. O modelo será verificado ao preparar a revisão; nenhum download automático.</p>}
+    {!available && <p>Habilite a pesquisa e configure/habilite um modelo de texto local em Sistema → IA local, ou cadastre um perfil llama.cpp local em IA e provedores. O modelo será verificado ao preparar a revisão; nenhum download automático.</p>}
     <fieldset disabled={blocked || !available}><legend>Escolher fontes já lidas</legend>
+      <label>Modelo da síntese<select value={chosen ? profile : ""} onChange={event => onProfile(event.target.value)}><option value="">Ollama local (Sistema → IA local)</option>{profiles.map(item => <option key={item.id} value={item.id}>llama.cpp local · {item.name} ({item.model})</option>)}</select></label>
+      {profiles.length === 0 && <small>Perfis em nuvem nunca aparecem aqui: eles enviariam os textos a um provedor.</small>}
       {sources.length === 0 && <p>Nenhuma página lida nesta sessão. Trechos do buscador não são fontes elegíveis.</p>}
       {sources.map(source => <label className="memory-entry" key={source.source_id}><input type="checkbox" checked={selected.has(source.source_id)} disabled={!selected.has(source.source_id) && count >= 3} onChange={() => onSelect(source.source_id)} /><span><strong>{source.title}</strong><span className="research-url">{source.url}</span><small>{source.text.length} caracteres disponíveis · consulta {source.retrieved_at}{source.truncated ? " · leitura limitada" : ""}</small></span></label>)}
       <label>{comparing ? "Objetivo da comparação" : "Pergunta para síntese"}<textarea maxLength={1000} value={question} onChange={event => onQuestion(event.target.value)} /></label>
       {comparing && <label>Critérios, um por linha (até 4, 80 caracteres cada)<textarea rows={4} value={criteria} onChange={event => onCriteria(event.target.value)} /></label>}
-      <button disabled={!ready || !question.trim()} onClick={onPrepare}>{comparing ? "Revisar comparação e envio ao Ollama" : "Revisar textos e envio ao Ollama"}</button>
+      <button disabled={!ready || !question.trim()} onClick={onPrepare}>{comparing ? `Revisar comparação e envio ao ${target}` : `Revisar textos e envio ao ${target}`}</button>
     </fieldset>
-    {preview && <aside className="proposal" aria-label="Prévia da síntese local"><h3>Conteúdo selecionado para esta síntese</h3><p>Destino local: {preview.destination} · modelo: {preview.identity.name}</p><small className="research-url">Digest: {preview.identity.digest}</small><pre className="note-content">{preview.question}</pre>{preview.criteria && <><h4>Critérios da tabela</h4><ul>{preview.criteria.map(item => <li key={item}>{item}</li>)}</ul></>}
+    {preview && <aside className="proposal" aria-label="Prévia da síntese local"><h3>Conteúdo selecionado para esta síntese</h3><p>Destino local: {preview.destination} · {preview.engine === "llama_cpp" ? `perfil llama.cpp: ${preview.profile_name} · ` : ""}modelo: {preview.identity.name}</p><small className="research-url">Digest: {preview.identity.digest}</small><pre className="note-content">{preview.question}</pre>{preview.criteria && <><h4>Critérios da tabela</h4><ul>{preview.criteria.map(item => <li key={item}>{item}</li>)}</ul></>}
       {preview.sources.map(source => <details key={source.source_id}><summary>{source.label} · {source.title} · {source.text.length} caracteres{source.truncated ? " · texto limitado/cortado" : ""}</summary><p className="research-url">{source.url}</p><small>Consulta: {source.retrieved_at} · ID: {source.source_id}</small><pre className="note-content synthesis-text">{source.text}</pre></details>)}
-      <p>Serão enviados somente estes textos (até 6.000 caracteres por fonte), pergunta e metadados, além das instruções fixas de síntese. O Ollama pode manter logs/cache; revise a configuração dele. A prévia expira em cinco minutos.</p>
+      <p>Serão enviados somente estes textos (até 6.000 caracteres por fonte), pergunta e metadados, além das instruções fixas de síntese. {preview.engine === "llama_cpp" ? "O servidor llama.cpp pode manter logs; revise a configuração dele." : "O Ollama pode manter logs/cache; revise a configuração dele."} A prévia expira em cinco minutos.</p>
     </aside>}
     {result && result.kind === "comparison" && <article aria-label="Comparação com citações"><h3>Tabela gerada pela IA local</h3><p>{result.question}</p><p role="note">Cada valor tem citação literal de uma fonte enviada. Isso não comprova veracidade, contexto nem preço vigente; “Não informado” significa que o modelo não trouxe citação verificável. A recomendação é opinião, sem autorização para agir.</p>
       <div className="table-scroll"><table><caption>Comparação por critério</caption><thead><tr><th scope="col">Fonte</th>{result.criteria.map(criterion => <th scope="col" key={criterion}>{criterion}</th>)}</tr></thead><tbody>{result.rows.map(row => { const source = result.sources.find(item => item.label === row.source); return <tr key={row.source}><th scope="row">[{row.source}] {source?.title}</th>{row.cells.map(cell => <td key={cell.criterion}>{cell.verified ? <><strong>{cell.value}</strong><blockquote>{cell.quote}</blockquote></> : <em>{cell.value}</em>}</td>)}</tr>; })}</tbody></table></div>

@@ -85,17 +85,26 @@ def llama_identity(value, *, opener=None, timeout=5) -> str:
     return "llama_cpp:" + "|".join(ids)
 
 
-def llama_edit(value, instruction, files, *, opener=None, timeout=85) -> dict:
+def identity_info(identity: str) -> dict:
+    """The review form of an identity: a readable name plus a digest of what the server reported."""
+    import hashlib
+
+    return {
+        "name": identity.removeprefix("llama_cpp:")[:120],
+        "digest": hashlib.sha256(identity.encode()).hexdigest(),
+    }
+
+
+def llama_json(
+    value, system, user, schema, *, opener=None, timeout=85, max_tokens=8192,
+    failure="Resposta incompleta, com ferramentas ou acima do limite.",
+) -> dict:
     """One bounded chat completion on the loopback server. No tools, no streaming, no retry."""
     value = _local_profile(value)
-    check_inputs(instruction, files)
     payload = {
-        "model": value["model"], "stream": False, "temperature": 0, "max_tokens": 8192,
-        "response_format": {"type": "json_object", "schema": SCHEMA},
-        "messages": [
-            {"role": "system", "content": system_prompt()},
-            {"role": "user", "content": user_message(instruction, files)},
-        ],
+        "model": value["model"], "stream": False, "temperature": 0, "max_tokens": max_tokens,
+        "response_format": {"type": "json_object", "schema": schema},
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     }
     request = Request(
         value["url"] + "/v1/chat/completions", data=json.dumps(payload, ensure_ascii=False).encode(),
@@ -105,7 +114,7 @@ def llama_edit(value, instruction, files, *, opener=None, timeout=85) -> dict:
     try:
         data = json.loads(raw)
     except (ValueError, RecursionError):
-        raise EditModelError("Proposta incompleta, com ferramentas ou acima do limite.") from None
+        raise EditModelError(failure) from None
     choices = data.get("choices") if isinstance(data, dict) else None
     choice = choices[0] if isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict) else {}
     message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
@@ -115,8 +124,17 @@ def llama_edit(value, instruction, files, *, opener=None, timeout=85) -> dict:
         or len(content) > MAX_OUTPUT or message.get("tool_calls") or message.get("function_call")
         or message.get("refusal") or message.get("role") != "assistant"
     ):
-        raise EditModelError("Proposta incompleta, com ferramentas ou acima do limite.")
+        raise EditModelError(failure)
     try:
         return json.loads(content)
     except (ValueError, RecursionError):
-        raise EditModelError("A proposta do modelo não é JSON válido.") from None
+        raise EditModelError("A resposta do modelo não é JSON válido.") from None
+
+
+def llama_edit(value, instruction, files, *, opener=None, timeout=85) -> dict:
+    """The Developer Mode proposal: complete new contents for the chosen files."""
+    check_inputs(instruction, files)
+    return llama_json(
+        value, system_prompt(), user_message(instruction, files), SCHEMA, opener=opener,
+        timeout=timeout, failure="Proposta incompleta, com ferramentas ou acima do limite.",
+    )
