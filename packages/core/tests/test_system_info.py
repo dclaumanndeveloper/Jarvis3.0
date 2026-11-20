@@ -145,6 +145,105 @@ class SystemInfoTests(unittest.TestCase):
         self.assertGreaterEqual(info.cpu()["logical_cores"], 1)
 
 
+def resources(cpu=(), memory=(100, 50), disk=(100, 0, 48), **extra):
+    """SystemInfo with fake readers; ``cpu`` lists cumulative (idle, total) counters in order.
+
+    ``None`` removes a reader (the constructor would otherwise fall back to the real one).
+    """
+    samples = iter(cpu)
+    info = SystemInfo(
+        cpu_reader=samples.__next__ if cpu else (lambda: (0, 0)),
+        memory_reader=lambda: memory,
+        disk_reader=lambda: disk,
+        core_count=lambda: 4,
+        sleep=lambda _: None,
+        **extra,
+    )
+    if not cpu:
+        info._cpu_reader = None
+    if memory is None:
+        info._memory_reader = None
+    if disk is None:
+        info._disk_reader = lambda: (_ for _ in ()).throw(OSError("sem disco"))
+    return info
+
+
+def states(data):
+    return {item["kind"]: (item["state"], item["percent"]) for item in data["items"]}
+
+
+class AlertTests(unittest.TestCase):
+    def test_everything_below_the_limits_is_not_an_alert(self):
+        data = resources(cpu=[(0, 0), (75, 100)]).alerts()
+        self.assertEqual(data["alerts"], 0)
+        self.assertEqual(
+            states(data), {"cpu": ("ok", 25.0), "memory": ("ok", 50.0), "disk": ("ok", 52.0)}
+        )
+
+    def test_the_limit_itself_is_an_alert_and_just_below_is_not(self):
+        at_limit = resources(cpu=[(0, 0), (15, 100), (15, 100), (30, 200)], memory=(100, 15), disk=(100, 0, 10))
+        data = at_limit.alerts()
+        self.assertEqual(
+            states(data), {"cpu": ("alert", 85.0), "memory": ("alert", 85.0), "disk": ("alert", 90.0)}
+        )
+        self.assertEqual(data["alerts"], 3)
+        below = resources(cpu=[(0, 0), (16, 100)], memory=(100, 16), disk=(100, 0, 11)).alerts()
+        self.assertEqual(below["alerts"], 0)
+        self.assertEqual(states(below)["cpu"], ("ok", 84.0))
+
+    def test_a_momentary_cpu_spike_is_discarded_by_the_second_sample(self):
+        spike = resources(cpu=[(0, 0), (10, 100), (10, 100), (90, 200)])
+        self.assertEqual(states(spike.alerts())["cpu"], ("ok", 20.0))
+
+    def test_sustained_cpu_reports_the_confirming_sample(self):
+        busy = resources(cpu=[(0, 0), (10, 100), (10, 100), (15, 200)])
+        data = busy.alerts()
+        self.assertEqual(states(data)["cpu"], ("alert", 95.0))
+        self.assertEqual(data["alerts"], 1)
+
+    def test_a_resource_without_a_reader_is_unavailable_and_the_rest_still_answer(self):
+        data = resources(cpu=[(0, 0), (75, 100)], memory=None).alerts()
+        self.assertEqual(states(data)["memory"], ("unavailable", None))
+        self.assertEqual(states(data)["cpu"], ("ok", 25.0))
+        self.assertEqual(data["alerts"], 0)
+
+        partial = resources(cpu=[(0, 0), (75, 100)], disk=None).alerts()
+        self.assertEqual(states(partial)["disk"], ("unavailable", None))
+
+    def test_no_reading_at_all_is_a_short_error_without_native_details(self):
+        none_available = resources(memory=None, disk=None)
+        with self.assertRaises(ValueError) as caught:
+            none_available.alerts()
+        self.assertNotIn("sem disco", str(caught.exception))
+
+    def test_an_invalid_counter_is_unavailable_not_a_false_alert(self):
+        data = resources(cpu=[(0, 0), (10, 100)], memory=(100, 200)).alerts()
+        self.assertEqual(states(data)["memory"], ("unavailable", None))
+
+    def test_the_text_separates_alerts_from_normal_and_missing_resources(self):
+        data = resources(cpu=[(0, 0), (75, 100)], memory=(100, 5), disk=None).alerts()
+        text = format_report("alerts", data)
+        self.assertEqual(
+            text,
+            "Consulta local, sem alterações: 1 alerta: memória 95% (limite 85%). "
+            "Dentro do limite: processador 25% (limite 85%). Sem leitura: disco. "
+            "Amostra única agora; nada é monitorado em segundo plano.",
+        )
+        calm = format_report("alerts", resources(cpu=[(0, 0), (75, 100)]).alerts())
+        self.assertIn("nenhum alerta.", calm)
+        self.assertIn("disco 52% (limite 90%)", calm)
+
+    def test_building_the_reader_measures_nothing(self):
+        calls = []
+        info = SystemInfo(
+            cpu_reader=lambda: calls.append("cpu") or (0, 0),
+            memory_reader=lambda: calls.append("memory") or (1, 1),
+            disk_reader=lambda: calls.append("disk") or (1, 0, 1),
+        )
+        self.assertEqual(calls, [])
+        self.assertIsNotNone(info)
+
+
 class SystemConversationTests(OfflineCase):
     allow_loopback = True
 
@@ -192,6 +291,10 @@ class SystemConversationTests(OfflineCase):
             "espaço livre em disco",
             "informacoes do sistema",
             "status do sistema!",
+            "alertas do sistema",
+            "Alertas de CPU e RAM?",
+            "alertas de cpu e memoria",
+            "verificar alertas",
         ):
             self.assertTrue(self.commands.recognizes(text), text)
         for text in (
@@ -200,6 +303,9 @@ class SystemConversationTests(OfflineCase):
             "uso de cpu e memória",
             "qual o status do sistema solar",
             "o uso de cpu",
+            "explique os alertas do sistema",
+            "alertas do sistema solar",
+            "crie alertas de cpu",
         ):
             self.assertFalse(self.commands.recognizes(text), text)
 
@@ -220,6 +326,20 @@ class SystemConversationTests(OfflineCase):
             self.assertIn(fragment, outcome["message"])
         self.assertEqual(self.commands._pending, {})
 
+    def test_the_alert_check_answers_as_a_read_only_query(self):
+        info = SystemInfo(
+            cpu_reader=iter([(0, 0), (88, 100)]).__next__,
+            memory_reader=lambda: (16 * GIB, 1 * GIB),
+            disk_reader=lambda: (100 * GIB, 40 * GIB, 60 * GIB),
+            core_count=lambda: 8,
+            sleep=lambda _: None,
+        )
+        outcome = self.build(info).prepare("alertas do sistema", "UTC")
+        self.assertEqual(outcome["routing"], "query")
+        self.assertIn("1 alerta: memória 94% (limite 85%)", outcome["message"])
+        self.assertIn("processador 12% (limite 85%)", outcome["message"])
+        self.assertNotIn("review", outcome)
+
     def test_disabled_missing_or_failing_reader_clarifies(self):
         def broken():
             raise OSError("detalhe interno")
@@ -237,6 +357,7 @@ class SystemConversationTests(OfflineCase):
     def test_help_mentions_queries_and_timer(self):
         message = self.commands.prepare("ajuda comandos", "UTC")["message"]
         self.assertIn("uso de cpu", message)
+        self.assertIn("alertas do sistema", message)
         self.assertIn("timer", message)
 
     def apply(self, outcome):

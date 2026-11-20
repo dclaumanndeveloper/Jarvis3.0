@@ -149,6 +149,14 @@ class ConversationCommands:
         "informações do sistema": "system",
         "informacoes do sistema": "system",
         "status do sistema": "system",
+        "alertas do sistema": "alerts",
+        "alertas de recursos": "alerts",
+        "alerta de recursos": "alerts",
+        "alertas de cpu e ram": "alerts",
+        "alertas de cpu e memória": "alerts",
+        "alertas de cpu e memoria": "alerts",
+        "verificar alertas": "alerts",
+        "verificar alertas do sistema": "alerts",
     }
     # Timer shortcut: rewritten to the reviewed agenda reminder, never a new effect.
     _TIMER = re.compile(
@@ -217,7 +225,8 @@ class ConversationCommands:
         "diminua o volume em 5; silencie o som; ative o som; sessões de mídia; pausar música; "
         "retomar música; próxima faixa; faixa anterior; pausar música em spotify; "
         "alternar reprodução; tocar música nome da faixa. "
-        "Diagnóstico local: uso de cpu; uso de memória; espaço em disco; informações do sistema. "
+        "Diagnóstico local: uso de cpu; uso de memória; espaço em disco; informações do sistema; "
+        "alertas do sistema. "
         "Temporizador (lembrete da agenda): criar timer 5 minutos. "
         "Plano agendado (lembrete recorrente de um comando, que ainda exige revisão e "
         "confirmação quando você o enviar): agende todo dia às 08:00 minhas tarefas; "
