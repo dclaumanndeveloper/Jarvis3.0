@@ -244,6 +244,7 @@ documento novo apareça nesta lista.
 - [Google Calendar e Outlook com revisão](docs/EXTERNAL_CALENDARS.md)
 - [F8 global: segurar para falar em qualquer janela](docs/GLOBAL_PUSH_TO_TALK.md)
 - [Encerramento HTTP e recusas de autenticação](docs/HTTP_TRANSPORT.md)
+- [Modelos GGUF locais — importar e apagar](docs/GGUF_MODELS.md)
 - [Identidade do Jarvis (fase 12c)](docs/IDENTITY.md)
 - [Revisão da infraestrutura — recorte Wake opt-in](docs/INFRA_REVIEW.md)
 - [Agenda local com revisão](docs/LOCAL_AGENDA.md)

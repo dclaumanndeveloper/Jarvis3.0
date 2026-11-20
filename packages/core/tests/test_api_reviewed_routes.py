@@ -1,6 +1,6 @@
-"""Characterization of the routes shared by geo, identity, plugins and developer.
+"""Characterization of the routes shared by geo, identity, plugins, developer and gguf.
 
-These four capabilities expose the same HTTP shape: a status ``GET`` plus ``preview``,
+These capabilities expose the same HTTP shape: a status ``GET`` plus ``preview``,
 ``proposals`` and ``discard``. The test pins that shape (status codes, error keys, messages,
 the five-approval cap, discard and project-switch revocation) so the routes can be refactored
 without changing behavior.
@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from jarvis_core.backups import LocalBackupService
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from jarvis_core.geo import GeoPanel
+from jarvis_core.gguf_models import GGUFModels
 from jarvis_core.identity import DEFAULT, IdentityStore
 from jarvis_core.local_api import LocalApiServer
 from jarvis_core.plugins import PluginCatalog
@@ -20,20 +21,23 @@ from jarvis_core.projects import ProjectCatalog
 from jarvis_core.runtime import CoreRuntime
 from jarvis_core.storage import SQLiteRuntimeStore
 from test_developer import DeveloperCase
+from test_gguf_models import gguf_bytes
 from test_plugins import GOOD
 
-CAPABILITIES = ("geo", "identity", "plugins", "developer")
+CAPABILITIES = ("geo", "identity", "plugins", "developer", "gguf")
 DISCARDED = {
     "geo": "Revisões do Olho de Deus descartadas. Os dados já consultados continuam na tela.",
     "identity": "Revisões da identidade descartadas. Nada foi alterado.",
     "plugins": "Revisões de plugins descartadas. Aprovações já gravadas não mudam.",
     "developer": "Revisões do modo Desenvolvedor descartadas. Cópias já criadas não são removidas.",
+    "gguf": "Revisões de modelos GGUF descartadas; uma cópia em andamento foi cancelada e nada fica pela metade.",
 }
 PATHS = {
     "geo": "/v1/geo",
     "identity": "/v1/identity",
     "plugins": "/v1/plugins",
     "developer": "/v1/developer",
+    "gguf": "/v1/gguf",
 }
 
 
@@ -49,7 +53,10 @@ class ReviewedRoutesTests(DeveloperCase):
             "identity": IdentityStore(self.data),
             "plugins": PluginCatalog(self.data),
             "developer": self.mode,
+            "gguf": GGUFModels(self.data, margin=0),
         }
+        self.addCleanup(self.services["gguf"].close)
+        (self.root / "model.gguf").write_bytes(gguf_bytes(1 << 20))
         self.registry = CapabilityRegistry()
         self.runtime = CoreRuntime(
             self.registry, store=SQLiteRuntimeStore(self.root / "runtime.sqlite3")
@@ -100,6 +107,8 @@ class ReviewedRoutesTests(DeveloperCase):
             return {"action": "save", "identity": {**DEFAULT, "name": "Ana" + tag}}
         if name == "plugins":
             return {"action": "approve", "name": "clima"}
+        if name == "gguf":
+            return {"action": "import", "path": str(self.root / "model.gguf"), "name": f"m{tag}.gguf"}
         return {"action": "prepare", "repository": str(self.repo)}
 
     def preview(self, name, tag=""):
@@ -191,7 +200,7 @@ class ReviewedRoutesTests(DeveloperCase):
             self.assertEqual((code, body), (200, {"message": DISCARDED[name]}), name)
             self.assertGreaterEqual(self.confirm(approval)[0], 400, name)
 
-    def test_a_project_switch_revokes_pending_approvals_of_all_four(self):
+    def test_a_project_switch_revokes_pending_approvals_of_all_of_them(self):
         approvals = {name: self.approval(name) for name in CAPABILITIES}
         code, _ = self.request("/v1/projects/activate", {"project_id": self.other.id}, raw=True)
         self.assertEqual(code, 200)
