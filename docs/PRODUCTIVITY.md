@@ -31,7 +31,8 @@ de programações e exibidos aqui; resolver/adiar usa as mesmas decisões locais
 Não conclui tarefa nem atualiza referência. Excluir alertas fica em Pesquisa →
 Monitorar páginas, com revisão e confirmação. Não recebe calendários ou Telegram.
 O resumo pode ser **enviado** a um chat seu pelo [Telegram](TELEGRAM.md), sob demanda
-e com confirmação a cada mensagem. Uma autorização limitada, só nesta sessão, pode
+e com confirmação a cada mensagem. Uma autorização limitada (por padrão só nesta sessão; de 1 a 7 dias se for
+mantida após reiniciar) pode
 encaminhar pendências novas da caixa; sem ela, nada é encaminhado.
 
 ## Resumo do dia

@@ -51,9 +51,10 @@ mensagem, pedida pelo proprietário do projeto e limitada assim:
 - **Limites:** de 1 a 24 horas (escolha no painel), no máximo **24 mensagens** e
   **30 segundos** entre elas. A caixa é lida a cada 15 segundos, só com o
   Jarvis aberto e o projeto ativo.
-- **Só nesta sessão:** a autorização vive na memória. Nada é gravado no projeto
-  nem no backup; reiniciar o Jarvis, conectar ou esquecer o bot, ou restaurar um
-  backup a encerra. Sair do painel não a encerra.
+- **Por padrão, só nesta sessão:** a autorização vive na memória. Nada é gravado
+  no projeto nem no backup; reiniciar o Jarvis, conectar ou esquecer o bot, ou
+  restaurar um backup a encerra. Sair do painel não a encerra. Para sobreviver a
+  um reinício, veja [Autorização persistente](#autorização-persistente).
 - **Parar a qualquer momento:** **Parar envio automático** revoga na hora, sem
   confirmação. Uma mensagem já em envio termina e tem seu recibo.
 - **Falha encerra tudo:** recusa do Telegram, cofre indisponível, leitura
@@ -71,7 +72,8 @@ mostrado na revisão). O texto é o briefing determinístico de
 
 - **Dentro do período:** o próximo horário (estritamente depois de agora) precisa
   cair antes do fim da autorização; caso contrário ela é recusada e o painel pede
-  mais duração. Para receber todo dia, renove a autorização.
+  mais duração. Para receber todo dia, use a [autorização persistente](#autorização-persistente)
+  (o resumo passa a ser diário).
 - **Atraso máximo de 30 minutos:** se o Jarvis estava fechado ou suspenso e o
   horário já passou há mais tempo, o resumo é marcado como **perdido** e **não é
   enviado**; um recibo `failed` com `execution_skipped` registra isso.
@@ -83,6 +85,38 @@ mostrado na revisão). O texto é o briefing determinístico de
   **concluída** depois de enviado ou perdido.
 - **Auditoria:** recibo `auto_briefing` com o identificador da mensagem; o texto
   do resumo não é guardado.
+
+### Autorização persistente
+
+Opção "Manter após reiniciar o Jarvis", de **1 a 7 dias**, escolhida na própria
+revisão (`persist_days`, vinculado ao hash da prévia). Muda só o que está aqui;
+origens, linha de base, 30 s entre mensagens, falha encerra tudo e auditoria
+valem como acima.
+
+- **Arquivo:** `telegram-auto.json` na pasta do projeto, **fora do backup**.
+  Guarda origens, prazo, contadores, o estado do resumo e os identificadores das
+  pendências já vistas ou enviadas (até 2.000 de cada); **nunca** o texto. Escrita
+  atômica; caixa com mais de 2.000 itens recusa a autorização persistente.
+- **Limites:** até 7 dias e **24 mensagens por dia autorizado** (no máximo 168).
+- **Retomada:** ao abrir o Jarvis, o arquivo é lido sem rede. Dentro do prazo, a
+  autorização é retomada (recibo `auto_resume` na auditoria e "retomada após
+  reinício" no painel); depois do prazo, é descartada com recibo e nada é
+  enviado. Pendências criadas com o Jarvis fechado contam como novas.
+- **Sem repetição:** a reserva de cada envio é gravada em disco **antes** da
+  chamada de rede, com um marcador de envio em andamento. Se o Jarvis fechar
+  nesse intervalo, a retomada encerra a autorização como **incerta** (recibo
+  `uncertain`); a mensagem não é reenviada. Se a gravação falhar, nada é enviado.
+- **Arquivo inválido ou adulterado:** versão, campos, tipos, limites, prazo (no
+  máximo 7 dias à frente) e fuso são conferidos; qualquer falha descarta o
+  arquivo com recibo `failed` e nada é enviado.
+- **Resumo diário:** o resumo do dia se repete todos os dias no horário, dentro
+  do prazo. Dias em que o Jarvis esteve fechado além de 30 minutos são
+  **perdidos** (com recibo), sem reenvio acumulado. A concessão conclui depois
+  do último resumo que cabe no prazo.
+- **Revogação:** parar, esgotar o prazo ou o limite, falha de envio, trocar de
+  projeto, trocar ou esquecer a conexão e restaurar um backup apagam o arquivo.
+  Fechar o Jarvis o mantém. O token continua só no cofre; esquecer a conexão no
+  cofre encerra a autorização.
 
 Para autorizar é preciso que a conexão tenha sido confirmada na sessão (conectar
 o bot ou **Consultar conexão no cofre**). Enquanto uma mensagem automática está
@@ -143,9 +177,10 @@ recusado, rede ou tempo esgotado falham sem efeito (a leitura não é incerta).
 
 ## Limitações
 
-- O envio automático cobre só pendências novas da caixa de entrada. Não há
-  autorização que sobreviva a um reinício, nem envio com o aplicativo fechado.
-  O resumo do dia vale uma vez por autorização, no fuso do computador, e não
+- O envio automático cobre só pendências novas da caixa de entrada e só com o
+  Jarvis aberto: a autorização persistente é retomada ao reabrir, mas nada é
+  enviado com o aplicativo fechado. O resumo do dia vale uma vez numa
+  autorização comum e diariamente numa persistente, no fuso do computador, e não
   inclui clima, cotações nem outras fontes externas.
 - Alertas de conexão ou erro do próprio Jarvis não são encaminhados.
 - Um bot e um chat por projeto; sem grupos por nome, anexos, formatação ou

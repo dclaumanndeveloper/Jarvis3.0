@@ -10,7 +10,14 @@ from copy import deepcopy
 
 from .capabilities import CapabilityState
 from .receipts import EffectState, ExecutionReceipt
-from .telegram_auto import MAX_MESSAGES, MIN_SPACING, TelegramAuto, parse_briefing, validate
+from .telegram_auto import (
+    MAX_MESSAGES,
+    MIN_SPACING,
+    TelegramAuto,
+    parse_briefing,
+    validate,
+    validate_days,
+)
 from .telegram_worker import CHAT, TOKEN, valid_text
 
 ACTIONS = ("connect", "disconnect", "send_test", "send_briefing", "authorize", "diagnose")
@@ -157,7 +164,9 @@ class Telegram:
             options["poll"] = auto_poll
         if auto_spacing is not None:
             options["spacing"] = auto_spacing
-        self.auto = TelegramAuto(productivity, self._send_text, clock=clock, **options)
+        store = workspace / "telegram-auto.json"  # outside the backup roots, never holds text
+        self.auto = TelegramAuto(productivity, self._send_text, clock=clock, store=store, **options)
+        self.auto.restore()
 
     def _send_text(self, text):
         return self._worker({"workspace": self.workspace, "action": "send", "text": text})
@@ -228,9 +237,12 @@ class Telegram:
             hours, kinds = validate(
                 payload.get("hours"), payload.get("kinds"), briefing=briefing is not None
             )
+            days = validate_days(payload.get("persist_days"))
             request.update(
                 action="auto", hours=hours, kinds=list(kinds), briefing=list(briefing or ())
             )
+            if days is not None:
+                request.update(days=days)
             what = []
             if kinds:
                 what.append(
@@ -242,24 +254,41 @@ class Telegram:
             if briefing:
                 what.append(
                     "o resumo do dia (contagem de tarefas, objetivo e próximo passo do projeto e "
-                    "as pendências abertas, com títulos e textos) será enviado uma vez às {} "
+                    "as pendências abertas, com títulos e textos) será enviado {} às {} "
                     "({}), no próximo horário assim; se o Jarvis estiver fechado nessa hora e "
                     "voltar até 30 minutos depois, ele ainda sai, e depois disso não sai".format(
-                        briefing[0], briefing[1]
+                        "todos os dias" if days else "uma vez", briefing[0], briefing[1]
                     )
                 )
+            if days:
+                hours = days * 24
+                scope = (
+                    "A autorização é guardada num arquivo local deste projeto (fora do backup, só com "
+                    "origens, prazo, contadores e identificadores das pendências já vistas, nunca o "
+                    "texto) e é retomada ao reabrir o Jarvis, apenas dentro do prazo e do limite; "
+                    "a retomada é registrada na auditoria. Trocar de projeto, trocar a conexão, "
+                    "restaurar um backup ou parar apaga o arquivo. Se o Jarvis fechar durante um "
+                    "envio, ele não é repetido: a autorização termina como incerta."
+                )
+                limit = MAX_MESSAGES * days
+            else:
+                scope = (
+                    "A autorização vale só nesta sessão: reiniciar o Jarvis, trocar a conexão ou "
+                    "restaurar um backup a encerra, e você pode pará-la a qualquer momento."
+                )
+                limit = MAX_MESSAGES
             preview.update(
                 hours=hours,
                 kinds=list(kinds),
                 briefing_at=briefing[0] if briefing else None,
                 time_zone=briefing[1] if briefing else None,
+                persist_days=days,
                 chat=self._chat,
                 effect="Por até {} h a partir da confirmação: {}. No máximo {} mensagens, com {} s "
-                "entre elas. A autorização vale só nesta sessão: reiniciar o Jarvis, trocar a "
-                "conexão ou restaurar um backup a encerra, e você pode pará-la a qualquer momento. "
+                "entre elas. {} Você pode parar a qualquer momento. "
                 "Cada envio tem recibo e auditoria, sem o texto. Recusa ou resultado incerto "
                 "encerra tudo, sem nova tentativa.".format(
-                    hours, "; ".join(what), MAX_MESSAGES, int(MIN_SPACING)
+                    hours, "; ".join(what), limit, int(MIN_SPACING), scope
                 ),
             )
         elif action == "diagnose":
@@ -383,7 +412,10 @@ class Telegram:
             if self._connection != "connected":
                 raise ValueError("Conexão do bot não confirmada nesta sessão. Nada foi autorizado.")
             grant = self.auto.arm(
-                request["hours"], request["kinds"], tuple(request["briefing"]) or None
+                request["hours"],
+                request["kinds"],
+                tuple(request["briefing"]) or None,
+                request.get("days"),
             )
         except ValueError as error:
             return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
@@ -402,7 +434,13 @@ class Telegram:
             EffectState.CONFIRMED,
             f"Envio automático autorizado por até {grant['hours']} h para "
             + " e ".join(parts)
-            + ". Vale só nesta sessão; nenhuma mensagem foi enviada agora.",
+            + (
+                f". Persistente por {grant['days']} dia(s): retomada ao reabrir o Jarvis, dentro "
+                "do prazo e do limite."
+                if grant["days"]
+                else ". Vale só nesta sessão"
+            )
+            + "; nenhuma mensagem foi enviada agora.",
             {"state_verified": True, "kind": "authorize", "hours": grant["hours"]},
         )
 
