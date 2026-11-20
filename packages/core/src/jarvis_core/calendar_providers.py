@@ -10,6 +10,22 @@ from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 PROVIDERS = {"google", "outlook"}
+RESPONSES = ("accepted", "declined", "tentative")
+MAX_ATTENDEES = 200
+GOOGLE_RESPONSE = {
+    "needsAction": "needsAction",
+    "accepted": "accepted",
+    "declined": "declined",
+    "tentative": "tentative",
+}
+OUTLOOK_RESPONSE = {
+    "none": "needsAction",
+    "notResponded": "needsAction",
+    "accepted": "accepted",
+    "declined": "declined",
+    "tentativelyAccepted": "tentative",
+}
+OUTLOOK_VERB = {"accepted": "accept", "declined": "decline", "tentative": "tentativelyAccept"}
 BASES = {
     "google": "https://www.googleapis.com/calendar/v3/calendars/primary/events",
     "outlook": "https://graph.microsoft.com/v1.0/me/calendar/events",
@@ -111,6 +127,29 @@ class PlainText(HTMLParser):
         self.parts.append(data)
 
 
+def invitation(provider, raw):
+    """The user's own answer to an invitation they received, or ``None`` when none can be given.
+
+    Only the user's own response is ever exposed: no organizer, guest or contact data."""
+    if provider == "google":
+        attendees = raw.get("attendees")
+        if (
+            not isinstance(attendees, list)
+            or not 1 <= len(attendees) <= MAX_ATTENDEES
+            or raw.get("organizer", {}).get("self") is True
+            or raw.get("status") == "cancelled"
+        ):
+            return None
+        mine = [a for a in attendees if isinstance(a, dict) and a.get("self") is True]
+        status = GOOGLE_RESPONSE.get(mine[0].get("responseStatus")) if len(mine) == 1 else None
+    else:
+        answer = raw.get("responseStatus")
+        if raw.get("isOrganizer") is not False or raw.get("isCancelled") or raw.get("isDraft"):
+            return None
+        status = OUTLOOK_RESPONSE.get(answer.get("response")) if isinstance(answer, dict) else None
+    return {"status": status, "can_respond": True} if status else None
+
+
 def event(provider, raw):
     if not isinstance(raw, dict):
         raise ValueError("Evento remoto inválido.")
@@ -166,6 +205,7 @@ def event(provider, raw):
             editable and etag and len(title) <= 200 and len(body) <= 2000 and len(location) <= 300
         ),
         "reason": "Somente evento simples, próprio, com horário, ETag e sem participantes/reunião.",
+        "rsvp": invitation(provider, raw),
     }
 
 
@@ -226,6 +266,47 @@ def tokens(provider, config, response):
         "refresh_token": refresh,
         "expires_at": time.time() + lifetime,
     }
+
+
+def respond(provider, value, original, current, url, token, http, connection):
+    """Change only the user's own answer, then re-read and compare before claiming success."""
+    answer, notify = value["response"], value["notify"]
+    if answer not in RESPONSES or type(notify) is not bool or answer == original["rsvp"]["status"]:
+        raise ValueError("Resposta inválida; nenhuma alteração enviada.")
+    if provider == "google":
+        attendees = []
+        for item in current["attendees"]:
+            item = dict(item)
+            if item.get("self") is True:
+                item["responseStatus"] = answer
+            attendees.append(item)
+        code, _ = http(
+            "PATCH",
+            url + "?sendUpdates=" + ("all" if notify else "none"),
+            token=token,
+            etag=original["etag"],
+            body={"attendees": attendees},
+        )
+        accepted = code == 200
+    else:
+        code, _ = http(
+            "POST",
+            url + "/" + OUTLOOK_VERB[answer],
+            token=token,
+            body={"comment": "", "sendResponse": notify},
+        )
+        accepted = code in {200, 202, 204}
+    if not accepted:
+        raise ValueError("Resposta recusada/não confirmada; confira o convite. Sem retry.")
+    code, after = http("GET", url, token=token)
+    if code != 200:
+        raise ValueError("Resposta enviada, mas releitura indisponível; resultado incerto.")
+    checked = event(provider, after)
+    if (checked.get("rsvp") or {}).get("status") != answer or any(
+        checked[key] != original[key] for key in ("id", "title", "start", "end")
+    ):
+        raise ValueError("Resposta enviada, mas o convite relido diverge; resultado incerto.")
+    return {"connection": connection, "remote_id": original["id"], "verified": True}
 
 
 def execute(value, http=request):
@@ -315,7 +396,7 @@ def execute(value, http=request):
             "events": [event(provider, item) for item in items],
             "partial": bool(response.get("nextPageToken") or response.get("@odata.nextLink")),
         }
-    if action not in {"create", "update", "delete"} or not connection["writable"]:
+    if action not in {"create", "update", "delete", "respond"} or not connection["writable"]:
         raise ValueError("Alteração não autorizada.")
     if action == "create":
         body = payload(provider, value["spec"], value["operation_id"])
@@ -331,10 +412,17 @@ def execute(value, http=request):
         identifier = original["id"]
         url = base + "/" + quote(identifier, safe="")
         code, current = http("GET", url, token=token)
-        if code != 200 or event(provider, current) != original or not original["editable"]:
+        permitted = (
+            (original.get("rsvp") or {}).get("can_respond") is True
+            if action == "respond"
+            else original["editable"]
+        )
+        if code != 200 or event(provider, current) != original or not permitted:
             raise ValueError(
                 "Evento mudou/indisponível; nenhuma alteração enviada. Consulte novamente."
             )
+        if action == "respond":
+            return respond(provider, value, original, current, url, token, http, connection)
         changes = None
         if action == "update":
             all_fields = payload(provider, value["spec"])
