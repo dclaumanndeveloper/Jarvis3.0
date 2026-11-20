@@ -13,7 +13,7 @@ from .receipts import EffectState, ExecutionReceipt
 from .telegram_auto import MAX_MESSAGES, MIN_SPACING, TelegramAuto, parse_briefing, validate
 from .telegram_worker import CHAT, TOKEN, valid_text
 
-ACTIONS = ("connect", "disconnect", "send_test", "send_briefing", "authorize")
+ACTIONS = ("connect", "disconnect", "send_test", "send_briefing", "authorize", "diagnose")
 KIND_LABELS = {
     "manual": "lembretes da agenda e itens manuais",
     "page_monitor": "alertas de monitoramento de páginas",
@@ -40,7 +40,7 @@ class TelegramError(ValueError):
 
 def run_telegram_worker(value):
     """Run one operation with a fifteen-second deadline; never retried here."""
-    writes = value.get("action") != "probe"
+    writes = value.get("action") not in {"probe", "diagnose"}
     child = subprocess.Popen(
         [sys.executable, "-m", "jarvis_core.telegram_worker"],
         stdin=subprocess.PIPE,
@@ -66,6 +66,60 @@ def run_telegram_worker(value):
             reason if isinstance(reason, str) else None,
         )
     return result
+
+
+_KINDS = {"private": "conversa privada", "group": "grupo", "supergroup": "supergrupo", "channel": "canal"}
+
+
+def _check_diagnosis(value):
+    """The parent never trusts the worker's shape either."""
+    if not isinstance(value, dict) or set(value) != {
+        "bot_username", "chat_reachable", "chat_kind", "bot_status", "can_post", "webhook", "pending_updates",
+    }:
+        raise ValueError("diagnóstico inválido")
+    username = value["bot_username"]
+    if not isinstance(username, str) or len(username) > 64:
+        raise ValueError("diagnóstico inválido")
+    for key in ("chat_reachable",):
+        if type(value[key]) is not bool:
+            raise ValueError("diagnóstico inválido")
+    for key in ("can_post", "webhook"):
+        if value[key] is not None and type(value[key]) is not bool:
+            raise ValueError("diagnóstico inválido")
+    kind, status, pending = value["chat_kind"], value["bot_status"], value["pending_updates"]
+    if kind is not None and kind not in {*_KINDS, "other"}:
+        raise ValueError("diagnóstico inválido")
+    if status is not None and status not in {"creator", "administrator", "member", "restricted", "left", "kicked"}:
+        raise ValueError("diagnóstico inválido")
+    if pending is not None and (type(pending) is not int or not 0 <= pending <= 10**9):
+        raise ValueError("diagnóstico inválido")
+    return dict(value)
+
+
+def _hints(report):
+    """Plain Portuguese findings and what to do about each, from checked fields only."""
+    name = f"@{report['bot_username']}" if report["bot_username"] else "O bot"
+    lines = [f"{name} existe e o token é válido."]
+    if not report["chat_reachable"]:
+        lines.append(
+            "O chat não foi encontrado: confira o ID e, em conversa privada, envie uma mensagem ao bot; "
+            "em grupo, adicione o bot."
+        )
+    else:
+        kind = _KINDS.get(report["chat_kind"], "chat")
+        lines.append(f"O chat é {kind} e o bot o alcança.")
+        if report["can_post"] is False:
+            lines.append(
+                "O bot não pode escrever nele: em grupo, devolva as permissões; em canal, torne o bot "
+                "administrador com permissão de publicar."
+            )
+        elif report["can_post"] is True:
+            lines.append("O bot pode escrever nele.")
+    if report["webhook"] is True:
+        lines.append("Há um webhook configurado no bot, o que impediria ler mensagens por consulta.")
+    elif report["webhook"] is False:
+        lines.append("Sem webhook.")
+    return lines
 
 
 def _hash(value):
@@ -97,6 +151,7 @@ class Telegram:
         self.workspace, self.project_id = str(workspace), workspace.name
         self.capabilities, self.productivity, self._worker = capabilities, productivity, worker
         self._pending, self._connection, self._chat = {}, "unknown", ""
+        self._diagnosis = None  # RAM only: the last channel check, never persisted
         options = {}
         if auto_poll is not None:
             options["poll"] = auto_poll
@@ -117,6 +172,7 @@ class Telegram:
             "chat": self._chat,
             "pending": len(self._pending),
             "auto": self.auto.status(),
+            "diagnosis": deepcopy(self._diagnosis),
         }
 
     def _remember(self, result):
@@ -206,6 +262,15 @@ class Telegram:
                     hours, "; ".join(what), MAX_MESSAGES, int(MIN_SPACING)
                 ),
             )
+        elif action == "diagnose":
+            request.update(action="diagnose")
+            preview.update(
+                chat=self._chat or "chat guardado no cofre",
+                effect="Consulta o Telegram (getMe, getChat, getChatMember e getWebhookInfo) para ver se "
+                "o token vale, que tipo de chat é, se o bot pode escrever nele e se há webhook. Nenhuma "
+                "mensagem é enviada e nada é guardado; o título do chat e as mensagens nunca são lidos. "
+                "O Telegram vê o seu IP e o horário.",
+            )
         elif action == "disconnect":
             request.update(action="forget")
             preview.update(effect="Remove token e chat do cofre deste projeto. Não apaga mensagens.")
@@ -260,6 +325,7 @@ class Telegram:
             "send_test": "enviar a mensagem de teste",
             "send_briefing": "enviar o resumo local revisado",
             "authorize": "autorizar o envio automático de pendências novas, nos limites revisados",
+            "diagnose": "diagnosticar o canal (somente leituras, sem enviar nada)",
         }
         return (
             f"Telegram revisado: {labels[self._draft(parameters)['action']]}. "
@@ -287,6 +353,29 @@ class Telegram:
 
     def drain_audit(self, record):
         self.auto.drain_audit(record)
+
+    def _diagnose(self, item, skipped):
+        """Read-only channel check: the result is shown, never stored, and nothing is sent."""
+        try:
+            result = self._worker(item["request"])
+            report = _check_diagnosis(result.get("diagnosis"))
+        except TelegramError as error:
+            return ExecutionReceipt(
+                EffectState.FAILED,
+                REASONS.get(error.reason, "Telegram indisponível; nada foi consultado."),
+                skipped,
+            )
+        except (ValueError, TypeError, KeyError):
+            return ExecutionReceipt(EffectState.FAILED, "Resposta de diagnóstico inválida.", skipped)
+        finally:
+            item["request"].clear()
+        hints = _hints(report)
+        self._diagnosis = {**report, "hints": hints}
+        return ExecutionReceipt(
+            EffectState.CONFIRMED,
+            "Diagnóstico concluído: " + " ".join(hints),
+            {"state_verified": True, "kind": "diagnose"},
+        )
 
     def _authorize(self, item, skipped):
         request = item["request"]
@@ -330,6 +419,8 @@ class Telegram:
         action = item["action"]
         if action == "authorize":
             return self._authorize(item, skipped)
+        if action == "diagnose":
+            return self._diagnose(item, skipped)
         if self.auto.busy:
             item["request"].clear()
             return ExecutionReceipt(

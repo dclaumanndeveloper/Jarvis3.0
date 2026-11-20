@@ -121,6 +121,26 @@ sendo enviada, ações manuais do Telegram esperam alguns segundos.
   "não consultada" ao reiniciar, até uma consulta, conexão ou envio. Restaurar
   um backup não traz a conexão; revisões pendentes são descartadas.
 
+## Diagnóstico do canal
+
+"Revisar diagnóstico do canal" cria uma revisão de uso único. Ao confirmar, o
+worker consulta o Telegram com `getMe`, `getChat`, `getChatMember` e
+`getWebhookInfo`: nenhuma mensagem é enviada, nada é gravado e o Telegram vê o
+seu IP e o horário. O resultado é sanitizado no worker e revalidado pelo
+serviço (campos fechados, tipos e limites; resposta fora do formato falha sem
+efeito):
+
+- usuário do bot, tipo do chat (conversa privada, grupo, supergrupo, canal ou
+  outro), se o chat é alcançável, o papel do bot nele e se ele pode escrever
+  (em canal, só administrador com permissão de publicar);
+- se há webhook e quantas atualizações aguardam.
+
+O título do chat, nomes de pessoas e o texto de mensagens nunca são lidos nem
+devolvidos. O diagnóstico fica só em memória, é mostrado com orientações em
+português (por exemplo, adicionar o bot ao grupo) e some ao reiniciar ou trocar
+de projeto. Chat inexistente para o bot é um resultado, não uma falha; token
+recusado, rede ou tempo esgotado falham sem efeito (a leitura não é incerta).
+
 ## Limitações
 
 - O envio automático cobre só pendências novas da caixa de entrada. Não há
@@ -130,8 +150,8 @@ sendo enviada, ações manuais do Telegram esperam alguns segundos.
 - Alertas de conexão ou erro do próprio Jarvis não são encaminhados.
 - Um bot e um chat por projeto; sem grupos por nome, anexos, formatação ou
   mensagens livres digitadas.
-- Sem diagnóstico detalhado do canal: a recusa informa as causas prováveis, mas
-  o Jarvis não repassa a resposta do Telegram.
+- O diagnóstico do canal é só leitura (ver abaixo); fora dele, a recusa informa
+  as causas prováveis, mas o Jarvis não repassa a resposta bruta do Telegram.
 - Esquecer a conexão não revoga o token; faça isso no BotFather se necessário.
 
 ## Evidências
