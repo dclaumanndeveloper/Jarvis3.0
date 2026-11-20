@@ -13,7 +13,10 @@ import sys
 import time
 from pathlib import Path
 
-KINDS = ("cpu", "memory", "disk", "system")
+KINDS = ("cpu", "memory", "disk", "system", "alerts")
+# Fixed limits, as in Jarvis 2.0 (CPU and RAM 85%); disk is new. No setting, nothing persisted.
+LIMITS = {"cpu": 85.0, "memory": 85.0, "disk": 90.0}
+LABELS = {"cpu": "processador", "memory": "memória", "disk": "disco"}
 SAMPLE_INTERVAL = 0.25
 _GIB = 1024**3
 _UNAVAILABLE = "Diagnóstico de {} indisponível neste sistema operacional."
@@ -235,6 +238,29 @@ class SystemInfo:
             "disk_free": self.disk()["free"],
         }
 
+    def alerts(self):
+        """One on-demand check of CPU, memory and disk against fixed limits.
+
+        Nothing runs in the background. A resource that cannot be read is reported as
+        unavailable; CPU only alerts when a second sample, taken right after, is also over
+        the limit, so a momentary spike is not an alert.
+        """
+        items = []
+        for kind in ("cpu", "memory", "disk"):
+            limit = LIMITS[kind]
+            try:
+                percent = getattr(self, kind)()["percent"]
+                if kind == "cpu" and percent >= limit:
+                    percent = self.cpu()["percent"]
+            except SystemInfoError:
+                items.append({"kind": kind, "percent": None, "limit": limit, "state": "unavailable"})
+                continue
+            state = "alert" if percent >= limit else "ok"
+            items.append({"kind": kind, "percent": percent, "limit": limit, "state": state})
+        if all(item["state"] == "unavailable" for item in items):
+            raise SystemInfoError(_FAILED.format("os recursos"))
+        return {"items": items, "alerts": sum(item["state"] == "alert" for item in items)}
+
     def report(self, kind):
         if kind not in KINDS:
             raise SystemInfoError("Consulta de diagnóstico desconhecida.")
@@ -243,6 +269,26 @@ class SystemInfo:
 
 def _gib(value):
     return f"{value / _GIB:.1f}".replace(".", ",")
+
+
+def _alerts_text(data):
+    def show(item):
+        return f"{LABELS[item['kind']]} {round(item['percent'])}% (limite {round(item['limit'])}%)"
+
+    items = data["items"]
+    alerting = [show(item) for item in items if item["state"] == "alert"]
+    normal = [show(item) for item in items if item["state"] == "ok"]
+    missing = [LABELS[item["kind"]] for item in items if item["state"] == "unavailable"]
+    if alerting:
+        count = len(alerting)
+        text = f"{count} {'alerta' if count == 1 else 'alertas'}: " + "; ".join(alerting) + "."
+    else:
+        text = "nenhum alerta."
+    if normal:
+        text += " Dentro do limite: " + "; ".join(normal) + "."
+    if missing:
+        text += " Sem leitura: " + ", ".join(missing) + "."
+    return text + " Amostra única agora; nada é monitorado em segundo plano."
 
 
 def format_report(kind, data):
@@ -274,4 +320,6 @@ def format_report(kind, data):
             parts.append(f"{_gib(data['memory_total'])} GiB de memória")
         parts.append(f"{_gib(data['disk_free'])} GiB livres no disco do sistema")
         return prefix + ", ".join(parts) + "."
+    if kind == "alerts":
+        return prefix + _alerts_text(data)
     raise ValueError("Consulta de diagnóstico desconhecida.")
