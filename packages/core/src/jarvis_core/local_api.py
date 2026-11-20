@@ -28,6 +28,7 @@ from .routines import LocalRoutineExecutor
 from .runtime import ApprovalRequest, CoreRuntime, RuntimeError
 from .turns import ActionProposal
 from .memory import LocalMemoryIndex, MemoryEntry, MemoryError
+from .memory_graph import build_graph
 from .projects import ProjectCatalog, ProjectError
 from .project_notebook import ProjectNotebook
 from .ollama import OllamaError
@@ -432,6 +433,8 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_memory_snapshot"})
                 if route.path == "/v1/memory/list":
                     return self._memory_list()
+                if route.path == "/v1/memory/graph":
+                    return self._memory_graph()
                 if route.path == "/v1/memory/exclusions":
                     if outer._memory is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
                     return self._json(HTTPStatus.OK, {"entry_ids": list(outer._memory.excluded())})
@@ -1239,6 +1242,17 @@ class LocalApiServer:
                 except MemoryError:
                     return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
                 return self._json(HTTPStatus.OK, {"entries": [self._memory_entry_payload(entry) for entry in entries]})
+
+            def _memory_graph(self) -> None:
+                """Read-only map of how memory items relate; computed per request, nothing stored."""
+                if outer._memory is None or outer._notes is None or outer._tasks is None:
+                    return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
+                try:
+                    outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
+                    graph = build_graph(outer._memory.list())
+                except MemoryError:
+                    return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
+                return self._json(HTTPStatus.OK, graph)
 
             def _create_memory_exclusion_proposal(self) -> None:
                 payload = self._body(); entry_id = payload.get("entry_id") if isinstance(payload, dict) else None
