@@ -25,6 +25,7 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `uso de cpu`, `uso de memória`, `espaço em disco`, `informações do sistema` | Consulta local somente leitura ([diagnóstico](SYSTEM_UTILITIES.md)) |
 | `criar timer 5 minutos`, `temporizador de 2 horas` | Proposta de lembrete da agenda `Temporizador de N unidade` ([temporizador](SYSTEM_UTILITIES.md)) |
 | `desfazer`, `desfazer a última ação` | Proposta para reverter a última ação confirmada reversível ([Desfazer](#desfazer)) |
+| `o que posso desfazer`, `lista de desfazer` | Lista somente leitura do que ainda dá para desfazer, da mais recente para a mais antiga ([Desfazer](#desfazer)) |
 | `ajuda comandos` | Formatos disponíveis |
 
 Tarefas aceitam nome exato único ou ID/prefixo único de pelo menos seis
@@ -77,13 +78,21 @@ prepara uma **nova proposta revisada**, com o mesmo cartão, confirmação de us
 
 Regras:
 
-- Vale só a **última** ação confirmada, **nesta sessão** e por até **15 minutos**.
-  A lista fica só na memória: reiniciar, trocar de projeto ou restaurar um backup
-  a apaga. Não há "refazer": desfazer não é, ele mesmo, desfazível.
-- Uma ação mais nova substitui a anterior. Se a última não for reversível
+- Valem as **últimas cinco** ações confirmadas reversíveis, **nesta sessão**, cada uma por até **15 minutos** a
+  partir da sua própria confirmação. `desfazer` propõe sempre a **mais recente**, um passo revisado por vez; ao
+  confirmar, a anterior passa a ser a próxima. A lista fica só na memória: reiniciar, trocar de projeto ou restaurar
+  um backup a apaga inteira. Não há "refazer": desfazer não é, ele mesmo, desfazível.
+- `o que posso desfazer` (ou `lista de desfazer`) mostra essa lista sem criar revisão nem alterar nada, com os
+  minutos que restam a cada item. Não pode ser agendada em plano.
+- Uma ação mais nova vai para o topo e empurra a anterior para baixo (a sexta mais antiga cai da lista). Se a
+  última não for reversível
   (teclas de mídia, abrir, captura de tela, bloqueio, Telegram, excluir tarefa
-  ou nota, ou um resultado `uncertain`), não há o que desfazer; o Jarvis
-  não volta à ação anterior. Um comando que falha sem efeito não conta.
+  ou nota, ou um resultado `uncertain`), **a lista inteira é apagada**: o Jarvis
+  nunca pula uma ação irreversível para desfazer uma anterior, nem a oferece depois.
+  Um desfazer com resultado `uncertain` ou que falhou também apaga a lista, em vez
+  de adivinhar. Um comando que falha sem efeito não conta e preserva todas as entradas.
+- Se você confirmar um cartão de desfazer **mais antigo** depois de uma ação nova, só essa entrada sai da lista e
+  a ação nova continua no topo; o alvo é conferido de novo na confirmação, como sempre.
 - Nota e tarefa só são excluídas (ou a tarefa reaberta) se estiverem **exatamente como foram criadas ou concluídas**;
   se mudaram ou já sumiram, o pedido é recusado e nada é alterado. O alvo é
   conferido de novo na confirmação.
