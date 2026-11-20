@@ -177,16 +177,18 @@ def event(provider, raw):
         title = bounded(raw.get("summary", "Sem título"), 1000)
         body = "".join(PlainText(bounded(raw.get("description", ""), 10000)).parts)
         location, etag = raw.get("location", ""), raw.get("etag", "")
-        editable = (
+        own = (
             timed
             and not raw.get("recurrence")
-            and not raw.get("recurringEventId")
             and not raw.get("attendees")
             and not raw.get("conferenceData")
             and raw.get("organizer", {}).get("self") is True
             and raw.get("eventType", "default") == "default"
             and raw.get("status") != "cancelled"
         )
+        member = raw.get("recurringEventId")
+        series = {"master_id": bounded(member, 2048)} if member else None
+        editable, occurrence = own and not member, own and bool(member)
         first, last = (
             start.get("dateTime", start.get("date", "")),
             end.get("dateTime", end.get("date", "")),
@@ -199,14 +201,18 @@ def event(provider, raw):
         if raw.get("body", {}).get("contentType", "text").lower() == "html":
             body = "".join(PlainText(body).parts)
         location, etag = raw.get("location", {}).get("displayName", ""), raw.get("@odata.etag", "")
-        editable = (
+        own = (
             timed
-            and raw.get("type") == "singleInstance"
             and raw.get("isOrganizer") is True
             and not raw.get("attendees")
             and not raw.get("isOnlineMeeting")
             and not raw.get("isCancelled")
         )
+        kind = raw.get("type")
+        member = raw.get("seriesMasterId") if kind in {"occurrence", "exception"} else None
+        series = {"master_id": bounded(member, 2048)} if member else None
+        editable = own and kind == "singleInstance"
+        occurrence = own and bool(member)  # ``member`` is set only for occurrences/exceptions
         first, last = start.get("dateTime", ""), end.get("dateTime", "")
     return {
         "id": identifier,
@@ -218,6 +224,10 @@ def event(provider, raw):
         "etag": bounded(etag, 1024),
         "editable": bool(
             editable and etag and len(title) <= 200 and len(body) <= 2000 and len(location) <= 300
+        ),
+        "series": series,
+        "series_editable": bool(
+            occurrence and etag and len(title) <= 200 and len(body) <= 2000 and len(location) <= 300
         ),
         "reason": "Somente evento simples, próprio, com horário, ETag e sem participantes/reunião.",
         "rsvp": invitation(provider, raw),
@@ -460,7 +470,9 @@ def execute(value, http=request):
             events = []
             for item in items:
                 shown = event(provider, item)
-                shown.update(editable=False, rsvp=None, reason=SECONDARY_REASON)
+                shown.update(
+                    editable=False, series_editable=False, rsvp=None, reason=SECONDARY_REASON
+                )
                 events.append(shown)
             return {
                 "connection": connection,
@@ -513,11 +525,13 @@ def execute(value, http=request):
         identifier = original["id"]
         url = base + "/" + quote(identifier, safe="")
         code, current = http("GET", url, token=token)
-        permitted = (
-            (original.get("rsvp") or {}).get("can_respond") is True
-            if action == "respond"
-            else original["editable"]
-        )
+        if action == "respond":
+            permitted = (original.get("rsvp") or {}).get("can_respond") is True
+        elif action == "update":
+            # One occurrence of a series may be edited; the series itself is never touched here.
+            permitted = original["editable"] or original.get("series_editable") is True
+        else:
+            permitted = original["editable"]
         if code != 200 or event(provider, current) != original or not permitted:
             raise ValueError(
                 "Evento mudou/indisponível; nenhuma alteração enviada. Consulte novamente."

@@ -138,6 +138,25 @@ sempre como leitura. Nenhum escopo OAuth novo é pedido.
   Os endereços chamados são montados internamente e conferidos contra um padrão
   fechado (nenhum link da resposta é seguido).
 
+### Editar uma ocorrência de série
+
+Eventos de uma série recorrente aparecem na consulta como **ocorrências** (Google:
+instâncias expandidas; Outlook: `occurrence`/`exception`). Se a ocorrência é sua, tem
+horário, não tem participantes, reunião online nem cancelamento e traz ETag, ela pode ser
+**alterada** (título, descrição, local, início, fim) pelo mesmo ciclo revisar → aprovar →
+confirmar das alterações simples.
+
+- **Só aquela ocorrência.** A revisão mostra "Altera SOMENTE esta ocorrência da série". O
+  PATCH vai para o ID da própria ocorrência, com a ETag dela e só com os campos que você
+  mudou; o evento-mestre e as demais ocorrências nunca são lidos nem escritos pelo Jarvis.
+  Mudar o horário cria, no provedor, uma exceção daquela ocorrência.
+- **Não há** excluir ocorrência ou série, nem editar a série inteira, nem mudar a regra de
+  repetição: o botão de exclusão fica desabilitado e o serviço recusa a revisão.
+- Mestres de série, ocorrências de outros organizadores, com convidados/reunião, de dia
+  inteiro, cancelados, sem ETag ou de calendários não principais continuam somente consulta.
+- Releitura anterior igual à revisada, releitura posterior comparando os campos enviados e
+  recibo incerto sem reenvio valem como nas demais alterações.
+
 ### Responder a convites (RSVP)
 
 Em eventos que **você recebeu** como convidado, a consulta mostra "Convite
@@ -227,8 +246,9 @@ notificações do provedor, cofre nativo ou GUI Tauri. CI compila Rust Linux/Win
 Não foi criada conta/aplicativo OAuth nem consultada agenda pessoal para testar.
 
 Paridade permanece **parcial**: calendário principal, eventos simples, resposta a
-convites recebidos e consulta (só leitura) de outros calendários, sem escrita neles, sem
-listagem no Google, sem sync/delta/webhooks,
+convites recebidos, consulta (só leitura) de outros calendários e edição de uma ocorrência
+de série, sem escrita nos outros calendários, sem listagem no Google, sem editar a série
+inteira, excluir ocorrência/série nem sync/delta/webhooks,
 convites criados pelo Jarvis (sem participantes), recorrência/all-day em escrita,
 serviço em background ou execução por modelos. O RSVP não foi exercido contra contas
 reais: os testes usam provedores sintéticos, e o comportamento real do `If-Match` do

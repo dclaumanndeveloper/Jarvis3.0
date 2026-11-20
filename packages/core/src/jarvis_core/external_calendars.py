@@ -377,10 +377,15 @@ class ExternalCalendars:
                             raise ValueError("Este evento não é um convite que você possa responder.")
                         if invited["status"] == value["response"]:
                             raise ValueError("Você já está com essa resposta; nada a enviar.")
-                    elif original is None or not original["editable"]:
+                    elif original is None or not (
+                        original["editable"]
+                        or (action == "update" and original.get("series_editable") is True)
+                    ):
                         raise ValueError(
                             "Evento somente para consulta: série/convite/reunião/sem ETag."
                         )
+                    elif action == "update" and not original["editable"]:
+                        value["scope"] = "occurrence"  # one occurrence, never the series itself
                     value["original"], value["snapshot_id"] = (
                         deepcopy(original),
                         parameters["snapshot_id"],
@@ -456,6 +461,12 @@ class ExternalCalendars:
                     "Conectar autoriza OAuth/identidade e cofre do sistema, não eventos. "
                     "Carregar usa cofre local; esquecer não revoga consentimento no provedor. "
                     "Excluir histórico não desfaz efeitos e remove registros de incertezas."
+                )
+            if value["action"] == "update" and value.get("scope") == "occurrence":
+                return (
+                    f"Calendário {value['provider']}: alterar SOMENTE esta ocorrência de uma série "
+                    "recorrente. A série e as outras ocorrências não são tocadas; com ETag da "
+                    "ocorrência, releitura e verificação posterior. Sem retry."
                 )
             if value["action"] == "respond":
                 return (
