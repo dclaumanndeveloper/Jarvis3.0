@@ -15,13 +15,13 @@ from threading import Event, RLock, Thread
 
 from .agenda import wall_stamp
 from .calendar_auth import OAuthCallback, validate_connection
-from .calendar_providers import PROVIDERS, scopes
+from .calendar_providers import PROVIDERS, RESPONSES, scopes
 from .capabilities import CapabilityState, CapabilityStatus
 from .receipts import EffectState, ExecutionReceipt
 from .web_research import digest
 
 ACCOUNT_ACTIONS = {"connect", "restore", "disconnect", "clear_history"}
-REMOTE_ACTIONS = {"list", "create", "update", "delete"}
+REMOTE_ACTIONS = {"list", "create", "update", "delete", "respond"}
 
 
 def run_calendar_worker(value, cancel):
@@ -336,7 +336,14 @@ class ExternalCalendars:
                 if action in {"create", "update"}:
                     value["spec"] = event_spec(parameters)
                     value["zone"] = parameters["zone"]
-                if action in {"update", "delete"}:
+                if action == "respond":
+                    answer, notify = parameters.get("response"), parameters.get("notify")
+                    if answer not in RESPONSES or type(notify) is not bool:
+                        raise ValueError(
+                            "Escolha aceitar, recusar ou talvez e se o organizador será avisado."
+                        )
+                    value["response"], value["notify"] = answer, notify
+                if action in {"update", "delete", "respond"}:
                     snapshot = self._snapshots.get(provider)
                     if not snapshot or snapshot["public"]["snapshot_id"] != parameters.get(
                         "snapshot_id"
@@ -350,7 +357,13 @@ class ExternalCalendars:
                         ),
                         None,
                     )
-                    if original is None or not original["editable"]:
+                    if action == "respond":
+                        invited = (original or {}).get("rsvp") or {}
+                        if not invited.get("can_respond"):
+                            raise ValueError("Este evento não é um convite que você possa responder.")
+                        if invited["status"] == value["response"]:
+                            raise ValueError("Você já está com essa resposta; nada a enviar.")
+                    elif original is None or not original["editable"]:
                         raise ValueError(
                             "Evento somente para consulta: série/convite/reunião/sem ETag."
                         )
@@ -412,6 +425,13 @@ class ExternalCalendars:
                     "Conectar autoriza OAuth/identidade e cofre do sistema, não eventos. "
                     "Carregar usa cofre local; esquecer não revoga consentimento no provedor. "
                     "Excluir histórico não desfaz efeitos e remove registros de incertezas."
+                )
+            if value["action"] == "respond":
+                return (
+                    f"Calendário {value['provider']}: responder ao convite como "
+                    f"{value['response']} ({'avisando' if value['notify'] else 'sem avisar'} o "
+                    "organizador). Só a sua resposta é alterada; com ETag, releitura e verificação "
+                    "posterior. Sem retry; resposta perdida é incerta."
                 )
             return (
                 f"Calendário {value['provider']}: {value['action']} no calendário principal. "
@@ -571,9 +591,12 @@ class ExternalCalendars:
                             "partial": result.get("partial") is True,
                         },
                     }
-                elif action in {"create", "update", "delete", "disconnect"}:
+                elif action in {"create", "update", "delete", "respond", "disconnect"}:
                     self._snapshots.pop(provider, None)
-                if action in {"create", "update", "delete"} and result.get("verified") is not True:
+                if (
+                    action in {"create", "update", "delete", "respond"}
+                    and result.get("verified") is not True
+                ):
                     raise ValueError("Efeito externo não verificado.")
                 data = self.journal()
                 expected = digest(data)

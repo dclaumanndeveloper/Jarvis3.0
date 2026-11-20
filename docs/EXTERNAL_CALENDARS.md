@@ -112,6 +112,36 @@ a salva desse provedor; para trocar uma conta já carregada, esqueça antes.
   cofre ou erro ao registrar resultado produzem recibo **incerto**, sem reenvio.
   Confira no provedor antes de preparar uma nova alteração.
 
+### Responder a convites (RSVP)
+
+Em eventos que **você recebeu** como convidado, a consulta mostra "Convite
+recebido · sua resposta: sem resposta / aceito / talvez / recusado" e botões para
+as outras respostas. É o mesmo ciclo **revisar → preparar aprovação → confirmar**,
+selecionando um evento de uma consulta confirmada e ainda válida.
+
+- **Só a sua resposta muda.** Nada de organizador, convidados, e-mails ou contatos é
+  lido para a tela nem alterado. No Google, o PATCH reenvia a lista de participantes
+  exatamente como foi lida, trocando apenas `responseStatus` da sua própria entrada
+  (o provedor exige a lista inteira); no Outlook usa as ações dedicadas
+  `accept`, `tentativelyAccept` e `decline`, sem comentário.
+- **Avisar o organizador é escolha explícita e começa desligada.** A revisão diz se
+  o pedido leva `sendUpdates=all`/`sendResponse=true` (aviso ao organizador) ou
+  `none`/`false`. Mesmo sem aviso, o provedor pode mostrar a sua resposta a ele.
+- **Quando não aparece:** eventos seus (organizador), cancelados, rascunhos, sem a
+  sua entrada de participante, com mais de 200 convidados ou com resposta
+  desconhecida. Também não responde se a conta é só de leitura, nem para repetir a
+  resposta que já está registrada.
+- **Versão e verificação:** como em alterar/excluir, há GET anterior igual ao
+  revisado, `If-Match` com a ETag (Google) e GET posterior comparando a nova resposta
+  e id/título/horário. Resposta perdida, recusada, divergente ou fora do formato é
+  recibo **incerto**, sem reenvio. A fila de consulta é invalidada ao responder.
+- **Ocorrências de séries:** a resposta vale para o item exatamente como a consulta o
+  listou (uma ocorrência expandida, no Google; o item listado, no Outlook). Não há
+  resposta "a todos os eventos da série", nem comentário, nem proposta de novo horário.
+- Histórico/auditoria registram só a ação `respond`, o estado e o ID remoto, nunca o
+  conteúdo. Versões anteriores do aplicativo podem rejeitar um histórico que já
+  contenha `respond`.
+
 Uma tombstone Google (`status=cancelled`, mesmo ID) também confirma exclusão.
 O modo somente leitura é imposto pelo Jarvis mesmo se um consentimento anterior
 fizer o provedor retornar escopos mais amplos; ele não reduz/revoga esses escopos
@@ -170,9 +200,12 @@ não valida login real, permissões da organização, comportamento do ETag Micr
 notificações do provedor, cofre nativo ou GUI Tauri. CI compila Rust Linux/Windows.
 Não foi criada conta/aplicativo OAuth nem consultada agenda pessoal para testar.
 
-Paridade permanece **parcial**: calendário principal e eventos simples, sem
-calendários secundários/compartilhados, sync/delta/webhooks, convites/RSVP,
-recorrência/all-day em escrita, serviço em background ou execução por modelos.
+Paridade permanece **parcial**: calendário principal, eventos simples e resposta a
+convites recebidos, sem calendários secundários/compartilhados, sync/delta/webhooks,
+convites criados pelo Jarvis (sem participantes), recorrência/all-day em escrita,
+serviço em background ou execução por modelos. O RSVP não foi exercido contra contas
+reais: os testes usam provedores sintéticos, e o comportamento real do `If-Match` do
+Graph e das notificações de cada provedor precisa de validação manual.
 
 Referências oficiais consultadas:
 
