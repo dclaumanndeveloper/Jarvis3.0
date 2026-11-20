@@ -577,3 +577,290 @@ class APITests(OfflineCase):
         self.assertEqual(code, 200)
         self.assertIn("descartadas", body["message"])
         self.assertGreaterEqual(self.confirm(approval)[0], 400)
+
+
+URL = "https://huggingface.co/org/repo/resolve/main/tiny.gguf?download=true&sig=SECRET"
+
+
+def serving(body, host="huggingface.co", total=None):
+    """A fake ``fetch``: streams ``body`` like the real downloader would."""
+    calls = []
+
+    def fetch(url, write, *, cancel, max_size, on_start=None):
+        calls.append(url)
+        if on_start:
+            on_start(len(body) if total is None else total, host)
+        for index in range(0, len(body), 1024):
+            if cancel.is_set():
+                raise InterruptedError()
+            write(body[index : index + 1024])
+        return {"size": len(body), "host": host, "hops": 0}
+
+    fetch.calls = calls
+    return fetch
+
+
+class DownloadServiceTests(OfflineCase):
+    def setUp(self):
+        super().setUp()
+        self.body = gguf_bytes(size=4096)
+
+    def build(self, fetch=None, **options):
+        models = service(self.root, fetch=fetch or serving(self.body), **options)
+        self.addCleanup(models.close)
+        return models
+
+    def run_download(self, models, **payload):
+        review = models.prepare("download", {"url": URL, **payload})
+        receipt = models(
+            proposal("gguf", "download", {k: review[k] for k in ("request_id", "payload_hash")})
+        )
+        return review, receipt
+
+    def finished(self, models):
+        self.join(models)
+        out = []
+        models.drain_audit(lambda summary, receipt: out.append((summary, receipt)))
+        return out
+
+    def test_the_review_shows_host_path_and_effect_hides_the_query_and_touches_no_network(self):
+        fetch = serving(self.body)
+        models = self.build(fetch)
+        review = models.prepare("download", {"url": URL})
+        preview = review["preview"]
+        self.assertEqual(
+            (preview["kind"], preview["host"], preview["name"], preview["has_query"]),
+            ("download", "huggingface.co", "tiny.gguf", True),
+        )
+        self.assertEqual(preview["path"], "/org/repo/resolve/main/tiny.gguf")
+        self.assertIn("redirecionar", preview["effect"])
+        self.assertIn("Sem SHA-256 esperado", preview["effect"])
+        self.assertNotIn("SECRET", json.dumps(preview))
+        summary = models.summary({k: review[k] for k in ("request_id", "payload_hash")})
+        self.assertNotIn("SECRET", summary)
+        self.assertIn("huggingface.co", summary)
+        self.assertEqual(fetch.calls, [])
+        self.assertFalse((self.root / "dados" / "models").exists())
+
+    def test_confirming_downloads_in_the_background_and_verifies_the_result(self):
+        fetch = serving(self.body)
+        models = self.build(fetch)
+        _, receipt = self.run_download(models)
+        self.assertEqual(receipt.state, EffectState.DISPATCHED)
+        done = self.finished(models)
+        self.assertEqual(fetch.calls, [URL])
+        target = self.root / "dados" / "models" / "tiny.gguf"
+        self.assertEqual(target.read_bytes(), self.body)
+        digest = hashlib.sha256(self.body).hexdigest()
+        self.assertEqual(models.status()["models"][0]["sha256"], digest)
+        job = models.status()["job"]
+        self.assertEqual(
+            (job["state"], job["kind"], job["host"], job["copied"]),
+            ("done", "download", "huggingface.co", len(self.body)),
+        )
+        self.assertEqual(len(done), 1)
+        self.assertEqual(done[0][1].state, EffectState.CONFIRMED)
+        self.assertIn("huggingface.co", done[0][1].message)
+        self.assertEqual(done[0][0], "Modelos GGUF: baixar tiny.gguf")
+        self.assertNotIn("SECRET", done[0][0] + done[0][1].message)
+        self.assertEqual(models.status()["partials"], [])
+
+    def test_a_matching_expected_sha256_is_reported_and_a_mismatch_installs_nothing(self):
+        digest = hashlib.sha256(self.body).hexdigest()
+        models = self.build()
+        self.run_download(models, sha256=digest.upper())
+        done = self.finished(models)
+        self.assertEqual(done[0][1].state, EffectState.CONFIRMED)
+        self.assertIn("Conferido com o SHA-256 informado", done[0][1].message)
+        other = self.build()
+        (self.root / "dados" / "models" / "tiny.gguf").unlink()
+        review, _ = self.run_download(other, name="outro.gguf", sha256="0" * 64)
+        self.assertIn("será comparado", review["preview"]["effect"])
+        done = self.finished(other)
+        self.assertEqual(done[0][1].state, EffectState.FAILED)
+        self.assertIn("não confere com o informado", done[0][1].message)
+        self.assertFalse((self.root / "dados" / "models" / "outro.gguf").exists())
+        self.assertEqual(other.status()["partials"], [])
+
+    def test_a_body_that_is_not_gguf_or_too_small_is_dropped(self):
+        for body, fragment in (
+            (b"<html>" + b"x" * 3000, "cabeçalho"),
+            (gguf_bytes(size=512), "tamanho"),
+        ):
+            models = service(
+                self.root / str(len(body)), fetch=serving(body, total=len(body) + 4096)
+            )
+            self.addCleanup(models.close)
+            self.run_download(models)
+            done = self.finished(models)
+            self.assertEqual(done[0][1].state, EffectState.FAILED, fragment)
+            self.assertEqual(models.status()["models"], [])
+            self.assertEqual(models.status()["partials"], [])
+
+    def test_provider_errors_disk_errors_and_free_space_are_short_failures_with_no_leftovers(self):
+        from unittest.mock import patch
+
+        from jarvis_core.gguf_download import DownloadError
+
+        def not_found(url, write, **options):
+            raise DownloadError("A fonte respondeu HTTP 404.")
+
+        models = self.build(not_found)
+        self.run_download(models)
+        done = self.finished(models)
+        self.assertEqual(
+            (done[0][1].state, done[0][1].message),
+            (EffectState.FAILED, "A fonte respondeu HTTP 404."),
+        )
+
+        disk = self.build()
+        with patch("jarvis_core.gguf_models.os.fsync", side_effect=OSError("/dev/sda secret")):
+            self.run_download(disk, name="b.gguf")
+            done = self.finished(disk)
+        self.assertEqual(done[0][1].state, EffectState.FAILED)
+        self.assertNotIn("secret", done[0][1].message)
+
+        small = self.build()
+        review = small.prepare("download", {"url": URL, "name": "c.gguf"})
+        small._free = lambda: 10
+        receipt = small(
+            proposal("gguf", "download", {k: review[k] for k in ("request_id", "payload_hash")})
+        )
+        self.assertEqual(receipt.state, EffectState.DISPATCHED)
+        done = self.finished(small)
+        self.assertIn("Espaço livre insuficiente", done[0][1].message)
+        for item in (models, disk, small):
+            self.assertEqual(item.status()["partials"], [])
+            self.assertEqual(item.status()["models"], [])
+
+    def test_cancelling_a_download_removes_the_partial_file(self):
+        started = threading.Event()
+
+        def waiting(url, write, *, cancel, max_size, on_start=None):
+            on_start(8192, "huggingface.co")
+            write(self.body[:1024])
+            started.set()
+            if not cancel.wait(5):
+                raise AssertionError("never cancelled")
+            raise InterruptedError()
+
+        models = self.build(waiting)
+        self.run_download(models)
+        self.assertTrue(started.wait(5))
+        self.assertEqual(models.status()["job"]["state"], "running")
+        with self.assertRaisesRegex(GGUFError, "andamento"):
+            models.prepare("download", {"url": URL, "name": "x.gguf"})
+        models.discard()
+        done = self.finished(models)
+        self.assertEqual(models.status()["job"]["state"], "cancelled")
+        self.assertEqual(done[0][1].state, EffectState.FAILED)
+        self.assertIn("cancelado", done[0][1].message)
+        self.assertEqual(list((self.root / "dados" / "models").iterdir()), [])
+
+    def test_prepare_refuses_bad_urls_hashes_names_and_collisions_before_any_review(self):
+        models = self.build()
+        for payload in (
+            {"url": "http://huggingface.co/a.gguf"},
+            {"url": "https://user:pw@huggingface.co/a.gguf"},
+            {"url": "https://127.0.0.1/a.gguf"},
+            {"url": ""},
+            {"url": None},
+            {},
+            {"url": "https://huggingface.co/a.bin"},
+            {"url": "https://huggingface.co/"},
+            {"url": URL, "sha256": "xyz"},
+            {"url": URL, "sha256": "a" * 63},
+            {"url": URL, "sha256": 5},
+            {"url": URL, "name": "../x.gguf"},
+            {"url": URL, "name": "con.gguf"},
+            {"url": URL, "extra": 1},
+        ):
+            with self.assertRaises(GGUFError, msg=str(payload)[:50]):
+                models.prepare("download", payload)
+        self.assertEqual(models._pending, {})
+        self.assertEqual(
+            models.prepare("download", {"url": "https://h.example.com/a.bin", "name": "ok.gguf"})[
+                "preview"
+            ]["name"],
+            "ok.gguf",
+        )
+        self.run_download(models)
+        self.finished(models)
+        for name in ("tiny.gguf", "TINY.GGUF".lower()):
+            with self.assertRaisesRegex(GGUFError, "Já existe"):
+                models.prepare("download", {"url": URL, "name": name})
+        tight = service(self.root / "t", fetch=serving(self.body), margin=1 << 60)
+        self.addCleanup(tight.close)
+        with self.assertRaisesRegex(GGUFError, "Espaço livre insuficiente"):
+            tight.prepare("download", {"url": URL})
+
+    def test_a_confirmation_is_single_use_and_a_name_taken_meanwhile_is_not_overwritten(self):
+        fetch = serving(self.body)
+        models = self.build(fetch)
+        review, first = self.run_download(models)
+        self.finished(models)
+        again = models(
+            proposal("gguf", "download", {k: review[k] for k in ("request_id", "payload_hash")})
+        )
+        self.assertEqual(again.state, EffectState.FAILED)
+        self.assertEqual(len(fetch.calls), 1)
+        other = self.build(serving(self.body))
+        pending = other.prepare("download", {"url": URL, "name": "novo.gguf"})
+        folder = self.root / "dados" / "models"
+        (folder / "novo.gguf").write_bytes(b"outro")
+        receipt = other(
+            proposal("gguf", "download", {k: pending[k] for k in ("request_id", "payload_hash")})
+        )
+        self.assertEqual(receipt.state, EffectState.FAILED)
+        self.assertEqual((folder / "novo.gguf").read_bytes(), b"outro")
+
+    def test_end_to_end_through_the_real_downloader_and_a_hugging_face_style_chain(self):
+        from functools import partial
+
+        from jarvis_core.gguf_download import download
+        from test_gguf_download import FakeResponse, Network, redirect
+
+        cdn = "https://us.aws.cdn.hf.co/xet-bridge-us/abc/def?sig=SECRET"
+        network = Network(
+            {
+                ("huggingface.co", "/org/repo/resolve/main/tiny.gguf"): redirect(
+                    "/org/repo/moved/tiny.gguf", 307
+                ),
+                ("huggingface.co", "/org/repo/moved/tiny.gguf"): redirect(cdn),
+                ("us.aws.cdn.hf.co", "/xet-bridge-us/abc/def?sig=SECRET"): FakeResponse(
+                    200, {"Content-Length": str(len(self.body))}, self.body
+                ),
+            }
+        )
+        models = self.build(partial(download, connect=network.connect, resolve=network.resolve))
+        review = models.prepare(
+            "download", {"url": "https://huggingface.co/org/repo/resolve/main/tiny.gguf"}
+        )
+        receipt = models(
+            proposal("gguf", "download", {k: review[k] for k in ("request_id", "payload_hash")})
+        )
+        self.assertEqual(receipt.state, EffectState.DISPATCHED)
+        done = self.finished(models)
+        self.assertEqual(done[0][1].state, EffectState.CONFIRMED)
+        self.assertIn("us.aws.cdn.hf.co", done[0][1].message)
+        self.assertNotIn("SECRET", done[0][1].message)
+        self.assertEqual((self.root / "dados" / "models" / "tiny.gguf").read_bytes(), self.body)
+        self.assertEqual(
+            network.connected, ["huggingface.co", "huggingface.co", "us.aws.cdn.hf.co"]
+        )
+
+
+class DownloadAPITests(APITests):
+    """The same HTTP surface, for the download action (no network: only reviews)."""
+
+    def test_the_download_review_is_a_200_and_bad_addresses_are_422(self):
+        code, review = self.request("/v1/gguf/preview", {"action": "download", "url": URL})
+        self.assertEqual((code, review["preview"]["kind"]), (200, "download"))
+        self.assertNotIn("SECRET", json.dumps(review))
+        for url in (
+            "http://huggingface.co/a.gguf",
+            "https://127.0.0.1/a.gguf",
+            "https://huggingface.co/a.bin",
+        ):
+            code, body = self.request("/v1/gguf/preview", {"action": "download", "url": url})
+            self.assertEqual((code, body["error"]), (422, "invalid_gguf_review"), url)
