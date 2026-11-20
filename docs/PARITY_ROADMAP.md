@@ -1,0 +1,67 @@
+# Roteiro para a paridade funcional completa
+
+Este roteiro transforma as lacunas do [inventário de paridade](CAPABILITY_PARITY.md) em fases pequenas e
+verificáveis. Ele **não** substitui o inventário: o inventário diz o que existe; este documento diz o que falta e em
+que ordem. Cada fase é uma ou mais entregas pequenas, seguindo o [AGENTS.md](../AGENTS.md) e o
+[roteiro de capacidade nova](NEW_CAPABILITY.md).
+
+## O que "paridade total" significa aqui
+
+**Paridade funcional completa dentro dos invariantes do projeto.** Cada capacidade do 2.0 é reproduzida com as
+regras do 3.0: modelo, conversa, documento e conteúdo externo são dados não confiáveis; efeito externo exige
+proposta, confirmação de uso único, executor, recibo e auditoria; nada executa sozinho. O que o 2.0 fazia **sem
+pedir** passa a **pedir**, e o inventário registra a diferença. Não é cópia de código nem de acoplamento do 2.0.
+
+Decisões do dono do projeto que definem o escopo:
+
+| Decisão | Resultado |
+| --- | --- |
+| Autonomia (agentes de vários passos, ação autônoma, câmera contínua, gestos, plugins escolhidos pela IA) | Reproduzir **com cada etapa revisada**; câmera contínua e gestos só opt-in, com limite de tempo e indicador visível. O `AGENTS.md` não muda |
+| Terceiros e dados do sistema (tempo de tela, Telegram, calendários compartilhados/RSVP, edição Dev com nuvem, plugins por voz) | Construir **todos**, opt-in, com as salvaguardas de cada fase |
+| Voz e interface | Incluir os motores **locais** (Vosk, faster-whisper, locutor, reuniões com locutores, janelas múltiplas). **Edge TTS fica de fora** (enviaria o texto à Microsoft). O HUD PyQt não volta: o equivalente é a interface Tauri |
+| Φ, relatórios fenomenológicos, reflexões existenciais, estado emocional | Implementar **só como indicadores rotulados** de heurística de uso, sem afirmar consciência, experiência ou sentimento |
+
+## Regras que valem para todas as fases
+
+1. Nada executa, envia, grava ou monitora **ao iniciar** ou sozinho. Tudo opt-in, revisável e cancelável.
+2. Persistência nova: contrato (formato, limites, compatibilidade), revisão do backup e teste de restauração.
+3. Rede: hosts fixos, HTTPS, sem redirecionamento não conferido, tamanho e prazo limitados, e a revisão mostra o que sai.
+4. Conteúdo de terceiros (mensagens, convites, páginas, saída de modelo) **nunca** é autorização.
+5. Testes sem modelo, rede ou hardware reais; mutações nas garantias de segurança; e o que **não** foi validado fica escrito.
+6. Cada entrega atualiza o inventário com estado honesto, o índice do README e o roteiro de validação.
+
+## Fases
+
+Ordem pensada para entregar valor cedo e deixar as fases de maior risco para depois de a base estar validada.
+
+| Fase | Conteúdo | Salvaguardas principais | Critério de concluído |
+| --- | --- | --- | --- |
+| **1. Tempo de tela** | Tempo por aplicativo, só Windows | Opt-in; **só o nome do aplicativo, nunca o título da janela**; agregado por dia; sob consulta; apagar tudo com um clique; sem envio | Consulta, apagar e desligar cobertas; contrato do arquivo e backup |
+| **2. Telegram completo** | Recorrência com autorização que sobrevive a reinício, leitura de mensagens, comandos pelo bot, grupos, anexos, diagnóstico do canal | Autorização limitada (prazo e número de envios); mensagens recebidas são **dado não confiável**; comando pelo bot só cria **proposta que você confirma no app**; lista de chats permitidos | Nenhuma mensagem recebida executa algo; recorrência respeita o teto; diagnóstico sem expor o token |
+| **3. Calendários completos** | Compartilhados e secundários, sincronização, RSVP, edição de séries | Revisão do convite/resposta exatos; escrita só com confirmação; conflito não sobrescreve | Cada efeito tem recibo; reconciliação somente leitura |
+| **4. Modo Desenvolvedor completo** | Edição com IA em nuvem; outros tipos de arquivo | Revisão do **conteúdo exato** enviado ao provedor, por arquivo, com aviso de que sai do computador; sem chave no log; limites de tamanho | Nada é enviado sem revisão; resposta do modelo continua dado |
+| **5. IA em todas as capacidades** | Perfis de IA em pesquisa, reuniões, visão e embeddings; roteamento e escolha de ferramentas **propostos**; composição de provedores | Cada uso de nuvem revisado; roteamento só **sugere**; sem fallback silencioso | Perfil escolhido é o usado; recusa de nuvem onde envia dado sensível |
+| **6. Voz completa** | Vosk, faster-whisper, locutor, reuniões com locutores, ditado, lembretes por voz, plugins por voz | Motores locais e opcionais; áudio nunca persistido sem pedido; plugin por voz só se **já aprovado** e com confirmação por clique; locutor como rótulo local, nunca identificação | Cada motor trocável sem mudar o contrato; nada executa por voz sem confirmação |
+| **7. Agentes revisados** | Agente de vários passos, "ação autônoma", monitor de logs, aprendizado e plugins escolhidos pela IA, tudo como **propostas** | Cada passo é uma proposta; teto de passos e de tempo; plano visível antes de começar; cancelável; saída de modelo é dado | Nenhum passo executa sem confirmação; interrupção vira `uncertain` e nunca é repetida |
+| **8. Rotinas e histórico** | Rotinas gravadas e por evento, planos com vários comandos, histórico unificado de execução, desfazer das ações dos painéis | Regra por evento só **sugere** na caixa de entrada; desfazer sempre como proposta | Histórico único consultável; reversão revisada |
+| **9. Observabilidade** | Latência por estágio do turno, status dos circuit breakers, monitor dos próprios logs | Só duração e contagem, sem conteúdo; sob consulta | Relatório por estágio; logs sem dado pessoal |
+| **10. Visão avançada** | Gestos, captura contínua opt-in, seleção automática de janela | Indicador sempre visível, limite de tempo, nada gravado; **identificação facial depende de decisão própria** (ver abaixo) | Parada imediata; nenhum quadro persistido |
+| **11. Cognição como indicadores** | "Índice de integração", relatório de estado operacional e reflexões, **rotulados como heurística de uso** | Texto que nunca afirma consciência; fórmula e limites mostrados; sob consulta; sem persistir estado emocional | Cada número explica como é calculado |
+| **12. Interface e utilitários** | Janelas múltiplas e painel de várias telas, atualização do aplicativo, instalador de modelos, plugins com sandbox real | Atualização com verificação de assinatura e revisão; sandbox com limite de arquivos e rede | Atualização nunca instala sem confirmação; plugin malicioso de teste é contido |
+| **13. Dados e perfis** | Importador de dados do 2.0, formatos de backup restantes, autenticação e troca de identidade em perfis | Importação revisada, só leitura da origem; senha nunca em texto | Roundtrip com dados sintéticos do 2.0 |
+| **14. Validação real e fechamento** | Roteiro de [VALIDATION.md](VALIDATION.md) executado em Windows com hardware e modelos reais; inventário final | Resultados reais substituem as ressalvas | Cada linha do inventário com estado verificado |
+
+## O que ainda precisa de decisão ou de você
+
+- **Identificação facial** (Fase 10): é dado biométrico sensível. Não está no escopo aprovado: antes de qualquer código
+  é preciso decidir se entra, com que base e com que salvaguardas (cadastro local por consentimento, sem nuvem).
+- **Validação real (Fase 14)**: exige o seu Windows, o runner do GitHub Actions liberado e hardware/modelos reais. O CI
+  está parado por falta de runner; sem ele os gates de Linux e Windows não rodam.
+- **Fases 5, 6 e 12** acrescentam dependências (motores de voz, atualizador): cada uma exige revisão do diff e das
+  versões fixadas, e nada é baixado como consequência de build ou teste.
+
+## Estado
+
+Fases 1 a 14 **não iniciadas** neste roteiro; o que já existe (olho de Deus, GGUF e servidor llama.cpp, mapa de memória,
+desfazer em pilha, calibração do microfone, identidade e indicadores, modo Desenvolvedor local) está no inventário. A
+cada fase concluída este quadro é atualizado.

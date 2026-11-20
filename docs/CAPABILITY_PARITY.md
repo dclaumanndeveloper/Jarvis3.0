@@ -5,6 +5,9 @@ Jarvis 2.0. Uma capacidade não é considerada removida por ainda não existir n
 3.0; ela fica marcada como **não migrada** até haver uma decisão de produto
 explícita.
 
+O que falta para a paridade completa, em fases e com as decisões de escopo já tomadas, está no
+[roteiro de paridade](PARITY_ROADMAP.md).
+
 ## Legenda
 
 - **Migrada**: existe alternativa no 3.0 com contrato e testes relevantes.
