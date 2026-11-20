@@ -17,6 +17,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
 from .calendar_providers import NoRedirect
+from .telegram_file import read_checked
 
 API = "https://api.telegram.org/bot"
 TOKEN = re.compile(r"\d{6,12}:[A-Za-z0-9_-]{30,50}")
@@ -109,6 +110,52 @@ def call(token, method, payload, *, opener=None):
         raise OSError("Telegram")
     result = value.get("result")
     if not isinstance(result, list if listing else dict):
+        raise OSError("Telegram")
+    return result
+
+
+def _upload_name(name):
+    """A header-safe file name: no quotes, line breaks or control characters."""
+    clean = "".join(c for c in str(name) if c.isprintable() and c not in '"\\/;')
+    return clean[:120] or "arquivo"
+
+
+def send_document(token, chat_id, name, data, *, opener=None):
+    """One multipart upload to the fixed host; nothing but the file and the chat id goes out."""
+    boundary = "jarvis" + os.urandom(12).hex()
+    head = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n{chat_id}\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="disable_content_type_detection"'
+        f"\r\n\r\ntrue\r\n--{boundary}\r\nContent-Disposition: form-data; "
+        f'name="document"; filename="{_upload_name(name)}"\r\n'
+        "Content-Type: application/octet-stream\r\n\r\n"
+    ).encode()
+    body = head + data + f"\r\n--{boundary}--\r\n".encode()
+    request = Request(
+        API + token + "/sendDocument",
+        data=body,
+        headers={
+            "Content-Type": "multipart/form-data; boundary=" + boundary,
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    opener = opener or build_opener(NoRedirect())
+    try:
+        with opener.open(request, timeout=40) as response:
+            raw = response.read(65537)
+    except HTTPError as error:
+        with error:
+            if 400 <= error.code < 500 and error.code != 429:
+                raise Refused("rejected") from None
+            raise OSError("Telegram") from None
+    except URLError as error:
+        if isinstance(error.reason, (socket.gaierror, ConnectionRefusedError)):
+            raise Refused("offline") from None
+        raise OSError("Telegram") from None
+    value = json.loads(raw) if len(raw) <= 65536 else None
+    result = value.get("result") if isinstance(value, dict) and value.get("ok") is True else None
+    if not isinstance(result, dict):
         raise OSError("Telegram")
     return result
 
@@ -223,7 +270,7 @@ def diagnose(token, chat_id, http):
     }
 
 
-def operate(value, *, vault=None, http=call):
+def operate(value, *, vault=None, http=call, upload=send_document):
     if not isinstance(value, dict) or not isinstance(value.get("workspace"), str):
         raise ValueError("Pedido inválido.")
     action, name = value.get("action"), service(value["workspace"])
@@ -275,6 +322,26 @@ def operate(value, *, vault=None, http=call):
         secret = load(vault or backend(), name)
         result = read_messages(secret["token"], secret["chat_id"], offset, http)
         return {"ok": True, **result, "chat": mask(secret["chat_id"])}
+    if action == "send_document" and set(value) == {"workspace", "action", "path", "sha256"}:
+        if not isinstance(value["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", value["sha256"]):
+            raise ValueError("Pedido inválido.")
+        try:
+            data, facts = read_checked(value["path"], value["workspace"])
+        except ValueError:
+            raise Refused("changed") from None
+        if facts["sha256"] != value["sha256"]:
+            raise Refused("changed")  # the file is not the one that was reviewed
+        secret = load(vault or backend(), name)
+        _STATE["applied"] = True
+        try:
+            result = upload(secret["token"], secret["chat_id"], facts["name"], data)
+        except Refused:
+            _STATE["applied"] = False
+            raise
+        identifier = result.get("message_id")
+        if type(identifier) is not int or identifier <= 0 or not isinstance(result.get("document"), dict):
+            raise OSError("Telegram")
+        return {"ok": True, "message_id": identifier, "chat": mask(secret["chat_id"])}
     if action == "send" and set(value) == {"workspace", "action", "text"}:
         if not valid_text(value["text"]):
             raise ValueError("Pedido inválido.")

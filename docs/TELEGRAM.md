@@ -219,6 +219,26 @@ autoriza nada: o Telegram só *dita*, quem decide é você, no app.
 - Texto que não for um comando reconhecido segue como qualquer mensagem digitada
   (por exemplo, para a IA local, se você a usar) e só depois do seu envio.
 
+## Envio de arquivo
+
+"Revisar envio do arquivo" aceita **um caminho completo por confirmação**: nada é
+procurado, listado nem enviado em lote.
+
+- **Revisão:** mostra caminho, nome, tamanho e **SHA-256** do conteúdo, e avisa que
+  o conteúdo sai do computador e fica no chat, de onde o Jarvis não o apaga.
+- **Conteúdo conferido:** na confirmação o worker lê o arquivo de novo, calcula o
+  hash dos mesmos bytes que envia e **recusa** se diferir do revisado (arquivo
+  trocado, removido ou que passou a ser proibido). Nada é enviado nesse caso.
+- **Limites:** arquivo comum (sem links nem `..` no caminho), de 1 byte a **5 MB**,
+  de tipo `txt md csv pdf png jpg jpeg gif webp docx xlsx pptx odt ods zip`. Nada da
+  **pasta de dados do Jarvis** (bancos, auditoria, configuração) e nenhum nome ou
+  pasta que lembre segredo (`.env`, chaves, senha, token, credenciais…).
+- **Envio:** um `sendDocument` multipart ao host fixo, só com o arquivo e o ID do
+  chat; nome do arquivo sem aspas nem quebras de linha. Prazo de 60 s; resposta
+  perdida ou fora do formato é `uncertain` e **nunca** reenviada.
+- **Auditoria:** recibo `confirmed` com identificador da mensagem, tamanho e os
+  12 primeiros caracteres do hash; **nunca** caminho, nome ou conteúdo.
+
 ## Limitações
 
 - O envio automático cobre só pendências novas da caixa de entrada e só com o
@@ -227,8 +247,8 @@ autoriza nada: o Telegram só *dita*, quem decide é você, no app.
   autorização comum e diariamente numa persistente, no fuso do computador, e não
   inclui clima, cotações nem outras fontes externas.
 - Alertas de conexão ou erro do próprio Jarvis não são encaminhados.
-- Um bot e um chat por projeto; sem grupos por nome, anexos, formatação ou
-  mensagens livres digitadas.
+- Um bot e um chat por projeto; sem grupos por nome, formatação ou mensagens
+  livres digitadas. Anexos só como um arquivo por vez, nos limites acima.
 - O diagnóstico do canal e a leitura de mensagens são só leitura (ver acima); fora
   deles, a recusa informa as causas prováveis, mas o Jarvis não repassa a
   resposta bruta do Telegram. Comandos pelo bot são ditados e confirmados no app (copiar para a conversa); não há execução nem resposta automática.

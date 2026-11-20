@@ -2,20 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal } from "./core";
 
-type Action = "connect" | "disconnect" | "send_test" | "send_briefing" | "authorize" | "diagnose" | "read_messages";
+type Action = "connect" | "disconnect" | "send_test" | "send_briefing" | "authorize" | "diagnose" | "read_messages" | "send_file";
 type Kind = "manual" | "page_monitor" | "task";
 type Auto = { state: string; armed: boolean; persistent: boolean; resumed: boolean; until: number; remaining: number; sent: number; kinds: Kind[]; briefing: { due: number; state: string } | null };
 type Diagnosis = { bot_username: string; chat_reachable: boolean; chat_kind: string | null; bot_status: string | null; can_post: boolean | null; webhook: boolean | null; pending_updates: number | null; hints: string[] };
 type Status = { connection: "unknown" | "connected" | "absent"; chat: string; pending: number; auto: Auto; diagnosis: Diagnosis | null; messages: { id: number; date: number; text: string }[]; messages_ignored: number };
-type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: Action; chat?: string; token?: string; text?: string; hours?: number; persist_days?: number | null; kinds?: Kind[]; briefing_at?: string | null; time_zone?: string | null; effect: string } };
-const actions: Record<Action, string> = { connect: "Conectar bot", disconnect: "Esquecer conexão", send_test: "Enviar mensagem de teste", send_briefing: "Enviar resumo local", authorize: "Autorizar envio automático", diagnose: "Diagnosticar o canal", read_messages: "Ler mensagens recebidas" };
+type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: Action; chat?: string; token?: string; text?: string; file?: { path: string; name: string; size: number; sha256: string }; hours?: number; persist_days?: number | null; kinds?: Kind[]; briefing_at?: string | null; time_zone?: string | null; effect: string } };
+const actions: Record<Action, string> = { connect: "Conectar bot", disconnect: "Esquecer conexão", send_test: "Enviar mensagem de teste", send_briefing: "Enviar resumo local", authorize: "Autorizar envio automático", diagnose: "Diagnosticar o canal", read_messages: "Ler mensagens recebidas", send_file: "Enviar arquivo" };
 const kindLabels: Record<Kind, string> = { manual: "Lembretes da agenda e itens manuais", page_monitor: "Alertas de monitoramento de páginas", task: "Prazos de tarefas" };
 const autoStates: Record<string, string> = { idle: "Sem autorização", armed: "Autorizado", stopped: "Parado", expired: "Período concluído", exhausted: "Limite de mensagens atingido", completed: "Concluído", uncertain: "Encerrado por resultado incerto" };
 const connections = { unknown: "Não consultada nesta sessão", connected: "Conexão guardada no cofre", absent: "Sem conexão guardada" };
 
 export function Telegram({ projectId, onUseText }: { projectId: string; onUseText?: (text: string) => void }) {
   const [status, setStatus] = useState<Status | null>(null);
-  const [token, setToken] = useState(""), [chatId, setChatId] = useState("");
+  const [token, setToken] = useState(""), [chatId, setChatId] = useState(""), [filePath, setFilePath] = useState("");
   const [hours, setHours] = useState(24), [persistDays, setPersistDays] = useState(0), [kinds, setKinds] = useState<Kind[]>([]);
   const [briefing, setBriefing] = useState(false), [briefingAt, setBriefingAt] = useState("08:00");
   const briefingStates: Record<string, string> = { pending: "agendado", sending: "enviando", sent: "enviado", missed: "perdido" };
@@ -68,6 +68,12 @@ export function Telegram({ projectId, onUseText }: { projectId: string; onUseTex
       <ul>{status.messages.map(message => <li key={message.id}><small>{new Date(message.date * 1000).toLocaleString()}</small><blockquote><pre className="note-content">{message.text}</pre></blockquote>{onUseText && <button type="button" className="secondary small" onClick={() => onUseText(message.text)}>Copiar para a conversa (sem enviar)</button>}</li>)}</ul>
       {onUseText && <p>Para usar uma mensagem como comando, copie-a para a Conversa: ela só é enviada se você enviar, e qualquer ação ainda pede o cartão de confirmação no app. O Jarvis nunca responde ao Telegram sozinho.</p>}
       <button className="secondary" disabled={busy} onClick={() => void run(async () => { const next = await api<Status>("messages_clear"); if (mounted.current) { setStatus(next); setNotice("Mensagens recebidas esquecidas."); } })}>Esquecer mensagens lidas</button></div>}
+    <details><summary>Enviar um arquivo ao chat</summary>
+      <p>Um arquivo por confirmação, até 5 MB, de tipo comum de documento ou imagem (txt, md, csv, pdf, png, jpg, gif, webp, docx, xlsx, pptx, odt, ods, zip). O conteúdo sai do computador e fica no chat; a revisão mostra o caminho, o tamanho e o SHA-256, e se o arquivo mudar antes da confirmação nada é enviado. Arquivos da pasta de dados do Jarvis e com nome de segredo são recusados.</p>
+      <fieldset disabled={blocked || status?.connection !== "connected"}><legend>Arquivo</legend><label>Caminho completo do arquivo<input value={filePath} maxLength={500} autoComplete="off" onChange={event => setFilePath(event.target.value)} /></label>
+        <button disabled={!filePath.trim()} onClick={() => void prepare("send_file", { path: filePath })}>Revisar envio do arquivo</button></fieldset>
+      {status?.connection !== "connected" && <p>Conecte o bot ou consulte a conexão guardada para enviar arquivos.</p>}
+    </details>
     <details><summary>Conectar ou substituir o bot</summary><p>Crie um bot no BotFather do Telegram, envie uma mensagem a ele e informe o token e o ID numérico do seu chat. O token é validado no Telegram e guardado só no cofre do Windows/macOS/Secret Service, por projeto; nunca em arquivo, backup ou histórico. Sem cofre disponível, a conexão é recusada.</p>
       <fieldset disabled={blocked}><legend>Bot e chat</legend><label>Token do bot<input type="password" value={token} maxLength={80} autoComplete="new-password" onChange={event => setToken(event.target.value)} /></label><label>ID numérico do chat<input value={chatId} maxLength={21} inputMode="numeric" autoComplete="off" onChange={event => setChatId(event.target.value)} /></label>
         <button disabled={!token.trim() || !chatId.trim()} onClick={() => void prepare("connect", { token, chat_id: chatId })}>Revisar conexão do bot</button></fieldset>
@@ -89,6 +95,7 @@ export function Telegram({ projectId, onUseText }: { projectId: string; onUseTex
     {review && <div className="proposal" aria-label="Revisão do Telegram"><h3>{actions[review.preview.action]}</h3>
       {review.preview.chat && <p>Chat: {review.preview.chat}{review.preview.token ? ` · token ${review.preview.token}` : ""}</p>}
       {review.preview.text && <pre className="note-content">{review.preview.text}</pre>}
+      {review.preview.file && <ul aria-label="Arquivo revisado"><li>Arquivo: {review.preview.file.name}</li><li>Caminho: {review.preview.file.path}</li><li>Tamanho: {review.preview.file.size.toLocaleString()} bytes</li><li>SHA-256: <code>{review.preview.file.sha256}</code></li></ul>}
       {review.preview.briefing_at && <p>Resumo do dia às {review.preview.briefing_at} ({review.preview.time_zone})</p>}
       {review.preview.kinds && <p>Origens: {review.preview.kinds.map(kind => kindLabels[kind]).join("; ")} · duração {review.preview.hours} h</p>}
       <p>{review.preview.effect}</p>
