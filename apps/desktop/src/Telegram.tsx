@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal } from "./core";
 
-type Action = "connect" | "disconnect" | "send_test" | "send_briefing" | "authorize";
+type Action = "connect" | "disconnect" | "send_test" | "send_briefing" | "authorize" | "diagnose";
 type Kind = "manual" | "page_monitor" | "task";
 type Auto = { state: string; armed: boolean; until: number; remaining: number; sent: number; kinds: Kind[]; briefing: { due: number; state: string } | null };
-type Status = { connection: "unknown" | "connected" | "absent"; chat: string; pending: number; auto: Auto };
+type Diagnosis = { bot_username: string; chat_reachable: boolean; chat_kind: string | null; bot_status: string | null; can_post: boolean | null; webhook: boolean | null; pending_updates: number | null; hints: string[] };
+type Status = { connection: "unknown" | "connected" | "absent"; chat: string; pending: number; auto: Auto; diagnosis: Diagnosis | null };
 type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: Action; chat?: string; token?: string; text?: string; hours?: number; kinds?: Kind[]; briefing_at?: string | null; time_zone?: string | null; effect: string } };
-const actions: Record<Action, string> = { connect: "Conectar bot", disconnect: "Esquecer conexão", send_test: "Enviar mensagem de teste", send_briefing: "Enviar resumo local", authorize: "Autorizar envio automático" };
+const actions: Record<Action, string> = { connect: "Conectar bot", disconnect: "Esquecer conexão", send_test: "Enviar mensagem de teste", send_briefing: "Enviar resumo local", authorize: "Autorizar envio automático", diagnose: "Diagnosticar o canal" };
 const kindLabels: Record<Kind, string> = { manual: "Lembretes da agenda e itens manuais", page_monitor: "Alertas de monitoramento de páginas", task: "Prazos de tarefas" };
 const autoStates: Record<string, string> = { idle: "Sem autorização", armed: "Autorizado", stopped: "Parado", expired: "Período concluído", exhausted: "Limite de mensagens atingido", completed: "Concluído", uncertain: "Encerrado por resultado incerto" };
 const connections = { unknown: "Não consultada nesta sessão", connected: "Conexão guardada no cofre", absent: "Sem conexão guardada" };
@@ -60,7 +61,8 @@ export function Telegram({ projectId }: { projectId: string }) {
     <h2>Telegram</h2>
     <p>Envio opcional do resumo local para um chat seu, por um bot que você cria. Nada é consultado ou enviado ao abrir; conectar e cada mensagem precisam de revisão e confirmação. Não há envio automático nem leitura de mensagens.</p>
     <h3>{status ? connections[status.connection] : "Consultando estado local…"}{status?.chat ? ` · chat ${status.chat}` : ""}</h3>
-    <div className="row-actions"><button className="secondary" disabled={blocked} onClick={() => void run(async () => { const next = await api<Status>("check"); if (mounted.current) setStatus(next); })}>Consultar conexão no cofre</button><button disabled={blocked} onClick={() => void prepare("send_test")}>Revisar mensagem de teste</button><button disabled={blocked} onClick={() => void prepare("send_briefing")}>Revisar envio do resumo local</button><button className="danger" disabled={blocked} onClick={() => void prepare("disconnect")}>Revisar esquecimento da conexão</button></div>
+    <div className="row-actions"><button className="secondary" disabled={blocked} onClick={() => void run(async () => { const next = await api<Status>("check"); if (mounted.current) setStatus(next); })}>Consultar conexão no cofre</button><button disabled={blocked} onClick={() => void prepare("send_test")}>Revisar mensagem de teste</button><button disabled={blocked} onClick={() => void prepare("send_briefing")}>Revisar envio do resumo local</button><button className="secondary" disabled={blocked || status?.connection !== "connected"} onClick={() => void prepare("diagnose")}>Revisar diagnóstico do canal</button><button className="danger" disabled={blocked} onClick={() => void prepare("disconnect")}>Revisar esquecimento da conexão</button></div>
+    {status?.diagnosis && <div role="status" aria-label="Diagnóstico do canal"><h3>Diagnóstico do canal (nesta sessão)</h3><ul>{status.diagnosis.hints.map(hint => <li key={hint}>{hint}</li>)}{status.diagnosis.pending_updates !== null && <li>Atualizações pendentes no bot: {status.diagnosis.pending_updates}</li>}</ul></div>}
     <details><summary>Conectar ou substituir o bot</summary><p>Crie um bot no BotFather do Telegram, envie uma mensagem a ele e informe o token e o ID numérico do seu chat. O token é validado no Telegram e guardado só no cofre do Windows/macOS/Secret Service, por projeto; nunca em arquivo, backup ou histórico. Sem cofre disponível, a conexão é recusada.</p>
       <fieldset disabled={blocked}><legend>Bot e chat</legend><label>Token do bot<input type="password" value={token} maxLength={80} autoComplete="new-password" onChange={event => setToken(event.target.value)} /></label><label>ID numérico do chat<input value={chatId} maxLength={21} inputMode="numeric" autoComplete="off" onChange={event => setChatId(event.target.value)} /></label>
         <button disabled={!token.trim() || !chatId.trim()} onClick={() => void prepare("connect", { token, chat_id: chatId })}>Revisar conexão do bot</button></fieldset>
@@ -87,7 +89,7 @@ export function Telegram({ projectId }: { projectId: string }) {
       {!approval && <button disabled={busy || expired || uncertain} onClick={() => void run(async () => { const next = await api<NoteProposal>("propose", { request_id: review.request_id, payload_hash: review.payload_hash }); if (mounted.current) setApproval(next); })}>Preparar confirmação</button>}
       {approval && <><p>{approval.summary}</p><button className={review.preview.action === "disconnect" ? "danger" : ""} disabled={busy || expired || uncertain} onClick={() => void run(async () => {
         try { const receipt = await confirmNote(approval.approval_id); if (!mounted.current) return; setNotice(`${receipt.state === "confirmed" ? "Confirmado" : receipt.state === "failed" ? "Não concluído" : "Incerto"}: ${receipt.message}`); setReview(null); setApproval(null); await refresh(); }
-        catch { if (mounted.current) { setUncertain(true); setNotice("Resposta perdida: a mensagem pode ter sido enviada. Confira o chat antes de repetir; essa confirmação não será reenviada."); } }
+        catch { if (mounted.current) { setUncertain(true); setNotice("Resposta perdida: a operação pode ter sido executada. Confira o chat antes de repetir; essa confirmação não será reenviada."); } }
       })}>Confirmar somente esta operação no Telegram</button></>}
     </div>}
     {(pending || uncertain) && <div className="row-actions"><button className="secondary" disabled={busy} onClick={() => void discard()}>Descartar revisão do Telegram</button></div>}
