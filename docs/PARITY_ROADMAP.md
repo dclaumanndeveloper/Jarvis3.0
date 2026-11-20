@@ -62,6 +62,6 @@ Ordem pensada para entregar valor cedo e deixar as fases de maior risco para dep
 
 ## Estado
 
-Fase **1 (tempo de tela) concluída** no código e nos testes do Linux, **sem validação no Windows**; fase **2 (Telegram) em andamento**: entregues o diagnóstico do canal (2a), a recorrência persistente (2b) a leitura de mensagens recebidas (2c-i) e os comandos pelo bot como cópia para a Conversa (2c-ii), sem validação com bot real; falta anexos (2d); fases 3 a 14 **não iniciadas**; o que já existe (olho de Deus, GGUF e servidor llama.cpp, mapa de memória,
+Fase **1 (tempo de tela) concluída** no código e nos testes do Linux, **sem validação no Windows**; fase **2 (Telegram) concluída no código e nos testes do Linux, sem validação com bot real**: diagnóstico do canal (2a), recorrência persistente (2b), leitura de mensagens recebidas (2c-i), comandos pelo bot como cópia para a Conversa (2c-ii) e envio revisado de arquivo (2d); fases 3 a 14 **não iniciadas**; o que já existe (olho de Deus, GGUF e servidor llama.cpp, mapa de memória,
 desfazer em pilha, calibração do microfone, identidade e indicadores, modo Desenvolvedor local) está no inventário. A
 cada fase concluída este quadro é atualizado.

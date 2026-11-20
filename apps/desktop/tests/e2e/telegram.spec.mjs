@@ -16,6 +16,11 @@ function install(page) {
         if (args.action === 'read') return value;
         if (args.action === 'discard') return { message: 'ok' };
         if (args.action === 'messages_clear') return { ...value, messages: [], messages_ignored: 0 };
+        if (args.action === 'preview') {
+          return { request_id: 'r', payload_hash: 'h', expires_in: 300, preview: { action: 'send_file', chat: '…4321',
+            file: { path: args.parameters.path, name: 'relatorio.txt', size: 1234, sha256: 'a'.repeat(64) },
+            effect: 'O CONTEÚDO deste arquivo sai do computador para o Telegram.' } };
+        }
         throw new Error(`telegram ${args.action}`);
       }
       const responses = {
@@ -57,4 +62,20 @@ test('forgetting the read messages needs no review and empties the list', async 
   await page.getByRole('button', { name: 'Esquecer mensagens lidas' }).click();
   await expect(page.getByText('Mensagens recebidas esquecidas.')).toBeVisible();
   await expect(page.getByText('crie uma tarefa para estudar Rust')).toHaveCount(0);
+});
+
+test('sending a file is only reviewed first: exact path, size and hash, and no effect call', async ({ page }) => {
+  await install(page);
+  await open(page);
+  await page.getByText('Enviar um arquivo ao chat').click();
+  await page.getByLabel('Caminho completo do arquivo').fill('/home/ana/relatorio.txt');
+  await page.getByRole('button', { name: 'Revisar envio do arquivo' }).click();
+  await expect(page.getByRole('heading', { name: 'Enviar arquivo' })).toBeVisible();
+  await expect(page.getByText('Caminho: /home/ana/relatorio.txt')).toBeVisible();
+  await expect(page.getByText('a'.repeat(64))).toBeVisible();
+  await expect(page.getByText('O CONTEÚDO deste arquivo sai do computador')).toBeVisible();
+  const sent = await page.evaluate(() => window.calls.find(c => c.args && c.args.action === 'preview').args.parameters);
+  expect(sent).toEqual({ path: '/home/ana/relatorio.txt', action: 'send_file', project_id: 'personal' });
+  const effects = await page.evaluate(() => window.calls.filter(c => c.command === 'telegram' && !['read', 'preview', 'discard'].includes(c.args.action)).length);
+  expect(effects).toBe(0);
 });
