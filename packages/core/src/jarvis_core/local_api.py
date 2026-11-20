@@ -100,7 +100,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, ai_providers=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, ai_providers=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -138,6 +138,7 @@ class LocalApiServer:
         self._geo = geo
         self._identity = identity
         self._gguf = gguf
+        self._llama_server = llama_server
         self._ai_providers = ai_providers
         self._commands = commands
         self._command_requests = {}
@@ -209,6 +210,8 @@ class LocalApiServer:
                 except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
             if self._gguf is not None:
                 self._gguf.drain_audit(self._runtime.record_scheduled_effect)
+            if self._llama_server is not None:
+                self._llama_server.drain_audit(self._runtime.record_scheduled_effect)
             if self._vision is not None:
                 self._vision.publish()
                 self._vision.drain_audit(self._runtime.record_scheduled_effect)
@@ -287,6 +290,8 @@ class LocalApiServer:
             self._identity.close()
         if self._gguf is not None:
             self._gguf.close()
+        if self._llama_server is not None:
+            self._llama_server.close()
         if self._telegram is not None:
             self._telegram.close()
             try: self._telegram.drain_audit(self._runtime.record_scheduled_effect)
