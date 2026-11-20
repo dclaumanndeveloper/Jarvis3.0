@@ -22,6 +22,9 @@ API = "https://api.telegram.org/bot"
 TOKEN = re.compile(r"\d{6,12}:[A-Za-z0-9_-]{30,50}")
 CHAT = re.compile(r"-?\d{1,20}")
 _STATE = {"applied": False}
+LIST_LIMIT = 262144  # a batch of updates is a list of messages; everything else stays at 64 KB
+READ_BATCH = 10
+MESSAGE_CHARS = 1000
 
 
 class Refused(Exception):
@@ -71,7 +74,14 @@ def load(vault, name):
 
 def call(token, method, payload, *, opener=None):
     """One POST to a fixed host. HTTP 4xx is a definite refusal; the rest may have landed."""
-    if method not in {"getMe", "sendMessage", "getChat", "getChatMember", "getWebhookInfo"}:
+    if method not in {
+        "getMe",
+        "sendMessage",
+        "getChat",
+        "getChatMember",
+        "getWebhookInfo",
+        "getUpdates",
+    }:
         raise ValueError("Método inválido.")
     request = Request(
         API + token + "/" + method,
@@ -82,7 +92,7 @@ def call(token, method, payload, *, opener=None):
     opener = opener or build_opener(NoRedirect())
     try:
         with opener.open(request, timeout=8) as response:
-            raw = response.read(65537)
+            raw = response.read(LIST_LIMIT + 1 if method == "getUpdates" else 65537)
     except HTTPError as error:
         with error:
             # Provider bodies and the URL (which holds the token) are never echoed.
@@ -93,11 +103,12 @@ def call(token, method, payload, *, opener=None):
         if isinstance(error.reason, (socket.gaierror, ConnectionRefusedError)):
             raise Refused("offline") from None
         raise OSError("Telegram") from None
-    value = json.loads(raw) if len(raw) <= 65536 else None
+    listing = method == "getUpdates"
+    value = json.loads(raw) if len(raw) <= (LIST_LIMIT if listing else 65536) else None
     if not isinstance(value, dict) or value.get("ok") is not True:
         raise OSError("Telegram")
     result = value.get("result")
-    if not isinstance(result, dict):
+    if not isinstance(result, list if listing else dict):
         raise OSError("Telegram")
     return result
 
@@ -109,6 +120,58 @@ def mask(chat_id):
 BOT_NAME = re.compile(r"[A-Za-z0-9_]{3,64}")
 CHAT_KINDS = {"private", "group", "supergroup", "channel"}
 MEMBER_STATUS = {"creator", "administrator", "member", "restricted", "left", "kicked"}
+
+
+_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
+
+
+def _clean(text):
+    """Plain, bounded text: no control or bidirectional characters, never markup to run."""
+    text = _CONTROLS.sub("", text.replace("\r\n", "\n").replace("\r", "\n")).strip()
+    return text[:MESSAGE_CHARS]
+
+
+def read_messages(token, chat_id, offset, http):
+    """Pending text messages of the configured chat only, as untrusted data.
+
+    Other chats are counted and dropped; sender names, titles and attachments are never read.
+    ``offset`` (kept in RAM by the parent) acknowledges what an earlier read already returned.
+    """
+    payload = {"limit": READ_BATCH, "timeout": 0, "allowed_updates": ["message"]}
+    if offset is not None:
+        payload["offset"] = offset
+    updates = http(token, "getUpdates", payload)
+    kept, ignored, last = [], 0, None
+    for update in updates[:READ_BATCH]:
+        identifier = update.get("update_id") if isinstance(update, dict) else None
+        if type(identifier) is not int or identifier < 0:
+            raise Refused("rejected")
+        last = identifier if last is None else max(last, identifier)
+        message = update.get("message")
+        chat = message.get("chat") if isinstance(message, dict) else None
+        sender = message.get("from") if isinstance(message, dict) else None
+        text = message.get("text") if isinstance(message, dict) else None
+        number, stamp = (message or {}).get("message_id"), (message or {}).get("date")
+        if (
+            not isinstance(chat, dict)
+            or str(chat.get("id")) != chat_id
+            or (isinstance(sender, dict) and sender.get("is_bot") is True)
+            or not isinstance(text, str)
+            or type(number) is not int
+            or type(stamp) is not int
+        ):
+            ignored += 1
+            continue
+        clean = _clean(text)
+        if not clean:
+            ignored += 1
+            continue
+        kept.append({"id": number, "date": stamp, "text": clean})
+    return {
+        "messages": kept,
+        "ignored": ignored,
+        "next_offset": None if last is None else last + 1,
+    }
 
 
 def diagnose(token, chat_id, http):
@@ -205,6 +268,13 @@ def operate(value, *, vault=None, http=call):
             "diagnosis": diagnose(secret["token"], secret["chat_id"], http),
             "chat": mask(secret["chat_id"]),
         }
+    if action == "read_messages" and set(value) == {"workspace", "action", "offset"}:
+        offset = value["offset"]
+        if offset is not None and (type(offset) is not int or not 0 <= offset <= 2**53):
+            raise ValueError("Pedido inválido.")
+        secret = load(vault or backend(), name)
+        result = read_messages(secret["token"], secret["chat_id"], offset, http)
+        return {"ok": True, **result, "chat": mask(secret["chat_id"])}
     if action == "send" and set(value) == {"workspace", "action", "text"}:
         if not valid_text(value["text"]):
             raise ValueError("Pedido inválido.")

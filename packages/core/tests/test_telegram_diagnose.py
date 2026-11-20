@@ -114,18 +114,21 @@ class SilentChild:
 class DeadlineTests(OfflineCase):
     def test_a_silent_worker_means_nothing_was_written_for_reads_but_may_for_writes(self):
         outcomes = {}
-        for action in ("diagnose", "probe", "send"):
+        for action in ("diagnose", "probe", "read_messages", "send"):
             with patch("jarvis_core.telegram.subprocess.Popen", return_value=SilentChild()):
                 with self.assertRaises(TelegramError) as caught:
                     run_telegram_worker({"workspace": str(self.root), "action": action})
             outcomes[action] = caught.exception.applied
-        self.assertEqual(outcomes, {"diagnose": False, "probe": False, "send": True})
+        self.assertEqual(
+            outcomes, {"diagnose": False, "probe": False, "read_messages": False, "send": True}
+        )
 
 
 class WorkerTests(OfflineCase):
     def setUp(self):
         super().setUp()
         self.vault, self.requests = FakeVault(), []
+        self.addCleanup(telegram_worker._STATE.update, applied=False)
         self.answers = {
             "getMe": {"is_bot": True, "id": 77, "username": "jarvis_bot", "first_name": "Segredo"},
             "getChat": {"type": "group", "title": "TITULO PRIVADO", "id": -5},
