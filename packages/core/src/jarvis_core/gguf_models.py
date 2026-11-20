@@ -22,6 +22,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+from .gguf_download import MAX_URL, DownloadError, download, file_name, parse_url
 from .receipts import EffectState, ExecutionReceipt
 
 FOLDER = "models"
@@ -60,6 +61,10 @@ def read_header(path):
             head = stream.read(24)
     except OSError:
         raise GGUFError("Não foi possível ler o arquivo.") from None
+    return parse_header(head)
+
+
+def parse_header(head):
     if len(head) < 24 or head[:4] != b"GGUF":
         raise GGUFError("O arquivo não tem um cabeçalho GGUF.")
     (version,) = struct.unpack("<I", head[4:8])
@@ -98,17 +103,33 @@ class GGUFModels:
     """Executor for capability ``gguf``: reviewed import and removal of model files."""
 
     def __init__(
-        self, data_dir, *, clock=time.monotonic, min_size=MIN_SIZE, margin=MARGIN, chunk=CHUNK
+        self,
+        data_dir,
+        *,
+        clock=time.monotonic,
+        min_size=MIN_SIZE,
+        margin=MARGIN,
+        chunk=CHUNK,
+        fetch=download,
     ):
         data_dir = Path(data_dir)
         if not data_dir.is_absolute():
             raise ValueError("Pasta de dados deve ser absoluta.")
         self.root, self.dir = data_dir, data_dir / FOLDER
         self._clock, self._min_size, self._margin, self._chunk = clock, min_size, margin, chunk
+        self._fetch = fetch
         self._lock = threading.RLock()
         self._pending, self._receipts = {}, deque()
         self._cancel, self._thread, self._closed = threading.Event(), None, False
-        self._job = {"state": "idle", "name": "", "copied": 0, "total": 0, "message": ""}
+        self._job = {
+            "state": "idle",
+            "kind": "",
+            "name": "",
+            "host": "",
+            "copied": 0,
+            "total": 0,
+            "message": "",
+        }
 
     # --- reading -----------------------------------------------------------------
 
@@ -172,6 +193,7 @@ class GGUFModels:
                     "max_size": MAX_SIZE,
                     "margin": self._margin,
                     "name": 96,
+                    "url": MAX_URL,
                 },
                 "notice": (
                     "Um cabeçalho GGUF válido não prova que o modelo é seguro, bom ou "
@@ -215,7 +237,7 @@ class GGUFModels:
         return path, stat, read_header(path)
 
     def prepare(self, action, payload):
-        if action not in ("import", "remove") or not isinstance(payload, dict):
+        if action not in ("import", "remove", "download") or not isinstance(payload, dict):
             raise GGUFError("Ação inválida.")
         with self._lock:
             self._expire()
@@ -228,17 +250,13 @@ class GGUFModels:
             payload = {k: v for k, v in payload.items() if k not in ("action", "project_id")}
             if action == "remove":
                 return self._prepare_remove(payload, models, partials)
+            if action == "download":
+                return self._prepare_download(payload, models)
             if not set(payload) <= {"path", "name"} or "path" not in payload:
                 raise GGUFError("Campos inesperados ou ausentes.")
             path, stat, header = self._source(payload["path"])
             name = clean_name(payload.get("name", path.name))
-            if (
-                any(item["name"].casefold() == name.casefold() for item in models)
-                or (self.dir / (name + PART)).exists()
-            ):
-                raise GGUFError(
-                    "Já existe um modelo (ou resto de cópia) com esse nome na pasta de modelos."
-                )
+            self._check_free_name(name, models)
             free = self._free()
             if free < stat.st_size + self._margin:
                 raise GGUFError(
@@ -273,6 +291,78 @@ class GGUFModels:
                     ),
                 },
             )
+
+    def _check_free_name(self, name, models):
+        if (
+            any(item["name"].casefold() == name.casefold() for item in models)
+            or (self.dir / (name + PART)).exists()
+        ):
+            raise GGUFError(
+                "Já existe um modelo (ou resto de cópia) com esse nome na pasta de modelos."
+            )
+
+    def _prepare_download(self, payload, models):
+        if not set(payload) <= {"url", "name", "sha256"} or "url" not in payload:
+            raise GGUFError("Campos inesperados ou ausentes.")
+        try:
+            host, target, path = parse_url(payload["url"])
+        except DownloadError as error:
+            raise GGUFError(str(error)) from None
+        given = payload.get("name")
+        if given in (None, ""):
+            derived = file_name(payload["url"])
+            if not NAME.fullmatch(derived):
+                raise GGUFError(
+                    "O endereço não termina em um arquivo .gguf; informe o nome para salvar."
+                )
+            given = derived
+        name = clean_name(given)
+        expected = payload.get("sha256")
+        if expected in (None, ""):
+            expected = None
+        elif not isinstance(expected, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+            raise GGUFError("O SHA-256 esperado deve ter 64 caracteres hexadecimais.")
+        else:
+            expected = expected.lower()
+        self._check_free_name(name, models)
+        free = self._free()
+        if free < self._margin + self._min_size:
+            raise GGUFError(
+                f"Espaço livre insuficiente: há {_gib(free)} livres e a pasta de modelos "
+                f"precisa de pelo menos {_gib(self._margin + self._min_size)}."
+            )
+        request = {
+            "kind": "download",
+            "url": payload["url"].strip(),
+            "name": name,
+            "sha256": expected,
+        }
+        return self._seal(
+            request,
+            {
+                "kind": "download",
+                "host": host,
+                "path": path,
+                "has_query": "?" in target,
+                "name": name,
+                "target": str(self.dir / name),
+                "free": free,
+                "sha256": expected,
+                "effect": (
+                    f"Baixa o arquivo por HTTPS de {host}. O servidor pode redirecionar para "
+                    f"outros servidores HTTPS públicos (no máximo 5 saltos, cada um conferido; "
+                    f"o servidor final aparece no andamento). Sem cookies, login ou "
+                    f"credenciais; o servidor vê o seu IP e o horário. O tamanho só é conhecido "
+                    f"ao começar: limite de {_gib(MAX_SIZE)}, espaço livre conferido, cancelável. "
+                    + (
+                        "O SHA-256 informado será comparado ao do arquivo baixado."
+                        if expected
+                        else "Sem SHA-256 esperado: o do arquivo baixado será apenas registrado."
+                    )
+                    + " O modelo não é carregado nem executado."
+                ),
+            },
+        )
 
     def _prepare_remove(self, payload, models, partials):
         if set(payload) != {"name"}:
@@ -343,6 +433,12 @@ class GGUFModels:
             request = self._draft(parameters)["request"]
         if request["kind"] == "remove":
             return f"Modelos GGUF: apagar «{request['name']}» da pasta de modelos."
+        if request["kind"] == "download":
+            host = parse_url(request["url"])[0]
+            return (
+                f"Modelos GGUF: baixar «{request['name']}» de {host} por HTTPS "
+                "para a pasta de modelos."
+            )
         return (
             f"Modelos GGUF: copiar «{request['name']}» ({_gib(request['size'])}) "
             "para a pasta de modelos e conferir o SHA-256."
@@ -380,7 +476,11 @@ class GGUFModels:
     def __call__(self, proposal):
         skipped = {"execution_skipped": True}
         try:
-            if proposal.capability != "gguf" or proposal.action not in ("import", "remove"):
+            if proposal.capability != "gguf" or proposal.action not in (
+                "import",
+                "remove",
+                "download",
+            ):
                 raise ValueError("Ação inválida.")
             with self._lock:
                 item = self._draft(proposal.parameters)
@@ -392,6 +492,20 @@ class GGUFModels:
                 self._pending.pop(proposal.parameters["request_id"])
                 if request["kind"] == "remove":
                     return self._remove(request)
+                if request["kind"] == "download":
+                    parse_url(request["url"])
+                    clean_name(request["name"])
+                    if (self.dir / request["name"]).exists() or (
+                        self.dir / (request["name"] + PART)
+                    ).exists():
+                        raise ValueError("O nome já existe na pasta de modelos; nada foi baixado.")
+                    self._launch(request, self._download, 0, "Conectando…", "jarvis-gguf-download")
+                    return ExecutionReceipt(
+                        EffectState.DISPATCHED,
+                        "Download iniciado em segundo plano; ainda não é resultado confirmado. "
+                        "Acompanhe o andamento nesta tela.",
+                        {},
+                    )
                 path, stat, header = self._source(request["source"])
                 if (stat.st_size, stat.st_mtime_ns, header) != (
                     request["size"],
@@ -403,32 +517,7 @@ class GGUFModels:
                     self.dir / (request["name"] + PART)
                 ).exists():
                     raise ValueError("O nome já existe na pasta de modelos; nada foi copiado.")
-                self._cancel = threading.Event()
-                self._job = {
-                    "state": "running",
-                    "name": request["name"],
-                    "copied": 0,
-                    "total": request["size"],
-                    "message": "Copiando…",
-                }
-                self._thread = threading.Thread(
-                    target=self._copy,
-                    args=(request, self._cancel),
-                    daemon=True,
-                    name="jarvis-gguf-copy",
-                )
-                try:
-                    self._thread.start()
-                except Exception:
-                    self._thread = None
-                    self._job = {
-                        "state": "failed",
-                        "name": request["name"],
-                        "copied": 0,
-                        "total": request["size"],
-                        "message": "Cópia não iniciada.",
-                    }
-                    raise
+                self._launch(request, self._copy, request["size"], "Copiando…", "jarvis-gguf-copy")
         except (ValueError, TypeError, KeyError, OSError) as error:
             return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
         return ExecutionReceipt(
@@ -437,6 +526,29 @@ class GGUFModels:
             "Acompanhe o andamento nesta tela.",
             {},
         )
+
+    def _launch(self, request, target, total, message, thread_name):
+        """Start the one background job. The caller holds the lock."""
+        kind = "download" if request["kind"] == "download" else "copy"
+        self._cancel = threading.Event()
+        self._job = {
+            "state": "running",
+            "kind": kind,
+            "name": request["name"],
+            "host": "",
+            "copied": 0,
+            "total": total,
+            "message": message,
+        }
+        self._thread = threading.Thread(
+            target=target, args=(request, self._cancel), daemon=True, name=thread_name
+        )
+        try:
+            self._thread.start()
+        except Exception:
+            self._thread = None
+            self._job = {**self._job, "state": "failed", "message": "Operação não iniciada."}
+            raise
 
     def _remove(self, request):
         name, skipped = request["name"], {"execution_skipped": True}
@@ -481,7 +593,8 @@ class GGUFModels:
     def _finish(self, state, message, receipt, request):
         with self._lock:
             self._job = {**self._job, "state": state, "message": message}
-            self._receipts.append((f"Modelos GGUF: copiar {request['name']}", receipt))
+            verb = "baixar" if request["kind"] == "download" else "copiar"
+            self._receipts.append((f"Modelos GGUF: {verb} {request['name']}", receipt))
 
     def _copy(self, request, cancel):
         name, size = request["name"], request["size"]
@@ -516,13 +629,7 @@ class GGUFModels:
                 raise GGUFError("O cabeçalho da cópia não confere; nada foi instalado.")
             if final.exists():
                 raise GGUFError("O nome passou a existir durante a cópia; nada foi instalado.")
-            os.replace(part, final)
-            note = self.dir / (name + SIDECAR)
-            temporary = self.dir / (name + SIDECAR + ".tmp")
-            temporary.write_text(
-                json.dumps({"sha256": digest.hexdigest(), "size": size}), encoding="utf-8"
-            )
-            os.replace(temporary, note)
+            self._install(part, name, size, digest)
         except InterruptedError:
             self._cleanup(part, request, "cancelada", "Cópia cancelada; nada foi instalado.")
             return
@@ -556,6 +663,114 @@ class GGUFModels:
         else:
             message = (
                 "A cópia terminou, mas a releitura não confere. Confira a lista antes de repetir."
+            )
+            self._finish(
+                "failed", message, ExecutionReceipt(EffectState.UNCERTAIN, message, {}), request
+            )
+
+    def _install(self, part, name, size, digest):
+        """Move the checked partial file into place and write its SHA-256 note."""
+        os.replace(part, self.dir / name)
+        temporary = self.dir / (name + SIDECAR + ".tmp")
+        temporary.write_text(
+            json.dumps({"sha256": digest.hexdigest(), "size": size}), encoding="utf-8"
+        )
+        os.replace(temporary, self.dir / (name + SIDECAR))
+
+    def _download(self, request, cancel):
+        name = request["name"]
+        part, final = self.dir / (name + PART), self.dir / name
+        digest = hashlib.sha256()
+        seen = {"copied": 0, "head": b"", "header": None, "checked": 0, "total": None}
+
+        def refuse_if_full(needed):
+            free = self._free()
+            if free < needed + self._margin:
+                raise GGUFError(
+                    f"Espaço livre insuficiente: há {_gib(free)} livres e o download precisa "
+                    f"de {_gib(needed)} mais {_gib(self._margin)} de folga."
+                )
+
+        def on_start(total, host):
+            with self._lock:
+                self._job = {**self._job, "host": host, "total": total or 0, "message": "Baixando…"}
+            seen["total"] = total
+            if total is not None:
+                if total < self._min_size:
+                    raise GGUFError("O arquivo anunciado é pequeno demais para ser um modelo.")
+                refuse_if_full(total)
+
+        def write(block):
+            if seen["header"] is None:
+                seen["head"] += block[: 24 - len(seen["head"])]
+                if len(seen["head"]) >= 24:
+                    seen["header"] = parse_header(seen["head"])
+            digest.update(block)
+            target.write(block)
+            seen["copied"] += len(block)
+            if seen["total"] is None and seen["copied"] - seen["checked"] >= (256 << 20):
+                seen["checked"] = seen["copied"]
+                refuse_if_full(0)
+            with self._lock:
+                self._job["copied"] = seen["copied"]
+
+        try:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            with open(part, "xb") as target:
+                result = self._fetch(
+                    request["url"], write, cancel=cancel, max_size=MAX_SIZE, on_start=on_start
+                )
+                target.flush()
+                os.fsync(target.fileno())
+            size, host = seen["copied"], result["host"]
+            if size < self._min_size or seen["header"] is None:
+                raise GGUFError("O arquivo baixado não tem o tamanho ou o cabeçalho de um GGUF.")
+            if read_header(part) != seen["header"]:
+                raise GGUFError("O cabeçalho do arquivo baixado não confere; nada foi instalado.")
+            wanted = request["sha256"]
+            if wanted and wanted != digest.hexdigest():
+                raise GGUFError(
+                    "O SHA-256 do arquivo baixado não confere com o informado; nada foi instalado."
+                )
+            if final.exists():
+                raise GGUFError("O nome passou a existir durante o download; nada foi instalado.")
+            self._install(part, name, size, digest)
+        except InterruptedError:
+            self._cleanup(part, request, "cancelada", "Download cancelado; nada foi instalado.")
+            return
+        except (GGUFError, DownloadError) as error:
+            self._cleanup(part, request, "failed", str(error))
+            return
+        except OSError:
+            self._cleanup(
+                part,
+                request,
+                "failed",
+                "Falha ao gravar o download (disco ou permissão). Nada foi instalado.",
+            )
+            return
+        try:
+            verified = (
+                final.stat().st_size == size
+                and self._sidecar(name, size) == digest.hexdigest()
+                and read_header(final) == seen["header"]
+            )
+        except (OSError, GGUFError):
+            verified = False
+        if verified:
+            message = f"«{name}» baixado de {host}. SHA-256 {digest.hexdigest()[:16]}…" + (
+                " Conferido com o SHA-256 informado." if wanted else ""
+            )
+            self._finish(
+                "done",
+                message,
+                ExecutionReceipt(EffectState.CONFIRMED, message, {"state_verified": True}),
+                request,
+            )
+        else:
+            message = (
+                "O download terminou, mas a releitura não confere. "
+                "Confira a lista antes de repetir."
             )
             self._finish(
                 "failed", message, ExecutionReceipt(EffectState.UNCERTAIN, message, {}), request
