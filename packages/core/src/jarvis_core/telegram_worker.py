@@ -71,7 +71,7 @@ def load(vault, name):
 
 def call(token, method, payload, *, opener=None):
     """One POST to a fixed host. HTTP 4xx is a definite refusal; the rest may have landed."""
-    if method not in {"getMe", "sendMessage"}:
+    if method not in {"getMe", "sendMessage", "getChat", "getChatMember", "getWebhookInfo"}:
         raise ValueError("Método inválido.")
     request = Request(
         API + token + "/" + method,
@@ -104,6 +104,60 @@ def call(token, method, payload, *, opener=None):
 
 def mask(chat_id):
     return "…" + chat_id[-4:]
+
+
+BOT_NAME = re.compile(r"[A-Za-z0-9_]{3,64}")
+CHAT_KINDS = {"private", "group", "supergroup", "channel"}
+MEMBER_STATUS = {"creator", "administrator", "member", "restricted", "left", "kicked"}
+
+
+def diagnose(token, chat_id, http):
+    """Read-only checks of the channel. No message is sent, no title or text is read or returned."""
+
+    def ask(method, payload):
+        try:
+            return http(token, method, payload)
+        except Refused as refused:
+            if refused.reason == "rejected":
+                return None  # the provider says no: that is an answer, not a failure
+            raise
+
+    bot = http(token, "getMe", {})
+    if bot.get("is_bot") is not True or type(bot.get("id")) is not int:
+        raise Refused("rejected")
+    username = bot.get("username")
+    chat = ask("getChat", {"chat_id": chat_id})
+    kind = None
+    if chat is not None:
+        kind = chat.get("type") if chat.get("type") in CHAT_KINDS else "other"
+    status, can_post = None, None
+    if chat is not None and kind == "private":
+        can_post = True
+    elif chat is not None:
+        member = ask("getChatMember", {"chat_id": chat_id, "user_id": bot["id"]})
+        value = member.get("status") if isinstance(member, dict) else None
+        status = value if value in MEMBER_STATUS else None
+        if status in {"creator", "member"}:
+            can_post = kind != "channel"
+        elif status == "administrator":
+            can_post = kind != "channel" or member.get("can_post_messages") is True
+        elif status == "restricted":
+            can_post = member.get("can_send_messages") is True
+        elif status in {"left", "kicked"}:
+            can_post = False
+    elif chat is None:
+        can_post = False
+    hook = ask("getWebhookInfo", {})
+    pending = hook.get("pending_update_count") if isinstance(hook, dict) else None
+    return {
+        "bot_username": username if isinstance(username, str) and BOT_NAME.fullmatch(username) else "",
+        "chat_reachable": chat is not None,
+        "chat_kind": kind,
+        "bot_status": status,
+        "can_post": can_post,
+        "webhook": bool(hook.get("url")) if isinstance(hook, dict) else None,
+        "pending_updates": pending if type(pending) is int and 0 <= pending <= 10**9 else None,
+    }
 
 
 def operate(value, *, vault=None, http=call):
@@ -144,6 +198,13 @@ def operate(value, *, vault=None, http=call):
         if load(vault, name) != {"token": token, "chat_id": chat_id}:
             raise OSError("vault")
         return {"ok": True, "connected": True, "chat": mask(chat_id)}
+    if action == "diagnose" and set(value) == {"workspace", "action"}:
+        secret = load(vault or backend(), name)
+        return {
+            "ok": True,
+            "diagnosis": diagnose(secret["token"], secret["chat_id"], http),
+            "chat": mask(secret["chat_id"]),
+        }
     if action == "send" and set(value) == {"workspace", "action", "text"}:
         if not valid_text(value["text"]):
             raise ValueError("Pedido inválido.")

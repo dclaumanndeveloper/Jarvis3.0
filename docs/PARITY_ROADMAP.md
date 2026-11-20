@@ -62,6 +62,6 @@ Ordem pensada para entregar valor cedo e deixar as fases de maior risco para dep
 
 ## Estado
 
-Fase **1 (tempo de tela) concluída** no código e nos testes do Linux, **sem validação no Windows**; fases 2 a 14 **não iniciadas**; o que já existe (olho de Deus, GGUF e servidor llama.cpp, mapa de memória,
+Fase **1 (tempo de tela) concluída** no código e nos testes do Linux, **sem validação no Windows**; fase **2 (Telegram) em andamento**: entregue o diagnóstico do canal (2a); faltam recorrência persistente, leitura/comandos e anexos; fases 3 a 14 **não iniciadas**; o que já existe (olho de Deus, GGUF e servidor llama.cpp, mapa de memória,
 desfazer em pilha, calibração do microfone, identidade e indicadores, modo Desenvolvedor local) está no inventário. A
 cada fase concluída este quadro é atualizado.
