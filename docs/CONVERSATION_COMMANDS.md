@@ -73,6 +73,8 @@ prepara uma **nova proposta revisada**, com o mesmo cartão, confirmação de us
 | Criar tarefa | Excluir essa tarefa, se ela não mudou desde a criação |
 | Concluir tarefa | Reabrir essa tarefa (volta a aberta, com título, prazo, responsável e etapas como estavam), se ela não mudou desde a conclusão |
 | Criar lembrete ou compromisso | Cancelar esse compromisso, se ainda estiver ativo |
+| Excluir nota | Recriar a nota com o mesmo texto (**novo identificador e nova data de criação**) |
+| Excluir tarefa **simples** (aberta, ativa e sem etapas) | Recriar a tarefa com o mesmo título, prazo e responsável (**novo identificador e nova data de criação**) |
 | Definir, aumentar ou diminuir o volume | Restaurar o volume visto ao preparar o comando |
 | Silenciar ou reativar o som | Voltar ao estado visto ao preparar o comando |
 
@@ -86,13 +88,19 @@ Regras:
   minutos que restam a cada item. Não pode ser agendada em plano.
 - Uma ação mais nova vai para o topo e empurra a anterior para baixo (a sexta mais antiga cai da lista). Se a
   última não for reversível
-  (teclas de mídia, abrir, captura de tela, bloqueio, Telegram, excluir tarefa
-  ou nota, ou um resultado `uncertain`), **a lista inteira é apagada**: o Jarvis
+  (teclas de mídia, abrir, captura de tela, bloqueio, Telegram, excluir uma
+  tarefa que não é simples, ou um resultado `uncertain`), **a lista inteira é apagada**: o Jarvis
   nunca pula uma ação irreversível para desfazer uma anterior, nem a oferece depois.
   Um desfazer com resultado `uncertain` ou que falhou também apaga a lista, em vez
   de adivinhar. Um comando que falha sem efeito não conta e preserva todas as entradas.
 - Se você confirmar um cartão de desfazer **mais antigo** depois de uma ação nova, só essa entrada sai da lista e
   a ação nova continua no topo; o alvo é conferido de novo na confirmação, como sempre.
+- **Excluir** é desfeito **recriando**, não restaurando: o texto da nota (ou o título, o prazo e o responsável da
+  tarefa), visto na revisão da exclusão, fica **só na memória** pelos mesmos 15 minutos e é usado para uma proposta
+  de criação revisada, como a de `anote` ou `crie uma tarefa`. O item volta com **novo identificador e nova data de
+  criação**, e qualquer referência ao identificador antigo (por exemplo um lembrete ou um link) continua apontando
+  para o item apagado. Tarefas **concluídas, pausadas, canceladas ou com etapas** não podem ser recriadas fielmente:
+  excluí-las apaga a lista do desfazer, como qualquer ação irreversível.
 - Nota e tarefa só são excluídas (ou a tarefa reaberta) se estiverem **exatamente como foram criadas ou concluídas**;
   se mudaram ou já sumiram, o pedido é recusado e nada é alterado. O alvo é
   conferido de novo na confirmação.

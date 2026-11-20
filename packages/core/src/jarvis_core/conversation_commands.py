@@ -133,9 +133,9 @@ class ConversationCommands:
     UNDO_TTL = 900
     UNDO_DEPTH = 5
     _NOTHING_TO_UNDO = (
-        "Não há ação recente para desfazer. Só reverto as últimas ações (até 5) confirmadas de nota, "
-        "tarefa (criada ou concluída), lembrete, volume ou som feitas por comando nesta sessão, "
-        "em até 15 minutos cada."
+        "Não há ação recente para desfazer. Só reverto as últimas ações (até 5) confirmadas de nota "
+        "ou tarefa (criada, concluída ou excluída), lembrete, volume ou som feitas por comando "
+        "nesta sessão, em até 15 minutos cada."
     )
     _UNDO_LIST = frozenset(
         {
@@ -248,7 +248,7 @@ class ConversationCommands:
         "confirmação quando você o enviar): agende todo dia às 08:00 minhas tarefas; "
         "agende toda segunda às 09:00 abrir pasta downloads. "
         "Desfazer: desfazer a última ação (nota, tarefa, lembrete, volume ou som criados ou "
-        "alterados, ou tarefa concluída, por comando nesta sessão, em até 15 minutos cada; guardo "
+        "alterados, tarefa concluída, ou nota/tarefa simples excluída, por comando nesta sessão, em até 15 minutos cada; guardo "
         "as últimas 5, da mais recente para a mais antiga), sempre com revisão; "
         "o que posso desfazer (lista, sem alterar nada). "
         "Plugins (aprovados em Sistema → Plugins): listar plugins; executar plugin nome comando chave=valor (texto com espaços entre aspas). "
@@ -823,6 +823,30 @@ class ConversationCommands:
                 "expected": fingerprint(task),
                 "label": "reabrir a tarefa que você acabou de concluir",
             }
+        if capability == "notes" and action == "delete":
+            # Recreating gives the note a new identifier and creation time; only its text is restored.
+            content = (value.get("display") or {}).get("content")
+            if isinstance(content, str) and 1 <= len(content.strip()) <= 10_000:
+                return {
+                    "kind": "note_restore",
+                    "content": content,
+                    "label": "recriar a nota que você acabou de excluir (com um novo identificador)",
+                }
+            return None
+        if capability == "tasks" and action == "delete":
+            # Only a plain open task can be recreated: steps, pauses and completion cannot be restored.
+            task = value.get("display") or {}
+            if task.get("status") == "open" and task.get("phase") == "active" and task.get("steps") == []:
+                return {
+                    "kind": "task_restore",
+                    "fields": {
+                        "title": task["title"],
+                        "due_date": task.get("due_date") or None,
+                        "assignee": task.get("assignee", ""),
+                    },
+                    "label": "recriar a tarefa que você acabou de excluir (com um novo identificador)",
+                }
+            return None
         if capability == "agenda" and value["display"].get("operation") == "create":
             return {
                 "kind": "agenda",
@@ -958,6 +982,19 @@ class ConversationCommands:
                 binding=fingerprint(task),
                 extra=marker,
             )
+        if kind == "note_restore":
+            self._require("notes")
+            return self._seal(
+                "notes",
+                "create",
+                {"content": entry["content"]},
+                {"content": entry["content"], "undo": label},
+                extra=marker,
+            )
+        if kind == "task_restore":
+            self._require("tasks")
+            fields = dict(entry["fields"])
+            return self._seal("tasks", "create", fields, {**fields, "undo": label}, extra=marker)
         if kind == "agenda":
             agenda = self._require("agenda")
             self._today(zone)
