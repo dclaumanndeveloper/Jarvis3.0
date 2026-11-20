@@ -45,6 +45,7 @@ from .telegram import Telegram
 from .developer import DeveloperMode
 from .plugins import PluginCatalog
 from .geo import GeoPanel
+from .gguf_models import GGUFModels
 from .identity import IdentityStore
 from .system_info import SystemInfo
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
@@ -168,6 +169,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     identity = IdentityStore(settings.data_dir)
     capabilities.publish(CapabilityStatus("identity", CapabilityState.READY, "Identidade: só estilo de texto, editada por você; salvar exige revisão e confirmação."))
     runtime.register_executor("identity", identity)
+    gguf = GGUFModels(settings.data_dir)
+    capabilities.publish(CapabilityStatus("gguf", CapabilityState.READY, "Modelos GGUF: nada é copiado, baixado ou executado ao iniciar; importar ou apagar exige revisão e confirmação."))
+    runtime.register_executor("gguf", gguf)
     desktop = DesktopControl(capabilities)
     if desktop.supported:
         capabilities.publish(CapabilityStatus("desktop", CapabilityState.READY, "Abrir pastas conhecidas, último download, sites HTTPS e aplicativos listados por comando revisado na conversa; nada é aberto ao iniciar."))
@@ -203,6 +207,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         plugins=plugins,
         geo=geo,
         identity=identity,
+        gguf=gguf,
         ai_providers=ai_providers,
         commands=commands,
     )
