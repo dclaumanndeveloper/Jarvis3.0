@@ -24,7 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "packages" / "core"
 from jarvis_core import geo, geo_image, geo_runner  # noqa: E402
 
 HELSINKI, SAN_FRANCISCO = (60.17, 24.94), (37.77, -122.42)
-POINTS = {"cameras_ca": SAN_FRANCISCO}
+SINGAPORE, LONDON = (1.35, 103.82), (51.51, -0.12)
+POINTS = {"cameras_ca": SAN_FRANCISCO, "cameras_sg": SINGAPORE, "cameras_uk": LONDON}
 
 
 def plan() -> list[str]:
@@ -36,7 +37,8 @@ def plan() -> list[str]:
         lines.append(f"  {layer:<12} https://{source['host']}{path}{extra}")
     lines.append(
         "  imagem       uma imagem de cada fornecedor de câmera "
-        "(weathercam.digitraffic.fi, cwwp2.dot.ca.gov)"
+        "(weathercam.digitraffic.fi, cwwp2.dot.ca.gov, images.data.gov.sg, "
+        "s3-eu-west-1.amazonaws.com)"
     )
     return lines
 

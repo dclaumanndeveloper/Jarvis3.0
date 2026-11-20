@@ -17,7 +17,15 @@ from copy import deepcopy
 
 from .receipts import EffectState, ExecutionReceipt
 from . import geo_runner
-from .geo_image import CAMERA_ID, MAX_SIDE, caltrans_id, image_info, image_target
+from .geo_image import (
+    CAMERA_ID,
+    MAX_SIDE,
+    caltrans_id,
+    image_info,
+    image_target,
+    singapore_id,
+    tfl_id,
+)
 
 MAX_CONTACTS = 500
 RADIUS_KM = 463
@@ -76,9 +84,25 @@ SOURCES = {
         "sends": "nada além do seu endereço IP; o recorte ao redor das coordenadas é feito neste computador",
         "scope": "cadastro de câmeras rodoviárias da Caltrans, distrito 4 (região da baía de São Francisco), em até 463 km das coordenadas; imagens só sob revisão própria (fora dessa região o resultado tende a ser vazio)",
     },
+    "cameras_sg": {
+        "name": "LTA Singapura câmeras",
+        "host": "api.data.gov.sg",
+        "path": "/v1/transport/traffic-images",
+        "sends": "nada além do seu endereço IP; o recorte ao redor das coordenadas é feito neste computador",
+        "scope": "câmeras de trânsito de Singapura (dados abertos da LTA), em até 463 km das coordenadas; imagens só sob revisão própria (fora de Singapura o resultado tende a ser vazio)",
+    },
+    "cameras_uk": {
+        "name": "TfL JamCams",
+        "host": "api.tfl.gov.uk",
+        "path": "/Place/Type/JamCam",
+        "sends": "nada além do seu endereço IP; o recorte ao redor das coordenadas é feito neste computador",
+        "scope": "câmeras de trânsito de Londres (dados abertos do TfL), em até 463 km das coordenadas; imagens só sob revisão própria (fora da região de Londres o resultado tende a ser vazio)",
+    },
 }
-LAYER_ORDER = ("earthquakes", "satellites", "flights", "ships", "traffic", "cameras", "cameras_ca")
-CAMERA_LAYERS = ("cameras", "cameras_ca")
+LAYER_ORDER = (
+    "earthquakes", "satellites", "flights", "ships", "traffic", "cameras", "cameras_ca", "cameras_sg", "cameras_uk",
+)
+CAMERA_LAYERS = ("cameras", "cameras_ca", "cameras_sg", "cameras_uk")
 REGIONAL = frozenset({"flights", "ships", "traffic", *CAMERA_LAYERS})  # need the coordinates the user typed
 LOCAL_FILTER = frozenset({"ships", "traffic", *CAMERA_LAYERS})  # the 463 km cut is made here, not by the provider
 
@@ -127,6 +151,8 @@ def parse_contacts(layer, payload, now, *, extra=None, center=None):
     ``extra`` carries the second response of ``traffic`` (measurements); ``center`` is the
     (latitude, longitude) used to cut ``ships`` and ``traffic`` to ``RADIUS_KM`` here.
     """
+    if layer == "cameras_uk" and isinstance(payload, list):
+        payload = {"places": payload}  # TfL answers with a bare JSON array
     if not isinstance(payload, dict):
         raise ValueError("Resposta inválida.")
     measurements = {}
@@ -144,6 +170,12 @@ def parse_contacts(layer, payload, now, *, extra=None, center=None):
         records = payload.get("features")
     elif layer == "cameras_ca":
         records = payload.get("data")
+    elif layer == "cameras_sg":
+        items = payload.get("items")
+        first = items[0] if isinstance(items, list) and items and isinstance(items[0], dict) else {}
+        records = first.get("cameras")
+    elif layer == "cameras_uk":
+        records = payload.get("places") if isinstance(payload.get("places"), list) else None
     elif layer == "satellites":
         records = [payload] if payload.get("id") == 25544 else None
     else:
@@ -183,6 +215,27 @@ def parse_contacts(layer, payload, now, *, extra=None, center=None):
                 name = label(location.get("locationName") or identity)
                 observed = moment(float(row["recordTimestamp"]["recordEpoch"]), now)
                 detail = "Câmera rodoviária da Caltrans · cadastro; imagem somente sob revisão própria"
+            elif layer == "cameras_sg":
+                location = record["location"]
+                lat, lon = location["latitude"], location["longitude"]
+                identity = singapore_id(record["image"])
+                name = "Câmera " + label(record["camera_id"]) + " · Singapura"
+                observed = moment(record["timestamp"], now)
+                detail = "Câmera de trânsito da LTA · cadastro; imagem somente sob revisão própria"
+            elif layer == "cameras_uk":
+                lat, lon = record["lat"], record["lon"]
+                props = {
+                    item["key"]: item for item in record["additionalProperties"] if isinstance(item, dict)
+                }
+                if props["available"]["value"] != "true":
+                    continue
+                identity = tfl_id(props["imageUrl"]["value"])
+                name = label(record.get("commonName") or identity)
+                observed = moment(props["imageUrl"]["modified"], now)
+                detail = (
+                    "JamCam do TfL · cadastro (a data é a do cadastro, não a da imagem); "
+                    "imagem somente sob revisão própria"
+                )
             elif layer == "cameras":
                 lon, lat, *_ = record["geometry"]["coordinates"]
                 props = record["properties"]

@@ -10,7 +10,14 @@ MAX_SIDE = 4096
 MAX_PIXELS = 12_000_000
 IMAGE_HOST = "weathercam.digitraffic.fi"
 CALTRANS_HOST = "cwwp2.dot.ca.gov"
-IMAGE_HOSTS = frozenset({IMAGE_HOST, CALTRANS_HOST})
+SG_HOST = "images.data.gov.sg"
+TFL_HOST = "s3-eu-west-1.amazonaws.com"  # shared S3 host: only the TfL bucket path is ever fetched
+IMAGE_HOSTS = frozenset({IMAGE_HOST, CALTRANS_HOST, SG_HOST, TFL_HOST})
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+SG_ID = re.compile(rf"sg/\d{{4}}/\d{{2}}/{_UUID}")
+SG_PATH = re.compile(rf"/api/traffic-images/(\d{{4}})/(\d{{2}})/({_UUID})\.jpg")
+TFL_ID = re.compile(r"tfl/\d{5}\.\d{5}")
+TFL_PATH = re.compile(r"/jamcams\.tfl\.gov\.uk/(\d{5}\.\d{5})\.jpg")
 CAMERA_ID = re.compile(r"C\d{7}")
 CALTRANS_ID = re.compile(r"[a-z0-9_-]{1,80}/[a-z0-9_-]{1,80}")
 CALTRANS_PATH = re.compile(r"/data/d4/cctv/image/([a-z0-9_-]{1,80})/([a-z0-9_-]{1,80})\.jpg")
@@ -26,25 +33,50 @@ def image_path(camera_id):
 
 def image_target(camera_id):
     """(host, path) of the only image a camera id can name; never taken from a caller or a provider."""
+    if isinstance(camera_id, str) and SG_ID.fullmatch(camera_id):
+        return SG_HOST, f"/api/traffic-images/{camera_id[3:]}.jpg"
+    if isinstance(camera_id, str) and TFL_ID.fullmatch(camera_id):
+        return TFL_HOST, f"/jamcams.tfl.gov.uk/{camera_id[4:]}.jpg"
     if isinstance(camera_id, str) and CALTRANS_ID.fullmatch(camera_id):
         first, second = camera_id.split("/")
         return CALTRANS_HOST, f"/data/d4/cctv/image/{first}/{second}.jpg"
     return IMAGE_HOST, image_path(camera_id)
 
 
-def caltrans_id(url):
-    """The camera id for a Caltrans still-image URL, or ValueError if it is anything else."""
+def _path_of(url, host):
+    """The path of an https still-image URL on exactly ``host`` with no query, login or port."""
     from urllib.parse import urlsplit
 
     if not isinstance(url, str) or len(url) > 300:
         raise ValueError("Endereço de câmera inválido.")
     parts = urlsplit(url)
     if (
-        parts.scheme != "https" or parts.netloc != CALTRANS_HOST or parts.query or parts.fragment
+        parts.scheme != "https" or parts.netloc != host or parts.query or parts.fragment
         or parts.username or parts.password or parts.port
     ):
         raise ValueError("Endereço de câmera inválido.")
-    match = CALTRANS_PATH.fullmatch(parts.path)
+    return parts.path
+
+
+def singapore_id(url):
+    """The camera id for a Singapore traffic-image URL, or ValueError if it is anything else."""
+    match = SG_PATH.fullmatch(_path_of(url, SG_HOST))
+    if not match:
+        raise ValueError("Endereço de câmera inválido.")
+    return "sg/" + "/".join(match.groups())
+
+
+def tfl_id(url):
+    """The camera id for a TfL JamCam image URL, or ValueError if it is anything else."""
+    match = TFL_PATH.fullmatch(_path_of(url, TFL_HOST))
+    if not match:
+        raise ValueError("Endereço de câmera inválido.")
+    return "tfl/" + match.group(1)
+
+
+def caltrans_id(url):
+    """The camera id for a Caltrans still-image URL, or ValueError if it is anything else."""
+    match = CALTRANS_PATH.fullmatch(_path_of(url, CALTRANS_HOST))
     if not match:
         raise ValueError("Endereço de câmera inválido.")
     return f"{match.group(1)}/{match.group(2)}"
