@@ -2,6 +2,7 @@
 
 import html
 import json
+import re
 import time
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -12,6 +13,20 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 PROVIDERS = {"google", "outlook"}
 RESPONSES = ("accepted", "declined", "tentative")
 MAX_ATTENDEES = 200
+MAX_CALENDARS = 50
+GOOGLE_CALENDAR_ID = re.compile(r"[A-Za-z0-9_.@#+-]{3,200}")
+OUTLOOK_CALENDAR_ID = re.compile(r"[A-Za-z0-9_=+/-]{1,400}")
+SECONDARY_REASON = "Calendário não principal: somente consulta nesta versão."
+# Secondary calendars are read-only: the paths below are built internally from a validated id.
+_SECONDARY_URLS = (
+    re.compile(
+        r"https://www\.googleapis\.com/calendar/v3/calendars/[A-Za-z0-9_.@%#+-]{3,400}/events\?[^#]*"
+    ),
+    re.compile(
+        r"https://graph\.microsoft\.com/v1\.0/me/calendars/[A-Za-z0-9_.%-]{1,600}/calendarView\?[^#]*"
+    ),
+    re.compile(r"https://graph\.microsoft\.com/v1\.0/me/calendars\?[^#]*"),
+)
 GOOGLE_RESPONSE = {
     "needsAction": "needsAction",
     "accepted": "accepted",
@@ -72,7 +87,7 @@ def request(method, url, *, token=None, body=None, form=None, etag=None):
         or url.startswith(prefix + "?")
         or (prefix.endswith("?") and url.startswith(prefix))
         for prefix in allowed
-    ):
+    ) and not any(pattern.fullmatch(url) for pattern in _SECONDARY_URLS):
         raise ValueError("Destino não permitido.")
     headers = {"Accept": "application/json"}
     if token:
@@ -309,6 +324,60 @@ def respond(provider, value, original, current, url, token, http, connection):
     return {"connection": connection, "remote_id": original["id"], "verified": True}
 
 
+def valid_calendar_id(provider, identifier):
+    pattern = GOOGLE_CALENDAR_ID if provider == "google" else OUTLOOK_CALENDAR_ID
+    return isinstance(identifier, str) and bool(pattern.fullmatch(identifier))
+
+
+def calendar_url(provider, calendar, query):
+    """The events URL of a secondary calendar; ``None`` means the principal calendar."""
+    if calendar is None:
+        return None
+    identifier = calendar["id"]
+    if not valid_calendar_id(provider, identifier):
+        raise ValueError("Calendário inválido.")
+    if provider == "google":
+        params = {
+            "timeMin": query["start"],
+            "timeMax": query["end"],
+            "maxResults": 50,
+            "singleEvents": "true",
+            "orderBy": "startTime",
+            "timeZone": "UTC",
+        }
+        return (
+            "https://www.googleapis.com/calendar/v3/calendars/"
+            + quote(identifier, safe="")
+            + "/events?"
+            + urlencode(params)
+        )
+    return (
+        "https://graph.microsoft.com/v1.0/me/calendars/"
+        + quote(identifier, safe="")
+        + "/calendarView?"
+        + urlencode({"startDateTime": query["start"], "endDateTime": query["end"], "$top": 50})
+    )
+
+
+def calendar_catalog(raw):
+    """Normalised Outlook calendars: id, name and whether the account may edit it."""
+    if not isinstance(raw, list) or len(raw) > MAX_CALENDARS:
+        raise ValueError("Lista de calendários inválida.")
+    found = []
+    for item in raw:
+        if not isinstance(item, dict) or not valid_calendar_id("outlook", item.get("id")):
+            raise ValueError("Calendário remoto inválido.")
+        found.append(
+            {
+                "id": item["id"],
+                "name": bounded(item.get("name", "Sem nome"), 300) or "Sem nome",
+                "default": item.get("isDefaultCalendar") is True,
+                "can_edit": item.get("canEdit") is True,
+            }
+        )
+    return found
+
+
 def execute(value, http=request):
     provider = value["provider"]
     if provider not in PROVIDERS:
@@ -364,8 +433,40 @@ def execute(value, http=request):
         connection = tokens(provider, connection, response)
     base, action = BASES[provider], value["action"]
     token = connection["access_token"]
+    if action == "calendars":
+        if provider != "outlook":
+            raise ValueError("A lista de calendários não está disponível para este provedor.")
+        url = "https://graph.microsoft.com/v1.0/me/calendars?" + urlencode(
+            {"$select": "id,name,canEdit,isDefaultCalendar", "$top": MAX_CALENDARS}
+        )
+        code, response = http("GET", url, token=token)
+        if code != 200:
+            raise ValueError("Lista de calendários recusada (permissão/limite); sem retry.")
+        return {
+            "connection": connection,
+            "calendars": calendar_catalog(response.get("value")),
+            "partial": bool(response.get("@odata.nextLink")),
+        }
     if action == "list":
         query = value["query"]
+        secondary = calendar_url(provider, value.get("calendar"), query)
+        if secondary is not None:
+            code, response = http("GET", secondary, token=token)
+            if code != 200:
+                raise ValueError("Consulta recusada (conta/permissão/limite); sem retry.")
+            items = response.get("items" if provider == "google" else "value")
+            if not isinstance(items, list) or len(items) > 50:
+                raise ValueError("Lista remota inválida.")
+            events = []
+            for item in items:
+                shown = event(provider, item)
+                shown.update(editable=False, rsvp=None, reason=SECONDARY_REASON)
+                events.append(shown)
+            return {
+                "connection": connection,
+                "events": events,
+                "partial": bool(response.get("nextPageToken") or response.get("@odata.nextLink")),
+            }
         if provider == "google":
             url = (
                 base
