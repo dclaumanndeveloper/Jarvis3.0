@@ -24,11 +24,19 @@ O Jarvis continua sem descobrir a sua localização. Escolher o ponto nunca envi
 
 ## Câmeras: cadastro e imagem estática
 
+**Critério do catálogo:** só câmeras que um órgão público publica de propósito em dados abertos
+(Fintraffic, Caltrans, LTA de Singapura, TfL de Londres). Nada de varredura de IPs, diretórios de
+câmeras expostas por engano, câmeras privadas ou raspagem de sites sem API. Cada fonte é uma camada com
+host fixo e imagens só sob revisão. **Brasil:** nenhuma API oficial aberta de imagens estáticas foi
+encontrada (DNIT e Recife publicam contagens e radares, o COR-Rio não expõe imagens); entra quando
+houver uma fonte oficial verificada. Singapura entrega as imagens como `application/octet-stream`, aceito
+só para esse host, sempre conferido pelos bytes (JPEG/PNG, tamanho e dimensões).
+
 O cadastro (nome, posição, horário) vem como as demais camadas. **Nenhuma imagem é baixada junto.**
 Em cada câmera, **Pedir imagem** abre uma revisão própria com o endereço exato
 (Fintraffic: `https://weathercam.digitraffic.fi/C0000000.jpg`, montado a partir do identificador `C` + 7
 dígitos; Caltrans: `https://cwwp2.dot.ca.gov/data/d4/cctv/image/<a>/<b>.jpg`, montado a partir do
-identificador `<a>/<b>` de letras minúsculas, dígitos, `_` e `-`; sempre de uma câmera da lista e nunca um
+identificador `<a>/<b>` de letras minúsculas, dígitos, `_` e `-`; Singapura (LTA): `https://images.data.gov.sg/api/traffic-images/AAAA/MM/<uuid>.jpg`; Londres (TfL): `https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/NNNNN.NNNNN.jpg`, só esse prefixo do bucket compartilhado; sempre de uma câmera da lista e nunca um
 endereço digitado ou vindo do provedor). Ao confirmar (uso único):
 
 - uma única imagem, por HTTPS, sem redirecionamento, sem cookies, sem compressão, DNS público;
@@ -71,7 +79,9 @@ terceiros e o catálogo mundial de câmeras **não** foram migrados.
 | Navios | `meri.digitraffic.fi` (`/api/ais/v1/locations`, AIS da Finlândia) | O seu endereço IP e o horário; **as coordenadas não saem**: o recorte de 463 km é feito aqui |
 | Câmeras (cadastro) | `tie.digitraffic.fi` (`/api/weathercam/v1/stations`) | O seu endereço IP e o horário; **as coordenadas não saem** |
 | Câmeras Caltrans (cadastro) | `cwwp2.dot.ca.gov` (`/data/d4/cctv/cctvStatusD04.json`) | O seu endereço IP e o horário; **as coordenadas não saem** |
-| Câmeras (imagem) | `weathercam.digitraffic.fi` ou `cwwp2.dot.ca.gov`, uma imagem por revisão | O IP, o horário e qual câmera |
+| Câmeras Singapura (cadastro) | `api.data.gov.sg` (`/v1/transport/traffic-images`) | O seu endereço IP e o horário; **as coordenadas não saem** |
+| Câmeras Londres (cadastro) | `api.tfl.gov.uk` (`/Place/Type/JamCam`, aceita gzip, cerca de 1 MB descomprimido) | O seu endereço IP e o horário; **as coordenadas não saem**; a data mostrada é a do cadastro, não a da imagem |
+| Câmeras (imagem) | `weathercam.digitraffic.fi`, `cwwp2.dot.ca.gov`, `images.data.gov.sg` ou `s3-eu-west-1.amazonaws.com`, uma imagem por revisão | O IP, o horário e qual câmera |
 | Trânsito | `tie.digitraffic.fi` (`/api/tms/v1/stations` e `.../stations/data`, dois pedidos) | O seu endereço IP e o horário; **as coordenadas não saem**: o recorte de 463 km é feito aqui |
 
 O Jarvis **nunca descobre a sua localização**: só as coordenadas que você digitar são usadas, e só os
