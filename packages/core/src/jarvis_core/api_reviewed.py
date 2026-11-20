@@ -70,6 +70,14 @@ REVIEWED = (
         "Revisão da identidade indisponível ou expirada.",
         default_action="save",
     ),
+    ReviewedRoutes(
+        "gguf",
+        "_gguf",
+        "Revisões de modelos GGUF descartadas; uma cópia em andamento foi cancelada e nada fica pela metade.",
+        "Operação de modelos GGUF revisada",
+        "Revisão de modelos GGUF indisponível ou expirada.",
+        default_action="import",
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 
