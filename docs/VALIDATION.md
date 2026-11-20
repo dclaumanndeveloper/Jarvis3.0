@@ -67,7 +67,7 @@ ambiente de desenvolvimento em nuvem. Veja [EARTH_PANEL.md](EARTH_PANEL.md).
 
 - **Ollama**: com um modelo de texto baixado por você, gere uma resposta pela conversa e uma proposta de edição
   no Modo Desenvolvedor ([DEVELOPER_MODE.md](DEVELOPER_MODE.md)).
-- **Modelos GGUF** ([GGUF_MODELS.md](GGUF_MODELS.md)): importe um `.gguf` real de alguns GiB, cancele uma cópia no meio e confira que não sobra `.part`; relate o tempo, o SHA-256 mostrado (compare com `sha256sum`/`Get-FileHash`) e o comportamento no Windows.
+- **Modelos GGUF** ([GGUF_MODELS.md](GGUF_MODELS.md)): importe um `.gguf` real de alguns GiB, cancele uma cópia no meio e confira que não sobra `.part`; relate o tempo, o SHA-256 mostrado (compare com `sha256sum`/`Get-FileHash`) e o comportamento no Windows. **Download**: baixe um GGUF pequeno e público por URL (por exemplo do Hugging Face), com e sem SHA-256 esperado, cancele um download no meio, e relate o servidor final mostrado no andamento, o tamanho e o tempo.
 - **llama.cpp (GGUF)**: suba um servidor em `127.0.0.1`, cadastre o perfil e gere uma proposta de edição. Relate a
   resposta de `GET /v1/models` e o tipo de `response_format` aceito pela sua versão: é o ponto mais provável de
   diferença entre versões.

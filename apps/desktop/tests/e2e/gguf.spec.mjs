@@ -19,6 +19,7 @@ test.beforeEach(async ({ page }) => {
         if (args.action === 'read') return value;
         if (args.action === 'preview') {
           const p = args.parameters;
+          if (p.action === 'download') return { request_id: 'r', payload_hash: 'h', expires_in: 300, preview: { kind: 'download', host: 'huggingface.co', path: '/org/repo/resolve/main/tiny.gguf', has_query: true, name: 'tiny.gguf', sha256: p.sha256 ?? null, target: '/p/models/tiny.gguf', free: 10737418240, effect: 'Baixa o arquivo por HTTPS de huggingface.co. Sem cookies, login ou credenciais.' } };
           return { request_id: 'r', payload_hash: 'h', expires_in: 300, preview: p.action === 'remove'
             ? { kind: 'remove', name: p.name, size: 4294967296, target: `/p/models/${p.name}`, effect: 'Apaga este arquivo. Não tem desfazer.' }
             : { kind: 'import', name: 'tiny.gguf', size: 2147483648, source: p.path, header: { version: 3, tensors: 2, metadata: 5 }, target: '/p/models/tiny.gguf', free: 10737418240, effect: 'Copia o arquivo. Nada é enviado pela rede.' } };
@@ -66,5 +67,19 @@ test('removing a model or a leftover also only reviews it first', async ({ page 
   await expect(page.getByText('Não tem desfazer.')).toBeVisible();
   const sent = await page.evaluate(() => window.calls.find(c => c.args && c.args.action === 'preview').args.parameters);
   expect(sent).toEqual({ action: 'remove', name: 'qwen.gguf' });
+  expect(await writes(page)).toBe(0);
+});
+
+test('downloading only reviews the address; nothing is fetched before a confirmation', async ({ page }) => {
+  await open(page);
+  await page.getByLabel('Endereço do arquivo .gguf').fill('https://huggingface.co/org/repo/resolve/main/tiny.gguf?download=true');
+  await page.getByLabel(/SHA-256 esperado/).fill('a'.repeat(64));
+  await page.getByRole('button', { name: 'Revisar download' }).click();
+  await expect(page.getByRole('heading', { name: 'Baixar modelo' })).toBeVisible();
+  await expect(page.getByText('huggingface.co', { exact: true })).toBeVisible();
+  await expect(page.getByText(/parâmetros de consulta, não exibidos/)).toBeVisible();
+  await expect(page.getByText('Sem cookies, login ou credenciais.')).toBeVisible();
+  const sent = await page.evaluate(() => window.calls.find(c => c.args && c.args.action === 'preview').args.parameters);
+  expect(sent).toEqual({ action: 'download', url: 'https://huggingface.co/org/repo/resolve/main/tiny.gguf?download=true', sha256: 'a'.repeat(64) });
   expect(await writes(page)).toBe(0);
 });
