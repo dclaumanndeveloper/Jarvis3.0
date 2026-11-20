@@ -132,7 +132,12 @@ class ReversibleActionTests(UndoCase):
         self.assertEqual(self.apply(outcome).state, EffectState.CONFIRMED)
         reopened = self.tasks.list()[0]
         self.assertEqual((reopened["status"], reopened["title"]), ("open", "estudar Rust"))
-        self.assertIn("Não há ação recente", self.undo()["message"], "undoing is not undoable")
+        # The undo itself was consumed and is not undoable; the older creation is the next entry.
+        older = self.undo()
+        self.assertEqual(
+            (older["review"]["capability"], older["review"]["action"]), ("tasks", "delete")
+        )
+        self.assertIn("acabou de criar", older["review"]["data"]["undo"])
 
     def test_a_completed_task_that_changed_or_was_removed_is_not_reopened(self):
         task_id = self.run_command("crie uma tarefa para estudar Rust").evidence["task_id"]
