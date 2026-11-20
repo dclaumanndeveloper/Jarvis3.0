@@ -4,7 +4,7 @@ import { clampZoom, nearest, project, rotate, toLimb, unproject, validRing, type
 export type GlobeContact = { key: string; layer: string; id: string; label: string; lat: number; lon: number; stale: boolean };
 type Props = { contacts: GlobeContact[]; view: View; onView: (view: View) => void; selected: string | null; onSelect: (key: string | null) => void; center?: [number, number] | null; picking?: boolean; zoom?: number; onZoom?: (zoom: number) => void; onPick?: (lat: number, lon: number) => void };
 
-const colors: Record<string, string> = { earthquakes: "#ff6b6b", satellites: "#ffd166", flights: "#6ee7ff", ships: "#7bd88f", traffic: "#c792ea", cameras: "#ffb86c", cameras_ca: "#ffb86c" };
+const colors: Record<string, string> = { earthquakes: "#ff6b6b", satellites: "#ffd166", flights: "#6ee7ff", ships: "#7bd88f", traffic: "#c792ea", cameras: "#ffb86c", cameras_ca: "#ffb86c", cameras_sg: "#ffb86c", cameras_uk: "#ffb86c" };
 
 export function Globe({ contacts, view, onView, selected, onSelect, center: chosen = null, picking = false, onPick, zoom = 1, onZoom }: Props) {
   const canvas = useRef<HTMLCanvasElement | null>(null);

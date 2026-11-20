@@ -12,14 +12,14 @@ type Picture = { mime: string; base64: string; width: number; height: number; fe
 type Status = { sources: Record<string, Source>; layers: Record<string, Layer>; images: Record<string, { fetched_at: number }>; center: number[] | null; busy: boolean; max_contacts: number };
 type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { layers: { layer: string; source: string; host: string; url: string; extra_url: string | null; scope: string; sends: string }[]; center: number[] | null; effect: string } };
 
-const names: Record<string, string> = { earthquakes: "Terremotos", satellites: "ISS", flights: "Voos", ships: "Navios", traffic: "Trânsito", cameras: "Câmeras (Finlândia)", cameras_ca: "Câmeras (Califórnia)" };
-const order = ["earthquakes", "satellites", "flights", "ships", "traffic", "cameras", "cameras_ca"];
-const regional = ["flights", "ships", "traffic", "cameras", "cameras_ca"];
-const cameraLayers = ["cameras", "cameras_ca"];
+const names: Record<string, string> = { earthquakes: "Terremotos", satellites: "ISS", flights: "Voos", ships: "Navios", traffic: "Trânsito", cameras: "Câmeras (Finlândia)", cameras_ca: "Câmeras (Califórnia)", cameras_sg: "Câmeras (Singapura)", cameras_uk: "Câmeras (Londres)" };
+const order = ["earthquakes", "satellites", "flights", "ships", "traffic", "cameras", "cameras_ca", "cameras_sg", "cameras_uk"];
+const regional = ["flights", "ships", "traffic", "cameras", "cameras_ca", "cameras_sg", "cameras_uk"];
+const cameraLayers = ["cameras", "cameras_ca", "cameras_sg", "cameras_uk"];
 
 export function Earth() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [chosen, setChosen] = useState<Record<string, boolean>>({ earthquakes: true, satellites: true, flights: false, ships: false, traffic: false, cameras: false, cameras_ca: false });
+  const [chosen, setChosen] = useState<Record<string, boolean>>({ earthquakes: true, satellites: true, flights: false, ships: false, traffic: false, cameras: false, cameras_ca: false, cameras_sg: false, cameras_uk: false });
   const [picking, setPicking] = useState(false);
   const [zoom, setZoom] = useState(1), [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState(""), [sort, setSort] = useState<"recent" | "name" | "distance">("recent");

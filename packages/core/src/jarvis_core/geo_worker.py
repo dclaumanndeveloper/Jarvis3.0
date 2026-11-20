@@ -10,13 +10,14 @@ import sys
 import zlib
 from threading import Timer
 
-from .geo_image import image_info, image_target
+from .geo_image import SG_HOST, image_info, image_target
 from .geo import REGIONAL, SOURCES, number, parse_contacts, path_for
 from .web_fetch import public_address
 
 MAX_BYTES = 8 * 1024 * 1024
-# Digitraffic answers 406 unless gzip is accepted; only these hosts may send it.
-GZIP_HOSTS = frozenset({"meri.digitraffic.fi", "tie.digitraffic.fi"})
+# These providers answer 406 or compress anyway unless gzip is accepted; only they may send it.
+DIGITRAFFIC_HOSTS = frozenset({"meri.digitraffic.fi", "tie.digitraffic.fi"})
+GZIP_HOSTS = DIGITRAFFIC_HOSTS | {"api.tfl.gov.uk"}
 TIMEOUT = 15
 TYPES = {"application/json", "application/geo+json"}
 IMAGE_TYPES = {"image/jpeg", "image/png"}
@@ -41,8 +42,10 @@ def fetch_image(camera_id, *, connect=None, resolve=socket.getaddrinfo):
     from .geo_image import MAX_IMAGE_BYTES
 
     host, path = image_target(camera_id)
+    # Singapore serves its JPEGs as octet-stream; the bytes are still checked by image_info below.
+    types = IMAGE_TYPES | {"application/octet-stream"} if host == SG_HOST else IMAGE_TYPES
     body = _get(
-        host, path, "image/jpeg, image/png", IMAGE_TYPES, MAX_IMAGE_BYTES,
+        host, path, "image/jpeg, image/png", types, MAX_IMAGE_BYTES,
         "A fonte não retornou uma imagem.", connect, resolve,
     )
     image_info(body)
@@ -83,7 +86,7 @@ def _get(host, path, accept, types, limit, type_message, connect, resolve, *, gz
     try:
         connection.request(
             "GET", path,
-            headers={"User-Agent": "Jarvis3-EarthPanel/1.0", "Accept": accept, "Accept-Encoding": "gzip" if gzip else "identity", "Connection": "close", **({"Digitraffic-User": "Jarvis3-EarthPanel"} if gzip else {})},
+            headers={"User-Agent": "Jarvis3-EarthPanel/1.0", "Accept": accept, "Accept-Encoding": "gzip" if gzip else "identity", "Connection": "close", **({"Digitraffic-User": "Jarvis3-EarthPanel"} if host in DIGITRAFFIC_HOSTS else {})},
         )
         response = connection.getresponse()
         if 300 <= response.status < 400:
