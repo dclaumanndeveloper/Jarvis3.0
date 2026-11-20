@@ -12,6 +12,7 @@ import { ProjectNotebook } from "./ProjectNotebook";
 import { LocalAISettings } from "./LocalAISettings";
 import { AIProviders, ProviderChat } from "./AIProviders";
 import { VoiceSettings } from "./VoiceSettings";
+import { MicCalibrationPanel } from "./MicCalibration";
 import { WakeListener } from "./WakeListener";
 import { GlobalPushToTalk } from "./GlobalPushToTalk";
 import { Profiles } from "./Profiles";
@@ -405,6 +406,7 @@ export function App() {
       {activeView === "system" && <details><summary>Servidor llama.cpp local — iniciar e parar o llama-server</summary><LlamaServerPanel /></details>}
       {activeView === "system" && <details><summary>Plugins — código de terceiros aprovado por arquivo</summary><Plugins /></details>}
       {activeView === "system" && <VoiceSettings key={`voice-${activeProjectId}`} onSaved={refresh} />}
+      {activeView === "system" && <details><summary>Calibração do microfone — medir ruído e nível da voz</summary><MicCalibrationPanel /></details>}
       {activeView === "system" && <LocalMCP key={`mcp-${activeProjectId}`} />}
       {activeView === "meetings" && <Meetings key={`${activeProjectId}-${meetingFocusId}`} projectId={activeProjectId} initialMeetingId={meetingFocusId} onOpenTask={id => { setTaskFocusId(id); setActiveView("tasks"); }} />}
       {activeView === "productivity" && <ProductivityHub key={activeProjectId} onOpenTask={id => { setTaskFocusId(id); setActiveView("tasks"); }} />}

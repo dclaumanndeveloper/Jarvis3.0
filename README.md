@@ -246,6 +246,7 @@ documento novo apareça nesta lista.
 - [Encerramento HTTP e recusas de autenticação](docs/HTTP_TRANSPORT.md)
 - [Modelos GGUF locais — importar, baixar e apagar](docs/GGUF_MODELS.md)
 - [Mapa de relações da memória](docs/MEMORY_GRAPH.md)
+- [Calibração do microfone — medir ruído e nível da voz](docs/MIC_CALIBRATION.md)
 - [Servidor llama.cpp local — iniciar e parar](docs/LLAMA_SERVER.md)
 - [Identidade do Jarvis (fase 12c)](docs/IDENTITY.md)
 - [Revisão da infraestrutura — recorte Wake opt-in](docs/INFRA_REVIEW.md)
