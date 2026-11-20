@@ -49,7 +49,7 @@ class FakeBot:
             self.connected = True
         if action == "forget":
             self.connected = False
-        if action == "send":
+        if action in {"send", "send_document"}:
             if not self.connected:
                 raise TelegramError(False, "absent")
             return {"ok": True, "message_id": 42, "chat": "…4321"}

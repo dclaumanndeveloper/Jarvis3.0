@@ -18,6 +18,7 @@ from .telegram_auto import (
     validate,
     validate_days,
 )
+from .telegram_file import read_checked
 from .telegram_worker import CHAT, TOKEN, valid_text
 
 ACTIONS = (
@@ -28,6 +29,7 @@ ACTIONS = (
     "authorize",
     "diagnose",
     "read_messages",
+    "send_file",
 )
 MAX_MESSAGES_HELD = 50
 MESSAGE_TTL = 1800.0  # received text is forgotten after 30 minutes
@@ -44,6 +46,7 @@ REASONS = {
     "rejected": "O Telegram recusou o pedido. Confira o token, o ID do chat e se você já "
     "iniciou a conversa com o bot. Nada foi enviado ou guardado.",
     "offline": "Sem conexão com api.telegram.org. Nada foi enviado ou guardado.",
+    "changed": "O arquivo mudou, sumiu ou deixou de ser permitido depois da revisão. Nada foi enviado.",
 }
 
 
@@ -66,7 +69,7 @@ def run_telegram_worker(value):
         creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )
     try:
-        output, _ = child.communicate(input=json.dumps(value).encode(), timeout=15)
+        output, _ = child.communicate(input=json.dumps(value).encode(), timeout=60 if value.get("action") == "send_document" else 15)
         result = json.loads(output) if len(output) <= 4096 else None
     except (subprocess.TimeoutExpired, ValueError, OSError):
         # Silence, garbage or deadline after a write request may hide an effect.
@@ -364,6 +367,19 @@ class Telegram:
                 "executado nem respondido. O que já foi lido deixa de ser entregue pelo "
                 "Telegram na leitura seguinte. O Telegram vê o seu IP e o horário.",
             )
+        elif action == "send_file":
+            data, facts = read_checked(payload.get("path"), self.workspace)
+            del data
+            request.update(action="send_document", path=facts["path"], sha256=facts["sha256"])
+            preview.update(
+                chat=self._chat or "chat guardado no cofre",
+                file={key: facts[key] for key in ("path", "name", "size", "sha256")},
+                effect="O CONTEÚDO deste arquivo sai do computador para o Telegram e fica no chat "
+                "configurado, onde não dá para apagar daqui. Só este arquivo, até 5 MB, de tipo "
+                "comum de documento ou imagem; nada da pasta de dados do Jarvis nem com nome de "
+                "segredo. O SHA-256 acima identifica o conteúdo revisado: se o arquivo mudar "
+                "antes da confirmação, nada é enviado. Envio único, sem repetição automática.",
+            )
         elif action == "disconnect":
             request.update(action="forget")
             preview.update(effect="Remove token e chat do cofre deste projeto. Não apaga mensagens.")
@@ -392,6 +408,9 @@ class Telegram:
             "action": action,
             "hash": signature,
             "expires": time.monotonic() + 300,
+            "meta": {
+                key: preview["file"][key] for key in ("size", "sha256")
+            } if "file" in preview else {},
         }
         return {
             "request_id": identifier,
@@ -420,6 +439,7 @@ class Telegram:
             "authorize": "autorizar o envio automático de pendências novas, nos limites revisados",
             "diagnose": "diagnosticar o canal (somente leituras, sem enviar nada)",
             "read_messages": "ler mensagens pendentes do chat configurado (só leitura, dado não confiável)",
+            "send_file": "enviar o arquivo revisado (conteúdo e SHA-256 conferidos) ao chat configurado",
         }
         return (
             f"Telegram revisado: {labels[self._draft(parameters)['action']]}. "
@@ -608,5 +628,14 @@ class Telegram:
         return ExecutionReceipt(
             EffectState.CONFIRMED,
             "Mensagem aceita pelo Telegram para o chat configurado.",
-            {"state_verified": True, "kind": action, "message_id": identifier},
+            {
+                "state_verified": True,
+                "kind": action,
+                "message_id": identifier,
+                **(
+                    {"size": item["meta"]["size"], "sha256": item["meta"]["sha256"][:12]}
+                    if action == "send_file"
+                    else {}
+                ),
+            },
         )
