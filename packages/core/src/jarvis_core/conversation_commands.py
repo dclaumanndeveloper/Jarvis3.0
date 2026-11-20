@@ -131,6 +131,22 @@ class ConversationCommands:
         )
     )
     UNDO_TTL = 900
+    UNDO_DEPTH = 5
+    _NOTHING_TO_UNDO = (
+        "Não há ação recente para desfazer. Só reverto as últimas ações (até 5) confirmadas de nota, "
+        "tarefa (criada ou concluída), lembrete, volume ou som feitas por comando nesta sessão, "
+        "em até 15 minutos cada."
+    )
+    _UNDO_LIST = frozenset(
+        {
+            "o que posso desfazer",
+            "o que dá para desfazer",
+            "o que da para desfazer",
+            "lista de desfazer",
+            "histórico de desfazer",
+            "historico de desfazer",
+        }
+    )
     _MEDIA_READS = {"qual o volume", "qual é o volume", "qual e o volume", "volume atual"}
     _SYSTEM_READS = {
         "uso de cpu": "cpu",
@@ -232,7 +248,9 @@ class ConversationCommands:
         "confirmação quando você o enviar): agende todo dia às 08:00 minhas tarefas; "
         "agende toda segunda às 09:00 abrir pasta downloads. "
         "Desfazer: desfazer a última ação (nota, tarefa, lembrete, volume ou som criados ou "
-        "alterados, ou tarefa concluída, por comando nesta sessão, em até 15 minutos), sempre com revisão. "
+        "alterados, ou tarefa concluída, por comando nesta sessão, em até 15 minutos cada; guardo "
+        "as últimas 5, da mais recente para a mais antiga), sempre com revisão; "
+        "o que posso desfazer (lista, sem alterar nada). "
         "Plugins (aprovados em Sistema → Plugins): listar plugins; executar plugin nome comando chave=valor (texto com espaços entre aspas). "
         "Energia (Windows): desligar o computador (60 s de prazo); reiniciar o computador (60 s); hibernar o computador (3 s, sem cancelar); suspender o computador (3 s, sem cancelar); "
         "cancelar desligamento. "
@@ -263,7 +281,10 @@ class ConversationCommands:
         self.capabilities, self.notes, self.tasks, self.agenda = capabilities, notes, tasks, agenda
         self.media, self.desktop, self.system = media, desktop, system
         self.plugins = plugins
-        self._undo = None  # RAM only: the single last confirmed, reversible command
+        # RAM only. ``_undo`` is the newest confirmed, reversible command; ``_undo_below`` holds up to
+        # ``UNDO_DEPTH - 1`` older ones (oldest first). An irreversible command clears both.
+        self._undo = None
+        self._undo_below = []
         self.clock, self._pending = clock, {}
 
     @staticmethod
@@ -290,6 +311,7 @@ class ConversationCommands:
             or query in self._MEDIA_READS
             or query in self._SYSTEM_READS
             or query in self._UNDO
+            or query in self._UNDO_LIST
             or self._TIMER.fullmatch(query) is not None
             or query in self._SESSION_READS
             or query in self._PLUGIN_READS
@@ -826,13 +848,34 @@ class ConversationCommands:
                 }
         return None
 
+    def _undo_clear(self):
+        self._undo, self._undo_below = None, []
+
+    def _undo_pop(self):
+        """The newest older entry that has not expired becomes the current one."""
+        now = time.monotonic()
+        self._undo = None
+        while self._undo_below:
+            entry = self._undo_below.pop()
+            if entry["expires"] > now:
+                self._undo = entry
+                return
+
     def _record_undo(self, value, receipt, proposal_id, previous):
-        """Only the last executed command counts; an irreversible one clears the entry."""
+        """The newest reversible command goes on top; an irreversible one clears everything."""
         if receipt.evidence.get("execution_skipped") is True:
             self._undo = previous  # nothing happened: the earlier action is still the last
             return
-        if (value.get("extra") or {}).get("undo"):
-            self._undo = None  # undoing consumes the entry and is never itself undoable
+        marker = value.get("extra") or {}
+        if marker.get("undo"):
+            # Undoing is never itself undoable and consumes exactly the entry that was reviewed.
+            if receipt.state is not EffectState.CONFIRMED:
+                self._undo_clear()
+            elif previous is not None and previous.get("uid") != marker.get("uid"):
+                self._undo = previous
+                self._undo_below = [e for e in self._undo_below if e.get("uid") != marker.get("uid")]
+            else:
+                self._undo_pop()
             return
         entry = None
         if receipt.state is EffectState.CONFIRMED:
@@ -840,19 +883,39 @@ class ConversationCommands:
                 entry = self._inverse(value, receipt, proposal_id)
             except (ValueError, OSError, TypeError, KeyError):
                 entry = None
-        if entry is not None:
-            entry["expires"] = time.monotonic() + self.UNDO_TTL
+        if entry is None:
+            self._undo_clear()  # the last action cannot be undone, and no older one is skipped over
+            return
+        entry["expires"] = time.monotonic() + self.UNDO_TTL
+        entry["uid"] = secrets.token_hex(8)
+        if previous is not None and previous["expires"] > time.monotonic():
+            self._undo_below.append(previous)
+            del self._undo_below[: -(self.UNDO_DEPTH - 1)]
         self._undo = entry
+
+    def _undo_listing(self):
+        """A read-only list of what ``desfazer`` can still reverse, newest first."""
+        now = time.monotonic()
+        entries = [e for e in (self._undo, *reversed(self._undo_below)) if e and e["expires"] > now]
+        if not entries:
+            return self._NOTHING_TO_UNDO
+        items = [
+            f"{index}. {entry['label'][:1].upper()}{entry['label'][1:]} "
+            f"({max(1, -(-int(entry['expires'] - now) // 60))} min restantes)"
+            for index, entry in enumerate(entries, 1)
+        ]
+        return (
+            "Consulta local, sem alterações: posso desfazer, da mais recente para a mais antiga: "
+            + "; ".join(items)
+            + ". 'desfazer' prepara a primeira, sempre como proposta revisada."
+        )
 
     def _undo_review(self, zone):
         entry = self._undo
         if entry is None or entry["expires"] <= time.monotonic():
-            self._undo = None
-            return (
-                "Não há ação recente para desfazer. Só reverto a última ação confirmada de nota, "
-                "tarefa (criada ou concluída), lembrete, volume ou som feita por comando nesta sessão, em até 15 minutos."
-            )
-        marker = {"undo": True}
+            self._undo_clear()  # older entries expire earlier than the newest one
+            return self._NOTHING_TO_UNDO
+        marker = {"undo": True, "uid": entry["uid"]}
         kind = entry["kind"]
         label = "Desfazer: " + entry["label"]
         if kind == "note":
@@ -1012,6 +1075,7 @@ class ConversationCommands:
         if (
             self._PLAN_BLOCKED.match(inner)
             or inner.casefold() in self._UNDO
+            or inner.casefold() in self._UNDO_LIST
             or re.search(r"\b(?:" + self._RECURRENCE + r")\b", inner, re.I)
             or not self.recognizes(inner)
         ):
@@ -1097,6 +1161,8 @@ class ConversationCommands:
             raise ValueError(
                 "Limite de dez revisões; descarte as anteriores ou aguarde cinco minutos."
             )
+        if query in self._UNDO_LIST:
+            return self._undo_listing()
         if query in self._UNDO:
             return self._undo_review(zone)
         if self._MEDIA.match(text):
@@ -1340,7 +1406,7 @@ class ConversationCommands:
         for item in list(self._pending.values()):
             self._release(item)
         self._pending.clear()
-        self._undo = None
+        self._undo_clear()
 
     def __call__(self, proposal):
         if proposal.capability != "commands" or proposal.action != "apply":
