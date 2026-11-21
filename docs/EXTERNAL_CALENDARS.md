@@ -150,12 +150,36 @@ confirmar das alterações simples.
   PATCH vai para o ID da própria ocorrência, com a ETag dela e só com os campos que você
   mudou; o evento-mestre e as demais ocorrências nunca são lidos nem escritos pelo Jarvis.
   Mudar o horário cria, no provedor, uma exceção daquela ocorrência.
-- **Não há** excluir ocorrência ou série, nem editar a série inteira, nem mudar a regra de
-  repetição: o botão de exclusão fica desabilitado e o serviço recusa a revisão.
+- **Não há** excluir ocorrência ou série, nem mudar a regra de repetição ou os horários da
+  série: o botão de exclusão fica desabilitado e o serviço recusa a revisão. A série inteira
+  só muda em texto, como descrito abaixo.
 - Mestres de série, ocorrências de outros organizadores, com convidados/reunião, de dia
   inteiro, cancelados, sem ETag ou de calendários não principais continuam somente consulta.
 - Releitura anterior igual à revisada, releitura posterior comparando os campos enviados e
   recibo incerto sem reenvio valem como nas demais alterações.
+
+### Editar a série inteira (só texto)
+
+Para alterar **toda** a série recorrente, o Jarvis primeiro precisa mostrar o que existe hoje
+no evento-mestre, então são duas etapas revisadas:
+
+1. **Revisar leitura da série** (na ocorrência escolhida de uma consulta confirmada): lê o
+   mestre pelo ID da série (`GET`, só leitura) e o guarda **só em memória por cinco minutos**,
+   sem histórico, backup nem auditoria de conteúdo. A tela mostra título, descrição, local, o
+   horário do mestre e a **regra de repetição em texto, somente leitura**.
+2. **Revisar alteração da série (só texto)**, presa a essa leitura: aceita **título, descrição
+   e local**. Horários e regra de repetição **não podem ser enviados**: o serviço usa os do mestre
+   lido, o adaptador não os põe no PATCH e a releitura posterior falha se o horário ou a regra
+   tiverem mudado. Sem nenhum campo alterado, nada é enviado.
+
+- **Versão:** GET anterior igual ao mestre lido e revisado, `If-Match` com a ETag do mestre
+  (Google), GET posterior comparando título, texto, local, horário **e regra**; divergência,
+  perda de resposta ou erro é recibo **incerto**, sem reenvio. A leitura é descartada ao alterar.
+- **Quem pode:** séries suas, com horário, sem participantes, reunião online ou cancelamento,
+  com ETag; só na consulta do calendário principal e com conta de leitura/escrita.
+- **Limite do provedor:** ocorrências que já tinham sido alteradas à parte podem manter os seus
+  próprios valores; como cada provedor trata essas exceções não foi validado com contas reais.
+- Histórico/auditoria registram só as ações `series` e `update`, o estado e o ID remoto.
 
 ### Responder a convites (RSVP)
 
@@ -247,8 +271,8 @@ Não foi criada conta/aplicativo OAuth nem consultada agenda pessoal para testar
 
 Paridade permanece **parcial**: calendário principal, eventos simples, resposta a
 convites recebidos, consulta (só leitura) de outros calendários e edição de uma ocorrência
-de série, sem escrita nos outros calendários, sem listagem no Google, sem editar a série
-inteira, excluir ocorrência/série nem sync/delta/webhooks,
+de série e da série inteira (só texto), sem escrita nos outros calendários, sem listagem no
+Google, sem excluir ocorrência/série, mudar horários/regra da série nem sync/delta/webhooks,
 convites criados pelo Jarvis (sem participantes), recorrência/all-day em escrita,
 serviço em background ou execução por modelos. O RSVP não foi exercido contra contas
 reais: os testes usam provedores sintéticos, e o comportamento real do `If-Match` do
