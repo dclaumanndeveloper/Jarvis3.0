@@ -21,7 +21,7 @@ from .receipts import EffectState, ExecutionReceipt
 from .web_research import digest
 
 ACCOUNT_ACTIONS = {"connect", "restore", "disconnect", "clear_history"}
-REMOTE_ACTIONS = {"list", "calendars", "create", "update", "delete", "respond"}
+REMOTE_ACTIONS = {"list", "calendars", "series", "create", "update", "delete", "respond"}
 
 
 def run_calendar_worker(value, cancel):
@@ -143,6 +143,7 @@ class ExternalCalendars:
         self._lock, self._cancel = RLock(), Event()
         self._sessions, self._snapshots, self._drafts = {}, {}, {}
         self._catalogs = {}  # RAM only: calendars listed by a confirmed query
+        self._series = {}  # RAM only: a series master read by a confirmed query
         self._receipts, self._thread, self._auth = deque(), None, None
         self._busy, self._closed = False, False
         self._message = "Contas desativadas nesta sessão. Nenhum acesso externo ao iniciar."
@@ -253,6 +254,7 @@ class ExternalCalendars:
         self._drafts = {k: v for k, v in self._drafts.items() if v["expires"] > now}
         self._snapshots = {k: v for k, v in self._snapshots.items() if v["expires"] > now}
         self._catalogs = {k: v for k, v in self._catalogs.items() if v["expires"] > now}
+        self._series = {k: v for k, v in self._series.items() if v["expires"] > now}
 
     def status(self):
         with self._lock:
@@ -270,6 +272,7 @@ class ExternalCalendars:
                 connection = session["connection"] if session else None
                 snapshot = self._snapshots.get(provider)
                 catalog = self._catalogs.get(provider)
+                series = self._series.get(provider)
                 accounts[provider] = {
                     "connected": session is not None,
                     "label": connection["label"] if connection else "Nenhuma conta carregada",
@@ -277,6 +280,7 @@ class ExternalCalendars:
                     "client_id": connection["client_id"] if connection else "",
                     "snapshot": deepcopy(snapshot["public"]) if snapshot else None,
                     "catalog": deepcopy(catalog["public"]) if catalog else None,
+                    "series": deepcopy(series["public"]) if series else None,
                 }
             return {
                 "busy": self._busy,
@@ -343,7 +347,7 @@ class ExternalCalendars:
                 if action == "list":
                     value["query"] = query_spec(parameters)
                     value["calendar"] = self._calendar(provider, parameters.get("calendar"))
-                if action in {"create", "update"}:
+                if action == "create" or (action == "update" and parameters.get("series_id") is None):
                     value["spec"] = event_spec(parameters)
                     value["zone"] = parameters["zone"]
                 if action == "respond":
@@ -353,7 +357,56 @@ class ExternalCalendars:
                             "Escolha aceitar, recusar ou talvez e se o organizador será avisado."
                         )
                     value["response"], value["notify"] = answer, notify
-                if action in {"update", "delete", "respond"}:
+                if action == "series":
+                    snapshot = self._snapshots.get(provider)
+                    if not snapshot or snapshot["public"]["snapshot_id"] != parameters.get(
+                        "snapshot_id"
+                    ):
+                        raise ValueError("Consulta expirada; confirme nova consulta.")
+                    if snapshot["public"].get("calendar") is not None:
+                        raise ValueError(
+                            "Evento de calendário não principal: somente consulta nesta versão."
+                        )
+                    chosen = next(
+                        (
+                            item
+                            for item in snapshot["public"]["events"]
+                            if item["id"] == parameters.get("event_id")
+                        ),
+                        None,
+                    )
+                    if not chosen or not chosen.get("series_editable") or not chosen.get("series"):
+                        raise ValueError("Escolha uma ocorrência de série própria e simples.")
+                    value["original"] = deepcopy(chosen)
+                    value["master_id"] = chosen["series"]["master_id"]
+                    value["snapshot_id"] = parameters["snapshot_id"]
+                elif action == "update" and parameters.get("series_id") is not None:
+                    series = self._series.get(provider)
+                    if not series or series["public"]["series_id"] != parameters.get("series_id"):
+                        raise ValueError("Leitura da série expirada; revise a leitura novamente.")
+                    master = series["public"]["master"]
+                    if not master.get("master_editable"):
+                        raise ValueError("Esta série não pode ser editada por aqui.")
+                    spec = {key: master[key] for key in ("start", "end")}
+                    for key, limit in (("title", 200), ("body", 2000), ("location", 300)):
+                        text = parameters.get(key, "")
+                        if (
+                            not isinstance(text, str)
+                            or len(text) > limit
+                            or (key == "title" and not text.strip())
+                        ):
+                            raise ValueError("Título 1–200, descrição até 2000 e local até 300.")
+                        spec[key] = text
+                    if all(spec[key] == master[key] for key in ("title", "body", "location")):
+                        raise ValueError("Nenhum campo mudou; nada a enviar.")
+                    value.update(
+                        spec=spec,
+                        scope="series",
+                        original=deepcopy(master),
+                        series_id=parameters["series_id"],
+                        zone="UTC",
+                    )
+                elif action in {"update", "delete", "respond"}:
                     snapshot = self._snapshots.get(provider)
                     if not snapshot or snapshot["public"]["snapshot_id"] != parameters.get(
                         "snapshot_id"
@@ -396,6 +449,8 @@ class ExternalCalendars:
             expires = time.monotonic() + 300
             if "snapshot_id" in value:
                 expires = min(expires, self._snapshots[provider]["expires"])
+            if "series_id" in value:
+                expires = min(expires, self._series[provider]["expires"])
             self._drafts[identifier] = {"value": value, "hash": signature, "expires": expires}
             public = deepcopy(value)
             if "config" in public:
@@ -461,6 +516,20 @@ class ExternalCalendars:
                     "Conectar autoriza OAuth/identidade e cofre do sistema, não eventos. "
                     "Carregar usa cofre local; esquecer não revoga consentimento no provedor. "
                     "Excluir histórico não desfaz efeitos e remove registros de incertezas."
+                )
+            if value["action"] == "series":
+                return (
+                    f"Calendário {value['provider']}: ler o evento-mestre da série da ocorrência "
+                    "escolhida (título, texto, local e regra de repetição). Só leitura; o resultado "
+                    "fica em memória por cinco minutos."
+                )
+            if value["action"] == "update" and value.get("scope") == "series":
+                return (
+                    f"Calendário {value['provider']}: alterar TODA a série recorrente, somente "
+                    "título, descrição e local, sobre a versão do mestre lida e revisada. Horários e "
+                    "regra de repetição não são alterados; releitura com ETag, verificação posterior "
+                    "e recibo incerto sem retry. Ocorrências já alteradas à parte podem manter os "
+                    "seus próprios valores, conforme o provedor."
                 )
             if value["action"] == "update" and value.get("scope") == "occurrence":
                 return (
@@ -608,6 +677,7 @@ class ExternalCalendars:
                     self._sessions.pop(provider, None)
                     self._snapshots.pop(provider, None)
                     self._catalogs.pop(provider, None)
+                    self._series.pop(provider, None)
                     self.publish()
                 self.vault.forget(provider)
             else:
@@ -633,6 +703,22 @@ class ExternalCalendars:
                     validate_connection(connection, provider)
                     session_id = self._sessions.get(provider, {}).get("id", secrets.token_hex(16))
                     self._sessions[provider] = {"id": session_id, "connection": connection}
+                if action == "series":
+                    master = result.get("master")
+                    if (
+                        not isinstance(master, dict)
+                        or master.get("master_editable") is not True
+                        or master.get("id") != value["master_id"]
+                    ):
+                        raise ValueError("Série inválida.")
+                    self._series[provider] = {
+                        "expires": time.monotonic() + 300,
+                        "public": {
+                            "series_id": secrets.token_hex(16),
+                            "occurrence_id": value["original"]["id"],
+                            "master": deepcopy(master),
+                        },
+                    }
                 if action == "calendars":
                     found = result.get("calendars")
                     if not isinstance(found, list) or len(found) > 50:
@@ -660,6 +746,8 @@ class ExternalCalendars:
                     }
                 elif action in {"create", "update", "delete", "respond", "disconnect"}:
                     self._snapshots.pop(provider, None)
+                    if action == "update" and value.get("scope") == "series":
+                        self._series.pop(provider, None)
                 if (
                     action in {"create", "update", "delete", "respond"}
                     and result.get("verified") is not True
@@ -726,6 +814,7 @@ class ExternalCalendars:
             self._drafts.clear()
             self._snapshots.clear()
             self._catalogs.clear()
+            self._series.clear()
             self._auth = None
 
     def reset(self):

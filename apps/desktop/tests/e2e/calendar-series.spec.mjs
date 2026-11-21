@@ -1,16 +1,18 @@
 import { test, expect } from '@playwright/test';
 
 const occurrence = { id: 'inst-1', title: 'Treino semanal', body: '', location: '', start: '2030-01-01T09:00:00Z', end: '2030-01-01T10:00:00Z', etag: '"v1"', editable: false, series_editable: true, series: { master_id: 'm1' }, reason: 'Somente evento simples.', rsvp: null };
+const master = { id: 'm1', title: 'Treino semanal', body: 'Texto da série', location: 'Sala 1', start: '2030-01-01T09:00:00Z', end: '2030-01-01T10:00:00Z', etag: '"v1"', editable: false, series_editable: false, master_editable: true, series: null, recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=MO', reason: '', rsvp: null };
 const status = {
   busy: false, message: 'Sem acesso externo ao iniciar.', configuration_error: null, auth_provider: null, operations: [],
   accounts: {
-    google: { connected: true, label: 'g@example.invalid', writable: true, client_id: 'cid', catalog: null, snapshot: { snapshot_id: 's1', partial: false, calendar: null, query: { start: '2030-01-01T00:00:00Z', end: '2030-01-02T00:00:00Z' }, events: [occurrence] } },
-    outlook: { connected: false, label: 'Nenhuma conta carregada', writable: false, client_id: '', snapshot: null, catalog: null },
+    google: { connected: true, label: 'g@example.invalid', writable: true, client_id: 'cid', catalog: null, series: null, snapshot: { snapshot_id: 's1', partial: false, calendar: null, query: { start: '2030-01-01T00:00:00Z', end: '2030-01-02T00:00:00Z' }, events: [occurrence] } },
+    outlook: { connected: false, label: 'Nenhuma conta carregada', writable: false, client_id: '', snapshot: null, catalog: null, series: null },
   },
 };
 
-function install(page) {
-  return page.addInitScript(value => {
+function install(page, withSeries = false) {
+  return page.addInitScript(([value, withSeries, master]) => {
+    if (withSeries) value.accounts.google.series = { series_id: 'ser1', occurrence_id: 'inst-1', master };
     window.calls = [];
     window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
       window.calls.push({ command, args });
@@ -19,8 +21,9 @@ function install(page) {
         if (args.action === 'discard') return { message: 'ok' };
         if (args.action === 'preview') {
           const p = args.parameters;
-          return { request_id: 'r', payload_hash: 'h', expires_in: 300, preview: { provider: 'google', action: p.action, account: 'g@example.invalid', scope: 'occurrence',
-            original: value.accounts.google.snapshot.events[0], spec: { title: p.title, body: p.body, location: p.location, start: p.start, end: p.end }, zone: p.zone } };
+          const bySeries = p.series_id !== undefined;
+          return { request_id: 'r', payload_hash: 'h', expires_in: 300, preview: { provider: 'google', action: p.action, account: 'g@example.invalid', scope: p.action === 'series' ? undefined : bySeries ? 'series' : 'occurrence',
+            original: bySeries ? master : value.accounts.google.snapshot.events[0], spec: { title: p.title, body: p.body, location: p.location, start: p.start ?? master.start, end: p.end ?? master.end }, zone: p.zone } };
         }
         throw new Error(`external_calendars ${args.action}`);
       }
@@ -33,7 +36,7 @@ function install(page) {
       if (!(command in responses)) throw new Error(`Unexpected IPC: ${command}`);
       return responses[command];
     } };
-  }, status);
+  }, [status, withSeries, master]);
 }
 
 async function open(page) {
@@ -55,5 +58,29 @@ test('an occurrence can be edited but never deleted, and the review says it is o
   await expect(page.getByText('Altera SOMENTE esta ocorrência da série.')).toBeVisible();
   const sent = await page.evaluate(() => window.calls.find(c => c.args && c.args.action === 'preview').args.parameters);
   expect(sent).toMatchObject({ action: 'update', event_id: 'inst-1', snapshot_id: 's1', title: 'Treino semanal (sala 2)' });
+  expect(await effects(page)).toBe(0);
+});
+
+test('reading the series is its own reviewed step and the series edit only carries text', async ({ page }) => {
+  await install(page);
+  await open(page);
+  await page.getByRole('button', { name: 'Revisar leitura da série (para editá-la)' }).click();
+  await expect(page.getByText(/Lê o evento-mestre da série/)).toBeVisible();
+  const read = await page.evaluate(() => window.calls.find(c => c.args && c.args.action === 'preview').args.parameters);
+  expect(read).toMatchObject({ action: 'series', event_id: 'inst-1', snapshot_id: 's1' });
+  expect(await effects(page)).toBe(0);
+});
+
+test('a read series shows its rule read-only and sends only title, description and location', async ({ page }) => {
+  await install(page, true);
+  await open(page);
+  await expect(page.getByText('RRULE:FREQ=WEEKLY;BYDAY=MO')).toBeVisible();
+  await expect(page.getByText(/não será alterado/).first()).toBeVisible();
+  await page.getByLabel('Título da série').fill('Treino semanal (nova sala)');
+  await page.getByRole('button', { name: 'Revisar alteração da série (só texto)' }).click();
+  await expect(page.getByText(/Altera TODA a série recorrente/)).toBeVisible();
+  const sent = await page.evaluate(() => window.calls.filter(c => c.args && c.args.action === 'preview').pop().args.parameters);
+  expect(Object.keys(sent).sort()).toEqual(['action', 'body', 'location', 'project_id', 'provider', 'series_id', 'title']);
+  expect(sent).toMatchObject({ series_id: 'ser1', title: 'Treino semanal (nova sala)', body: 'Texto da série', location: 'Sala 1' });
   expect(await effects(page)).toBe(0);
 });
