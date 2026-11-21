@@ -165,6 +165,30 @@ def invitation(provider, raw):
     return {"status": status, "can_respond": True} if status else None
 
 
+def recurrence_text(provider, raw):
+    """A short, bounded, read-only description of a series' repeat rule ('' for other events)."""
+    rule = raw.get("recurrence")
+    if provider == "google":
+        if not isinstance(rule, list) or not rule:
+            return ""
+        return bounded("; ".join(bounded(item, 300) for item in rule[:5]), 1000)
+    if not isinstance(rule, dict):
+        return ""
+    pattern, span = rule.get("pattern") or {}, rule.get("range") or {}
+    if not isinstance(pattern, dict) or not isinstance(span, dict):
+        return ""
+    parts = [
+        f"{key}={pattern[key]}"
+        for key in ("type", "interval", "daysOfWeek", "dayOfMonth", "month", "index")
+        if key in pattern
+    ] + [
+        f"range.{key}={span[key]}"
+        for key in ("type", "startDate", "endDate", "numberOfOccurrences")
+        if key in span
+    ]
+    return bounded("; ".join(str(part) for part in parts), 1000)
+
+
 def event(provider, raw):
     if not isinstance(raw, dict):
         raise ValueError("Evento remoto inválido.")
@@ -177,18 +201,19 @@ def event(provider, raw):
         title = bounded(raw.get("summary", "Sem título"), 1000)
         body = "".join(PlainText(bounded(raw.get("description", ""), 10000)).parts)
         location, etag = raw.get("location", ""), raw.get("etag", "")
-        own = (
+        suitable = (
             timed
-            and not raw.get("recurrence")
             and not raw.get("attendees")
             and not raw.get("conferenceData")
             and raw.get("organizer", {}).get("self") is True
             and raw.get("eventType", "default") == "default"
             and raw.get("status") != "cancelled"
         )
+        own = suitable and not raw.get("recurrence")
         member = raw.get("recurringEventId")
         series = {"master_id": bounded(member, 2048)} if member else None
         editable, occurrence = own and not member, own and bool(member)
+        master = suitable and bool(raw.get("recurrence")) and not member
         first, last = (
             start.get("dateTime", start.get("date", "")),
             end.get("dateTime", end.get("date", "")),
@@ -209,6 +234,7 @@ def event(provider, raw):
             and not raw.get("isCancelled")
         )
         kind = raw.get("type")
+        master = own and kind == "seriesMaster"
         member = raw.get("seriesMasterId") if kind in {"occurrence", "exception"} else None
         series = {"master_id": bounded(member, 2048)} if member else None
         editable = own and kind == "singleInstance"
@@ -229,6 +255,10 @@ def event(provider, raw):
         "series_editable": bool(
             occurrence and etag and len(title) <= 200 and len(body) <= 2000 and len(location) <= 300
         ),
+        "master_editable": bool(
+            master and etag and len(title) <= 200 and len(body) <= 2000 and len(location) <= 300
+        ),
+        "recurrence": recurrence_text(provider, raw),
         "reason": "Somente evento simples, próprio, com horário, ETag e sem participantes/reunião.",
         "rsvp": invitation(provider, raw),
     }
@@ -457,6 +487,17 @@ def execute(value, http=request):
             "calendars": calendar_catalog(response.get("value")),
             "partial": bool(response.get("@odata.nextLink")),
         }
+    if action == "series":
+        master_id = bounded(value.get("master_id"), 2048)
+        if not master_id:
+            raise ValueError("Série inválida.")
+        code, raw = http("GET", base + "/" + quote(master_id, safe=""), token=token)
+        if code != 200:
+            raise ValueError("Série indisponível; nenhuma leitura confirmada.")
+        master = event(provider, raw)
+        if master["id"] != master_id or not master["master_editable"]:
+            raise ValueError("Esta série não pode ser editada por aqui.")
+        return {"connection": connection, "master": master}
     if action == "list":
         query = value["query"]
         secondary = calendar_url(provider, value.get("calendar"), query)
@@ -527,6 +568,8 @@ def execute(value, http=request):
         code, current = http("GET", url, token=token)
         if action == "respond":
             permitted = (original.get("rsvp") or {}).get("can_respond") is True
+        elif action == "update" and value.get("scope") == "series":
+            permitted = original.get("master_editable") is True
         elif action == "update":
             # One occurrence of a series may be edited; the series itself is never touched here.
             permitted = original["editable"] or original.get("series_editable") is True
@@ -541,6 +584,9 @@ def execute(value, http=request):
         changes = None
         if action == "update":
             all_fields = payload(provider, value["spec"])
+            if value.get("scope") == "series":  # a series edit never moves times or the rule
+                for key in ("start", "end"):
+                    all_fields.pop(key)
             mapping = (
                 {
                     "summary": "title",
@@ -588,6 +634,8 @@ def execute(value, http=request):
         if code != 200:
             raise ValueError("Evento enviado, mas releitura indisponível; resultado incerto.")
         checked = event(provider, response)
+        if action == "update" and checked["recurrence"] != original["recurrence"]:
+            raise ValueError("Evento enviado, mas a regra de repetição divergiu; resultado incerto.")
         if any(
             checked[key] != value["spec"][key]
             for key in ("title", "body", "location", "start", "end")
