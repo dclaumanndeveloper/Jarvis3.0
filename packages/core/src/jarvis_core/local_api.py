@@ -500,6 +500,17 @@ class LocalApiServer:
                     if outer._calendars is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "calendars_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._calendars.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "calendar_project_changed"})
                     return self._json(HTTPStatus.OK, outer._calendars.status())
+                if route.path == "/v1/calendars/reconcile":
+                    if outer._calendars is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "calendars_unavailable"})
+                    if outer._agenda is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "agenda_unavailable"})
+                    params = parse_qs(route.query)
+                    if params.get("project_id") != [outer._calendars.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "calendar_project_changed"})
+                    provider, snapshot_id = params.get("provider", [""])[0], params.get("snapshot_id", [""])[0]
+                    try:
+                        local_items = outer._agenda.snapshot()["items"]
+                        return self._json(HTTPStatus.OK, outer._calendars.reconcile(provider, snapshot_id, local_items))
+                    except (OSError, ValueError, TypeError, KeyError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_calendar_reconcile", "message": "Reconciliação indisponível. Confirme uma consulta válida e verifique a agenda local."})
                 if route.path == "/v1/research":
                     if outer._research is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "research_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._research.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "research_project_changed"})

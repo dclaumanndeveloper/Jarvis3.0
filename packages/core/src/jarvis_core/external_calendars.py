@@ -16,6 +16,7 @@ from threading import Event, RLock, Thread
 from .agenda import wall_stamp
 from .calendar_auth import OAuthCallback, validate_connection
 from .calendar_providers import PROVIDERS, RESPONSES, scopes, valid_calendar_id
+from .calendar_reconcile import reconcile_events
 from .capabilities import CapabilityState, CapabilityStatus
 from .receipts import EffectState, ExecutionReceipt
 from .web_research import digest
@@ -878,6 +879,41 @@ class ExternalCalendars:
             while self._receipts:
                 callback(*self._receipts[0])
                 self._receipts.popleft()
+
+    def reconcile(self, provider, snapshot_id, local_items, *, clock=time.time):
+        with self._lock:
+            self._expire()
+            if provider not in PROVIDERS:
+                raise ValueError("Provedor inválido.")
+            session = self._sessions.get(provider)
+            snapshot = self._snapshots.get(provider)
+            if (
+                not session
+                or not snapshot
+                or not isinstance(snapshot_id, str)
+                or snapshot["public"]["snapshot_id"] != snapshot_id
+            ):
+                raise ValueError(
+                    "Consulta expirada; confirme nova consulta antes de reconciliar."
+                )
+            if not isinstance(local_items, list):
+                raise ValueError("Agenda local inválida.")
+            public = snapshot["public"]
+            report = reconcile_events(
+                public["events"],
+                local_items,
+                public["query"],
+                now=clock(),
+                writable=session["connection"]["writable"],
+                calendar=public.get("calendar"),
+            )
+            return {
+                **report,
+                "provider": provider,
+                "snapshot_id": snapshot_id,
+                "partial": public["partial"],
+                "read_only": True,
+            }
 
     def close(self):
         self._closed = True

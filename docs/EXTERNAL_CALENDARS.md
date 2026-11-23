@@ -215,6 +215,29 @@ selecionando um evento de uma consulta confirmada e ainda válida.
   conteúdo. Versões anteriores do aplicativo podem rejeitar um histórico que já
   contenha `respond`.
 
+### Reconciliação somente leitura com a agenda local
+
+Depois de confirmar uma consulta de eventos externos, **Comparar com a agenda local
+(somente leitura)** (`GET /v1/calendars/reconcile`) cruza o snapshot remoto em RAM
+com os compromissos agendados (`scheduled`) da [agenda local](LOCAL_AGENDA.md) no
+mesmo intervalo, **sem rede, sem escrita em disco e sem sincronização em segundo
+plano**:
+
+- **Correspondentes:** título normalizado igual e diferença de horário menor que
+  60 s.
+- **Conflitos:** mesmo título em horários diferentes (`horario_diferente`) ou mesmo
+  horário com títulos diferentes (`titulo_diferente`). **Conflitos nunca são
+  sobrescritos automaticamente** em nenhum dos lados.
+- **Só no calendário externo:** eventos com horário, futuros e título de 1–200
+  caracteres oferecem **Revisar importação para a agenda local**, que apenas
+  prepara a revisão padrão da [agenda local](LOCAL_AGENDA.md) (sem executar até
+  aprovação e confirmação explícitas). Eventos de dia inteiro ou já passados não
+  recebem sugestão automática.
+- **Só na agenda local:** quando a conta e o calendário selecionado permitem
+  escrita, oferecem **Revisar envio para o calendário externo**, preparando uma
+  proposta revisada de evento simples em UTC (duração de 1 hora); compromissos
+  recorrentes avisam que o envio cria apenas um evento simples.
+
 Uma tombstone Google (`status=cancelled`, mesmo ID) também confirma exclusão.
 O modo somente leitura é imposto pelo Jarvis mesmo se um consentimento anterior
 fizer o provedor retornar escopos mais amplos; ele não reduz/revoga esses escopos
@@ -273,16 +296,17 @@ não valida login real, permissões da organização, comportamento do ETag Micr
 notificações do provedor, cofre nativo ou GUI Tauri. CI compila Rust Linux/Windows.
 Não foi criada conta/aplicativo OAuth nem consultada agenda pessoal para testar.
 
-Paridade permanece **parcial**: calendário principal, eventos simples, resposta a
-convites recebidos, consulta e escrita revisada de eventos simples próprios em
-outros calendários editáveis e edição de uma ocorrência de série e da série inteira
-(só texto), sem listagem no Google, sem RSVP/séries em calendários secundários, sem
-excluir ocorrência/série, mudar horários/regra da série nem sync/delta/webhooks,
-convites criados pelo Jarvis (sem participantes), recorrência/all-day em escrita,
-serviço em background ou execução por modelos. O RSVP e a escrita em calendários
-secundários/compartilhados não foram exercidos contra contas reais: os testes usam
-provedores sintéticos, e o comportamento real de `canEdit`/`accessRole`, `If-Match`
-do Graph e notificações de cada provedor precisa de validação manual.
+Paridade permanece **parcial** (Fase 3 concluída no código e testes offline):
+calendário principal, eventos simples, resposta a convites recebidos, consulta e
+escrita revisada de eventos simples próprios em outros calendários editáveis,
+edição de uma ocorrência de série e da série inteira (só texto), e reconciliação
+somente leitura com importação/envio revisados junto à agenda local. Continuam fora:
+listagem de calendários no Google, RSVP/séries em calendários secundários, excluir
+ocorrência/série, mudar horários/regra da série, delta/webhooks/serviço em
+background, convites criados pelo Jarvis (sem participantes), escrita recorrente ou
+all-day e execução por modelos. Contas reais, cofre nativo, comportamento real de
+`canEdit`/`accessRole`, `If-Match` do Graph, notificações e GUI nativa precisam de
+validação manual no Windows/Linux.
 
 Referências oficiais consultadas:
 
