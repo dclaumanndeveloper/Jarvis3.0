@@ -7,23 +7,35 @@ import time
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 PROVIDERS = {"google", "outlook"}
 RESPONSES = ("accepted", "declined", "tentative")
+GOOGLE_WRITABLE_ROLES = {"writer", "owner"}
 MAX_ATTENDEES = 200
 MAX_CALENDARS = 50
 GOOGLE_CALENDAR_ID = re.compile(r"[A-Za-z0-9_.@#+-]{3,200}")
 OUTLOOK_CALENDAR_ID = re.compile(r"[A-Za-z0-9_=+/-]{1,400}")
-SECONDARY_REASON = "Calendário não principal: somente consulta nesta versão."
-# Secondary calendars are read-only: the paths below are built internally from a validated id.
+SECONDARY_REASON = "Calendário não principal sem permissão de edição."
+# Secondary calendar paths are built internally from a validated id; no links are followed.
 _SECONDARY_URLS = (
     re.compile(
-        r"https://www\.googleapis\.com/calendar/v3/calendars/[A-Za-z0-9_.@%#+-]{3,400}/events\?[^#]*"
+        r"https://www\.googleapis\.com/calendar/v3/calendars/[A-Za-z0-9_.@%#+-]{3,400}"
+        r"/events(\?[^#]*)?"
     ),
     re.compile(
-        r"https://graph\.microsoft\.com/v1\.0/me/calendars/[A-Za-z0-9_.%-]{1,600}/calendarView\?[^#]*"
+        r"https://www\.googleapis\.com/calendar/v3/calendars/[A-Za-z0-9_.@%#+-]{3,400}"
+        r"/events/[A-Za-z0-9_.~%-]{1,6200}(\?sendUpdates=none)?"
+    ),
+    re.compile(
+        r"https://graph\.microsoft\.com/v1\.0/me/calendars/[A-Za-z0-9_.%-]{1,600}"
+        r"/calendarView\?[^#]*"
+    ),
+    re.compile(r"https://graph\.microsoft\.com/v1\.0/me/calendars/[A-Za-z0-9_.%-]{1,600}/events"),
+    re.compile(
+        r"https://graph\.microsoft\.com/v1\.0/me/calendars/[A-Za-z0-9_.%-]{1,600}"
+        r"/events/[A-Za-z0-9_.~%-]{1,6200}"
     ),
     re.compile(r"https://graph\.microsoft\.com/v1\.0/me/calendars\?[^#]*"),
 )
@@ -81,13 +93,25 @@ def request(method, url, *, token=None, body=None, form=None, etag=None):
             "https://graph.microsoft.com/v1.0/me/calendar/calendarView?",
         )
     )
+    parsed_path = urlsplit(url).path
+    lower_url = url.lower()
+    if ".." in parsed_path or "%2e" in lower_url or "%2f.." in lower_url:
+        raise ValueError("Destino não permitido.")
+    secondary_match = any(pattern.fullmatch(url) for pattern in _SECONDARY_URLS)
+    if secondary_match:
+        if parsed_path.startswith("/calendar/v3/calendars/"):
+            cal_segment = parsed_path.split("/")[4]
+            if "%2f" in cal_segment.lower():
+                raise ValueError("Destino não permitido.")
+        elif parsed_path.endswith("/events") and "/me/calendars/" in parsed_path and method != "POST":
+            raise ValueError("Destino não permitido.")
     if not any(
         url == prefix
         or url.startswith(prefix + "/")
         or url.startswith(prefix + "?")
         or (prefix.endswith("?") and url.startswith(prefix))
         for prefix in allowed
-    ) and not any(pattern.fullmatch(url) for pattern in _SECONDARY_URLS):
+    ) and not secondary_match:
         raise ValueError("Destino não permitido.")
     headers = {"Accept": "application/json"}
     if token:
@@ -365,8 +389,23 @@ def respond(provider, value, original, current, url, token, http, connection):
 
 
 def valid_calendar_id(provider, identifier):
+    if not isinstance(identifier, str) or ".." in identifier:
+        return False
     pattern = GOOGLE_CALENDAR_ID if provider == "google" else OUTLOOK_CALENDAR_ID
-    return isinstance(identifier, str) and bool(pattern.fullmatch(identifier))
+    return bool(pattern.fullmatch(identifier))
+
+
+def calendar_events_base(provider, calendar):
+    """The events collection URL of the principal or a validated secondary calendar."""
+    if calendar is None:
+        return BASES[provider]
+    identifier = calendar.get("id") if isinstance(calendar, dict) else None
+    if not valid_calendar_id(provider, identifier):
+        raise ValueError("Calendário inválido.")
+    encoded = quote(identifier, safe="")
+    if provider == "google":
+        return f"https://www.googleapis.com/calendar/v3/calendars/{encoded}/events"
+    return f"https://graph.microsoft.com/v1.0/me/calendars/{encoded}/events"
 
 
 def calendar_url(provider, calendar, query):
@@ -508,17 +547,23 @@ def execute(value, http=request):
             items = response.get("items" if provider == "google" else "value")
             if not isinstance(items, list) or len(items) > 50:
                 raise ValueError("Lista remota inválida.")
+            can_edit = (
+                response.get("accessRole") in GOOGLE_WRITABLE_ROLES
+                if provider == "google"
+                else value["calendar"].get("can_edit") is True
+            )
             events = []
             for item in items:
                 shown = event(provider, item)
-                shown.update(
-                    editable=False, series_editable=False, rsvp=None, reason=SECONDARY_REASON
-                )
+                shown.update(series_editable=False, master_editable=False, rsvp=None)
+                if not can_edit:
+                    shown.update(editable=False, reason=SECONDARY_REASON)
                 events.append(shown)
             return {
                 "connection": connection,
                 "events": events,
                 "partial": bool(response.get("nextPageToken") or response.get("@odata.nextLink")),
+                "can_edit": can_edit,
             }
         if provider == "google":
             url = (
@@ -552,9 +597,18 @@ def execute(value, http=request):
         }
     if action not in {"create", "update", "delete", "respond"} or not connection["writable"]:
         raise ValueError("Alteração não autorizada.")
+    calendar = value.get("calendar")
+    if calendar is not None:
+        if action == "respond" or value.get("scope") in {"occurrence", "series"}:
+            raise ValueError("Operação permitida somente no calendário principal.")
+        if calendar.get("can_edit") is not True:
+            raise ValueError(SECONDARY_REASON)
+        target_base = calendar_events_base(provider, calendar)
+    else:
+        target_base = base
     if action == "create":
         body = payload(provider, value["spec"], value["operation_id"])
-        url = base + ("?sendUpdates=none" if provider == "google" else "")
+        url = target_base + ("?sendUpdates=none" if provider == "google" else "")
         code, response = http("POST", url, token=token, body=body)
         if code not in {200, 201}:
             raise ValueError("Criação não confirmada. Confira calendário antes de repetir.")
@@ -564,13 +618,13 @@ def execute(value, http=request):
     else:
         original = value["original"]
         identifier = original["id"]
-        url = base + "/" + quote(identifier, safe="")
+        url = target_base + "/" + quote(identifier, safe="")
         code, current = http("GET", url, token=token)
         if action == "respond":
             permitted = (original.get("rsvp") or {}).get("can_respond") is True
         elif action == "update" and value.get("scope") == "series":
             permitted = original.get("master_editable") is True
-        elif action == "update":
+        elif action == "update" and calendar is None:
             # One occurrence of a series may be edited; the series itself is never touched here.
             permitted = original["editable"] or original.get("series_editable") is True
         else:
@@ -620,7 +674,7 @@ def execute(value, http=request):
         )
         if code not in ({204} if action == "delete" else {200}):
             raise ValueError("Alteração recusada/não confirmada; confira calendário. Sem retry.")
-    code, response = http("GET", base + "/" + quote(identifier, safe=""), token=token)
+    code, response = http("GET", target_base + "/" + quote(identifier, safe=""), token=token)
     if action == "delete":
         tombstone = (
             provider == "google"

@@ -29,7 +29,7 @@ Escopos: `openid email` para conferir a identidade mais
 `https://www.googleapis.com/auth/calendar.events.readonly` ou
 `https://www.googleapis.com/auth/calendar.events`. Eles podem conceder acesso a
 eventos além do calendário principal; o adaptador do Jarvis restringe seus caminhos
-a `calendars/primary/events`. Apps em teste podem ter refresh tokens de curta
+a `calendars/primary/events` ou ao `calendars/<id-validado>/events` escolhido. Apps em teste podem ter refresh tokens de curta
 validade (incluindo sete dias); consentimento/renovação podem exigir reconexão.
 
 ### Outlook / Microsoft 365
@@ -47,7 +47,7 @@ validade (incluindo sete dias); consentimento/renovação podem exigir reconexã
    permissões de aplicativo/app-only. Administradores podem restringir consentimento.
 4. Informe Application (client) ID no painel, escolha permissões e confirme a
    conexão revisada. Abra o login no navegador do sistema, escolha a conta e
-   retorne. O adaptador só usa `/me/calendar/...`, não endpoints de outros usuários.
+   retorne. O adaptador só usa `/me/calendar/...`, `/me/calendars` e `/me/calendars/<id-validado>/...`, nunca endpoints de outros usuários.
 
 ## Dependências e cofre
 
@@ -112,31 +112,35 @@ a salva desse provedor; para trocar uma conta já carregada, esqueça antes.
   cofre ou erro ao registrar resultado produzem recibo **incerto**, sem reenvio.
   Confira no provedor antes de preparar uma nova alteração.
 
-### Outros calendários da conta (somente consulta)
+### Outros calendários da conta (consulta e escrita revisada em editáveis)
 
-Além do calendário principal, a **consulta** pode ler outro calendário da conta,
-sempre como leitura. Nenhum escopo OAuth novo é pedido.
+Além do calendário principal, é possível consultar e — quando o provedor confirmar
+permissão de edição — criar, alterar e excluir **eventos simples próprios** em outro
+calendário da conta. Nenhum escopo OAuth novo é pedido.
 
 - **Outlook:** **Revisar lista de calendários da conta** (`GET /me/calendars`, até 50,
-  só nome, ID e se a conta pode editar). Depois de confirmada, a lista aparece num
-  seletor e uma consulta pode escolher um calendário **dessa lista**; o calendário
-  padrão equivale ao principal. Um ID que não esteja na lista confirmada é recusado.
-  Calendários compartilhados por outras pessoas só aparecem se o Graph os devolver
-  com a permissão atual (`Calendars.Read`); sem `Calendars.Read.Shared` a leitura pode
-  ser recusada, e isso é tratado como falha da consulta, sem retry.
+  só nome, ID e `canEdit`). Depois de confirmada, a lista aparece no seletor; o
+  calendário padrão equivale ao principal. Um ID que não esteja na lista confirmada é
+  recusado. Se `canEdit=true` e a conta for gravável, criar/editar/excluir eventos
+  simples próprios fica habilitado após revisão; caso contrário (*fail-closed*),
+  permanece somente consulta. Calendários compartilhados por outras pessoas só
+  aparecem se o Graph os devolver com a permissão atual (`Calendars.Read` /
+  `Calendars.ReadWrite`).
 - **Google:** a listagem (`calendarList`) exige um escopo que o Jarvis não pede, então
   não há lista. Informe o **ID do calendário** (por exemplo
   `equipe@group.calendar.google.com`) no campo da consulta; o escopo
   `calendar.events` já cobre os calendários a que a conta tem acesso. O ID é validado
-  (`[A-Za-z0-9_.@#+-]`, 3–200 caracteres) e vai codificado no caminho.
-- **Sempre somente consulta:** eventos de calendário não principal chegam com
-  `editable=false` e sem resposta a convite; o serviço recusa alterar, excluir ou
-  responder a partir dessa consulta, e o adaptador também marca os eventos assim.
-  Criar eventos continua só no principal.
-- A lista fica **só em memória** por cinco minutos e é esquecida ao descartar,
-  desconectar ou trocar de projeto; nunca vai ao histórico, ao backup nem à auditoria.
-  Os endereços chamados são montados internamente e conferidos contra um padrão
-  fechado (nenhum link da resposta é seguido).
+  (`[A-Za-z0-9_.@#+-]`, sem `..`, 3–200 caracteres) e vai codificado no caminho. Na
+  resposta da consulta, o adaptador verifica `accessRole`: somente `writer` ou
+  `owner` (com conta gravável) liberam criação, edição e exclusão revisadas de
+  eventos simples próprios naquele snapshot; `reader`, `freeBusyReader` ou papel
+  ausente mantêm o calendário somente para consulta.
+- **Limites preservados:** mesmo em calendários secundários editáveis, **não** há
+  resposta a convites (RSVP), leitura ou edição de ocorrências/séries nem escrita em
+  eventos sem ETag ou de outros organizadores. A lista/permissão fica **só em
+  memória** por cinco minutos, nunca vai ao histórico (`external-calendars.json`), ao
+  backup nem à auditoria, e todas as URLs continuam conferidas contra padrão fechado
+  sem seguir links nem permitir path traversal.
 
 ### Editar uma ocorrência de série
 
@@ -270,13 +274,15 @@ notificações do provedor, cofre nativo ou GUI Tauri. CI compila Rust Linux/Win
 Não foi criada conta/aplicativo OAuth nem consultada agenda pessoal para testar.
 
 Paridade permanece **parcial**: calendário principal, eventos simples, resposta a
-convites recebidos, consulta (só leitura) de outros calendários e edição de uma ocorrência
-de série e da série inteira (só texto), sem escrita nos outros calendários, sem listagem no
-Google, sem excluir ocorrência/série, mudar horários/regra da série nem sync/delta/webhooks,
+convites recebidos, consulta e escrita revisada de eventos simples próprios em
+outros calendários editáveis e edição de uma ocorrência de série e da série inteira
+(só texto), sem listagem no Google, sem RSVP/séries em calendários secundários, sem
+excluir ocorrência/série, mudar horários/regra da série nem sync/delta/webhooks,
 convites criados pelo Jarvis (sem participantes), recorrência/all-day em escrita,
-serviço em background ou execução por modelos. O RSVP não foi exercido contra contas
-reais: os testes usam provedores sintéticos, e o comportamento real do `If-Match` do
-Graph e das notificações de cada provedor precisa de validação manual.
+serviço em background ou execução por modelos. O RSVP e a escrita em calendários
+secundários/compartilhados não foram exercidos contra contas reais: os testes usam
+provedores sintéticos, e o comportamento real de `canEdit`/`accessRole`, `If-Match`
+do Graph e notificações de cada provedor precisa de validação manual.
 
 Referências oficiais consultadas:
 
