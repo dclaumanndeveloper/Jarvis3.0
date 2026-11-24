@@ -163,27 +163,35 @@ Mudanças de configuração/fontes ou expiração invalidam o pedido. Isso depen
 honestidade do processo Ollama local e não é atestado criptográfico da execução.
 O Ollama é outro processo: considere sua política de logs/cache.
 
-### Síntese com perfil llama.cpp local
+### Síntese e comparação com perfis de IA (locais e nuvem revisada)
 
-Em vez do Ollama, o seletor **Modelo da síntese** aceita um **perfil llama.cpp local**
-cadastrado em *Sistema → Provedores de IA* (mesmo desenho do [modo Desenvolvedor](DEVELOPER_MODE.md)):
+Em vez do Ollama padrão de *Sistema → IA local*, o seletor **Modelo da síntese** aceita
+os perfis cadastrados no projeto atual em *Sistema → Provedores de IA*:
 
-- só perfis `llama_cpp` em loopback aparecem; **perfis em nuvem são recusados** na API
-  (`profile_id` de nuvem, inexistente ou malformado vira erro 422 sem revisão), porque
-  enviariam os textos a um provedor;
-- a revisão consulta apenas `GET /v1/models` no servidor e fixa o que ele diz servir
-  (nome e SHA-256 da lista); a prévia mostra destino, perfil e os mesmos textos exatos;
-- a confirmação e o worker conferem de novo perfil (URL, modelo, provedor) e identidade,
-  antes e depois da inferência; perfil trocado/removido invalida a aprovação sem enviar nada;
-- uma única chamada `POST /v1/chat/completions` sem streaming, sem ferramentas, temperatura 0,
-  até 2.048 tokens e 75 s, sem repetição; resposta incompleta, com ferramenta, recusa, acima do
-  limite ou que falhe a validação de citações descarta **tudo**;
-- comparação em tabela usa o mesmo caminho, com o prompt e o esquema da comparação;
-- a síntese fica disponível com **só** um perfil llama.cpp (sem Ollama habilitado).
+- **Perfis locais (`ollama` e `llama_cpp` em loopback):** a revisão consulta apenas
+  metadados locais (`show`/`/v1/models`), fixa a identidade informada e mostra o destino
+  loopback e os textos exatos; a identidade e o perfil são rechecados antes e depois da
+  inferência.
+- **Perfis em nuvem (`openai` e `nvidia`) (Fase 5a):** escolha sempre explícita (nunca
+  padrão automático). Como enviam os textos selecionados (até 6.000 caracteres por fonte)
+  e a pergunta/critérios **para fora do computador**, a prévia exige alerta explícito,
+  endereço HTTPS fixo do provedor, aviso de que a chave fica somente no cofre do sistema
+  deste projeto e exibição dos textos exatos por fonte antes de confirmar.
+- A chave de API só é lida no cofre do sistema dentro do subprocesso isolado
+  (`research_synthesis_worker`) pelo vínculo exato do workspace ativo; mudar de projeto,
+  alterar o perfil ou editar fontes invalida a aprovação antes de qualquer envio.
+- Uma única chamada sem streaming, sem ferramentas, sem proxy e sem redirecionamento (até
+  2.048 tokens de saída e prazo de 75 s para perfil), sem fallback para IA local nem retry
+  automático. Recusas HTTP 4xx antes de concluir são `failed`; falhas de rede, timeout ou
+  resposta inválida/sem citação literal após tentativa de envio viram `uncertain` e todo
+  resultado parcial é descartado.
+- Comparação em tabela usa o mesmo caminho, com o prompt e o esquema da comparação; a
+  síntese fica disponível com qualquer modelo local habilitado ou perfil do projeto.
 
-O servidor llama.cpp é outro processo: sua política de logs vale. Não validado aqui com um
-servidor llama.cpp real nem com a GUI nativa; o worker foi exercitado contra um servidor
-falso em loopback.
+O servidor externo ou provedor cloud é uma fronteira separada com suas próprias políticas de
+retenção e cobrança. Perfis cloud reais, cofre nativo com chaves reais, Ollama/llama.cpp
+reais e a GUI nativa Tauri ainda não foram validados neste computador; o worker foi
+exercitado contra adaptadores HTTP e cofre sintéticos.
 
 Há um único trabalho de pesquisa **ou** síntese por vez. O subprocesso de síntese
 tem deadline/watchdog independente de 90 segundos e é encerrado ao cancelar.
@@ -204,8 +212,9 @@ certificam qualidade de um modelo real nem a GUI nativa na máquina do usuário.
 Na mesma seção, escolha **Comparar em tabela** para colocar de **duas a três**
 páginas já lidas lado a lado, por até **quatro critérios** escritos por você (um
 por linha, até 80 caracteres, sem duplicados) e um objetivo de até 1.000 caracteres.
-É o equivalente à comparação de páginas do Jarvis 2.0, mas **sem nuvem**: usa o mesmo
-Ollama local, a mesma prévia dos textos exatos, a mesma aprovação de uso único e os
+É o equivalente à comparação de páginas do Jarvis 2.0: usa Ollama local, perfil
+`ollama`/`llama_cpp` local ou perfil cloud revisado (com alerta explícito de saída do
+computador e exibição dos textos exatos), com a mesma aprovação de uso único e os
 mesmos limites de 6.000 caracteres por fonte da síntese. A prévia lista os critérios.
 
 - **Células verificadas:** o modelo devolve, para cada fonte e critério, um valor e

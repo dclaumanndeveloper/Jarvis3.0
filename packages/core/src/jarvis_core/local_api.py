@@ -129,6 +129,7 @@ class LocalApiServer:
         self._research = research
         if research is not None:
             research.profiles = self._ai_profile_lookup
+            research.ai_workspace = self._ai_workspace_lookup
         self._page_monitors = page_monitors
         self._calendars = calendars
         self._telegram = telegram
@@ -844,7 +845,7 @@ class LocalApiServer:
                         turn = outer._runtime.receive("Pesquisa externa revisada")
                         request = outer._runtime.request_approval(turn.id, ActionProposal("research_settings" if action == "save" else "research_synthesis" if action == "synthesize" else "research", action, parameters, summary))
                     except (OSError, ValueError, TypeError, KeyError, RuntimeError, RecursionError, OllamaError):
-                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_research_action", "message": "Revisão inválida/indisponível. Confira fontes lidas (não trechos de busca), seleção até três, pergunta, IA local/modelo instalado, HTTPS público e validade de cinco minutos."})
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_research_action", "message": "Revisão inválida/indisponível. Confira fontes lidas (não trechos de busca), seleção até três, pergunta, perfil ou modelo de IA, HTTPS público e validade de cinco minutos."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/vision/preview", "/v1/vision/proposals", "/v1/vision/models", "/v1/vision/discard"}:

@@ -182,16 +182,20 @@ def _check_cloud_files(files) -> None:
             raise CloudEditRefused("Arquivos excedem o limite ou são inválidos.", pre_send=True)
 
 
-def cloud_edit(
-    value, instruction, files, key, *, opener=None, timeout=85, max_tokens=8192
-) -> dict:
-    """One bounded cloud chat completion for Developer Mode. No tools, no stream, no retry."""
+def cloud_complete(
+    value, system, user, key, *, opener=None, timeout=85, max_tokens=8192, json_mode=True
+) -> str:
+    """One bounded cloud chat completion. No tools, no stream, no proxy, no redirect, no retry."""
     valid = _cloud_profile(value)
-    try:
-        check_inputs(instruction, files)
-    except EditModelError as error:
-        raise CloudEditRefused(str(error), pre_send=True) from None
-    _check_cloud_files(files)
+    if (
+        not isinstance(system, str)
+        or not system.strip()
+        or "\0" in system
+        or not isinstance(user, str)
+        or not user.strip()
+        or "\0" in user
+    ):
+        raise CloudEditRefused("Entrada inválida para provedor cloud.", pre_send=True)
     if not isinstance(key, str) or not KEY.fullmatch(key):
         raise CloudEditRefused(
             "Chave ausente ou inválida no cofre deste perfil. Cadastre-a em Sistema → Provedores de IA.",
@@ -201,12 +205,13 @@ def cloud_edit(
         "model": valid["model"],
         "stream": False,
         "temperature": 0,
-        "response_format": {"type": "json_object"},
         "messages": [
-            {"role": "system", "content": system_prompt()},
-            {"role": "user", "content": user_message(instruction, files)},
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
         ],
     }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
     if valid["provider"] == "openai":
         payload["max_completion_tokens"] = max_tokens
         payload["store"] = False
@@ -238,23 +243,23 @@ def cloud_edit(
                 ) from None
         raise CloudEditUncertain(
             "O provedor cloud falhou ou não respondeu de forma conclusiva; pode ter recebido o "
-            "código. Sem repetição automática."
+            "pedido. Sem repetição automática."
         ) from None
     except (OSError, TimeoutError):
         raise CloudEditUncertain(
-            "O envio ao provedor cloud foi interrompido; o provedor pode ter recebido o código e "
+            "O envio ao provedor cloud foi interrompido; o provedor pode ter recebido o pedido e "
             "cobrado a chamada. Sem repetição automática."
         ) from None
     if len(raw) > MAX_OUTPUT + 65536:
         raise CloudEditUncertain(
             "A resposta do provedor cloud excedeu o limite; o provedor pode ter recebido o "
-            "código. Sem repetição automática."
+            "pedido. Sem repetição automática."
         )
     try:
         data = json.loads(raw)
     except (ValueError, RecursionError, UnicodeDecodeError):
         raise CloudEditUncertain(
-            "O provedor cloud retornou resposta incompatível; pode ter recebido o código. "
+            "O provedor cloud retornou resposta incompatível; pode ter recebido o pedido. "
             "Sem repetição automática."
         ) from None
     choices = data.get("choices") if isinstance(data, dict) else None
@@ -279,7 +284,23 @@ def cloud_edit(
             "O provedor cloud retornou resposta incompleta, com ferramentas ou incompatível; "
             "sem repetição automática."
         )
-    cleaned = content.replace(key, "[chave removida]")
+    return content.replace(key, "[chave removida]")
+
+
+def cloud_json(
+    value, system, user, key, *, opener=None, timeout=85, max_tokens=8192
+) -> dict:
+    """One bounded JSON cloud completion. No tools, no stream, no retry."""
+    cleaned = cloud_complete(
+        value,
+        system,
+        user,
+        key,
+        opener=opener,
+        timeout=timeout,
+        max_tokens=max_tokens,
+        json_mode=True,
+    )
     try:
         parsed = json.loads(cleaned)
     except (ValueError, RecursionError):
@@ -291,3 +312,24 @@ def cloud_edit(
             "A resposta do provedor cloud não é um objeto JSON válido; sem repetição automática."
         )
     return parsed
+
+
+def cloud_edit(
+    value, instruction, files, key, *, opener=None, timeout=85, max_tokens=8192
+) -> dict:
+    """One bounded cloud chat completion for Developer Mode. No tools, no stream, no retry."""
+    valid = _cloud_profile(value)
+    try:
+        check_inputs(instruction, files)
+    except EditModelError as error:
+        raise CloudEditRefused(str(error), pre_send=True) from None
+    _check_cloud_files(files)
+    return cloud_json(
+        valid,
+        system_prompt(),
+        user_message(instruction, files),
+        key,
+        opener=opener,
+        timeout=timeout,
+        max_tokens=max_tokens,
+    )
