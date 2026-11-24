@@ -135,6 +135,7 @@ class LocalApiServer:
         self._developer = developer
         if developer is not None:
             developer.profiles = self._ai_profile_lookup
+            developer.ai_workspace = self._ai_workspace_lookup
         self._plugins = plugins
         self._geo = geo
         self._identity = identity
@@ -184,6 +185,12 @@ class LocalApiServer:
         if identifier is None:
             return [dict(item) for item in profiles]
         return next((dict(item) for item in profiles if item["id"] == identifier), None)
+
+    def _ai_workspace_lookup(self):
+        """Active project workspace for project-scoped AI keyring lookup; read on demand."""
+        if self._ai_providers is None:
+            return None
+        return getattr(self._ai_providers, "workspace", None)
 
     def start(self) -> None:
         if self._server is not None:

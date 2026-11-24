@@ -17,10 +17,10 @@ Desenvolvedor do 2.0; (nada além do que está listado abaixo) ainda
    registro da sessão. Recibo `confirmed` só com HEAD e branch verificados; divergência
    antes da execução é `failed`; interrupção é `uncertain` e **nunca** é repetida.
 
-## Editar arquivos da cópia com a IA local (9b)
+## Editar arquivos da cópia com IA (9b / Fase 4)
 
-Cada sessão tem **Editar com IA local**. São duas confirmações de uso único, e **nada
-vai ao disco antes da segunda**:
+Cada sessão tem **Editar com IA**. São duas confirmações de uso único, e **nada vai ao
+disco antes da segunda**:
 
 1. **Enviar ao modelo.** Informe de 1 a 5 arquivos de texto ou código UTF-8 permitidos
    (extensões comuns como `.py`, `.pyi`, `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.mjs`,
@@ -31,20 +31,24 @@ vai ao disco antes da segunda**:
    `.csv`, além de nomes como `Dockerfile`, `Makefile`, `Justfile`, `Procfile`,
    `.gitignore`, `.editorconfig`, `LICENSE`, `README`, `CHANGELOG`, até 20 KB cada e 50 KB
    no total, em caminhos relativos à cópia) e uma instrução de até 1.000 caracteres. A
-   revisão mostra arquivos, tamanhos, hashes, modelo e instrução. Ao confirmar, o texto
-   exato dos arquivos vai **somente ao modelo local escolhido** (sem nuvem), em um
-   subprocesso com prazo de 95 s. O Jarvis relê os arquivos e o modelo: se algo mudou
-   desde a revisão, nada é enviado.
+   revisão mostra o conteúdo exato por arquivo, tamanhos, hashes, modelo/destino e
+   instrução. Ao confirmar, o texto exato dos arquivos vai **somente ao modelo escolhido**,
+   em um subprocesso com prazo de 95 s. O Jarvis relê os arquivos, o perfil e o vínculo do
+   projeto: se algo mudou desde a revisão, nada é enviado.
 
-   **Modelo.** Por padrão é o Ollama de Sistema → IA local. A lista **Modelo** também oferece
-   os perfis **llama.cpp** do projeto (Sistema → Provedores de IA), que servem um GGUF em
-   `127.0.0.1` ou `[::1]`: a revisão mostra o servidor e o perfil, e o Jarvis fixa a
-   identidade que o servidor informa em `/v1/models` (o worker a confere antes e depois). Se
-   o perfil mudar ou for removido, ou o servidor passar a servir outro modelo, nada é enviado.
-   A requisição é uma única chamada sem streaming, sem ferramentas, sem proxy e sem
-   redirecionamento; a resposta precisa terminar (`stop`) e ser JSON dentro do limite.
-   **Perfis em nuvem (OpenAI, NVIDIA) são recusados**: enviariam o código ao provedor, e isso
-   ainda não tem uma revisão própria.
+   **Modelo.** Por padrão é o Ollama local de Sistema → IA local. A lista **Modelo** também
+   oferece os perfis do projeto ativo (Sistema → Provedores de IA):
+   - **llama.cpp local** (`127.0.0.1` ou `[::1]`): a revisão mostra o servidor e o perfil, e
+     o Jarvis fixa a identidade que o servidor informa em `/v1/models` (conferida antes e
+     depois).
+   - **Perfis em nuvem (OpenAI e NVIDIA NIM)** (escolha sempre explícita, nunca padrão
+     automático): a revisão destaca um alerta de que o texto sai do computador, mostra o
+     endereço HTTPS fixo do provedor, o modelo, o texto **exato de cada arquivo** que será
+     enviado, o aviso de possível cobrança e confirma que a chave de API fica **somente no
+     cofre do sistema do projeto ativo** (nunca exibida na tela nem gravada em histórico,
+     logs, prévia ou recibo). A chave só é lida dentro do subprocesso isolado; nunca há
+     proxy, redirecionamento, ferramentas, streaming, fallback para IA local ou repetição
+     automática. Falha ou timeout após o envio gera recibo `uncertain`.
 2. **Aplicar o diff.** A proposta fica só em memória (até 3, 15 min) e é validada: só
    arquivos enviados, uma entrada por arquivo, até 20 KB, sem `\0`, ao menos uma
    mudança e diff total até 60 KB (senão é recusada para ser revisável). CRLF é
@@ -228,5 +232,7 @@ token ou URL.
 
 ## Não validado
 
-Testes usam repositórios Git temporários reais em Linux; Windows, repositórios grandes,
-caminhos longos/UNC e a interface Tauri só têm validação sintética e de CI.
+Testes usam repositórios Git temporários e adaptadores HTTP/cofre sintéticos; provedores cloud
+reais (OpenAI e NVIDIA NIM), cofre nativo do sistema com chaves reais, repositório real do
+GitHub, repositórios grandes, caminhos longos/UNC e a interface Tauri nativa ainda não foram
+validados ponta a ponta.

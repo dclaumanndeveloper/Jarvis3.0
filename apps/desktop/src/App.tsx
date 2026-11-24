@@ -399,7 +399,7 @@ export function App() {
       {activeView === "overview" && activeProjectId && <ProjectNotebook key={activeProjectId} tasks={tasks} />}
       {activeView === "system" && <LocalAISettings key={`ai-${activeProjectId}`} onSaved={refresh} />}
       {activeView === "system" && activeProjectId && <AIProviders key={`providers-${activeProjectId}`} projectId={activeProjectId} onBusyChange={setProviderBusy} />}
-      {activeView === "developer" && <Developer />}
+      {activeView === "developer" && activeProjectId && <Developer key={activeProjectId} />}
       {activeView === "earth" && <Earth />}
       {activeView === "system" && <Profiles />}
       {activeView === "system" && <details><summary>Identidade do Jarvis — nome, tom, valores e limites</summary><IdentityPanel /></details>}

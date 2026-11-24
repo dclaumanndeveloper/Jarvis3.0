@@ -10,7 +10,8 @@ import json
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener, Request
 
-from .ai_protocol import profile as validate_profile
+from .ai_protocol import CLOUD, KEY, endpoint, profile as validate_profile
+from .developer_edit import MAX_FILE, MAX_TOTAL
 
 MAX_OUTPUT = 120_000
 SCHEMA = {
@@ -23,6 +24,18 @@ SCHEMA = {
 
 class EditModelError(ValueError):
     """Safe, user-facing message."""
+
+
+class CloudEditRefused(EditModelError):
+    """Cloud edit rejected without uncertain post-send ambiguity."""
+
+    def __init__(self, message: str, *, pre_send: bool = False):
+        super().__init__(message)
+        self.pre_send = pre_send
+
+
+class CloudEditUncertain(EditModelError):
+    """Cloud edit outcome is unknown after contacting the provider; never retry."""
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -138,3 +151,143 @@ def llama_edit(value, instruction, files, *, opener=None, timeout=85) -> dict:
         value, system_prompt(), user_message(instruction, files), SCHEMA, opener=opener,
         timeout=timeout, failure="Proposta incompleta, com ferramentas ou acima do limite.",
     )
+
+
+def _cloud_profile(value):
+    try:
+        valid = validate_profile(value)
+    except ValueError:
+        raise CloudEditRefused("Perfil cloud inválido.", pre_send=True) from None
+    if valid["provider"] not in CLOUD:
+        raise CloudEditRefused(
+            "Só perfis cloud suportados (OpenAI e NVIDIA NIM) são aceitos nesta edição.",
+            pre_send=True,
+        )
+    return valid
+
+
+def _check_cloud_files(files) -> None:
+    total = 0
+    for item in files:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("path"), str)
+            or not isinstance(item.get("content"), str)
+            or "\0" in item["content"]
+        ):
+            raise CloudEditRefused("Arquivos excedem o limite ou são inválidos.", pre_send=True)
+        size = len(item["content"].encode("utf-8"))
+        total += size
+        if size > MAX_FILE or total > MAX_TOTAL:
+            raise CloudEditRefused("Arquivos excedem o limite ou são inválidos.", pre_send=True)
+
+
+def cloud_edit(
+    value, instruction, files, key, *, opener=None, timeout=85, max_tokens=8192
+) -> dict:
+    """One bounded cloud chat completion for Developer Mode. No tools, no stream, no retry."""
+    valid = _cloud_profile(value)
+    try:
+        check_inputs(instruction, files)
+    except EditModelError as error:
+        raise CloudEditRefused(str(error), pre_send=True) from None
+    _check_cloud_files(files)
+    if not isinstance(key, str) or not KEY.fullmatch(key):
+        raise CloudEditRefused(
+            "Chave ausente ou inválida no cofre deste perfil. Cadastre-a em Sistema → Provedores de IA.",
+            pre_send=True,
+        )
+    payload = {
+        "model": valid["model"],
+        "stream": False,
+        "temperature": 0,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": system_prompt()},
+            {"role": "user", "content": user_message(instruction, files)},
+        ],
+    }
+    if valid["provider"] == "openai":
+        payload["max_completion_tokens"] = max_tokens
+        payload["store"] = False
+    else:
+        payload["max_tokens"] = max_tokens
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Authorization": "Bearer " + key,
+    }
+    request = Request(
+        endpoint(valid),
+        data=json.dumps(payload, ensure_ascii=False).encode(),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with (opener or build_opener(ProxyHandler({}), _NoRedirect())).open(
+            request, timeout=timeout
+        ) as response:
+            raw = response.read(MAX_OUTPUT + 65537)
+    except HTTPError as error:
+        with error:
+            if error.code in {400, 401, 403, 404, 422}:
+                raise CloudEditRefused(
+                    "O provedor cloud recusou o pedido. Confira chave, modelo e compatibilidade; "
+                    "sem fallback.",
+                    pre_send=False,
+                ) from None
+        raise CloudEditUncertain(
+            "O provedor cloud falhou ou não respondeu de forma conclusiva; pode ter recebido o "
+            "código. Sem repetição automática."
+        ) from None
+    except (OSError, TimeoutError):
+        raise CloudEditUncertain(
+            "O envio ao provedor cloud foi interrompido; o provedor pode ter recebido o código e "
+            "cobrado a chamada. Sem repetição automática."
+        ) from None
+    if len(raw) > MAX_OUTPUT + 65536:
+        raise CloudEditUncertain(
+            "A resposta do provedor cloud excedeu o limite; o provedor pode ter recebido o "
+            "código. Sem repetição automática."
+        )
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError, UnicodeDecodeError):
+        raise CloudEditUncertain(
+            "O provedor cloud retornou resposta incompatível; pode ter recebido o código. "
+            "Sem repetição automática."
+        ) from None
+    choices = data.get("choices") if isinstance(data, dict) else None
+    choice = (
+        choices[0]
+        if isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict)
+        else {}
+    )
+    message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+    content = message.get("content")
+    if (
+        choice.get("finish_reason") != "stop"
+        or not isinstance(content, str)
+        or not content.strip()
+        or len(content) > MAX_OUTPUT
+        or message.get("tool_calls")
+        or message.get("function_call")
+        or message.get("refusal")
+        or message.get("role") != "assistant"
+    ):
+        raise CloudEditUncertain(
+            "O provedor cloud retornou resposta incompleta, com ferramentas ou incompatível; "
+            "sem repetição automática."
+        )
+    cleaned = content.replace(key, "[chave removida]")
+    try:
+        parsed = json.loads(cleaned)
+    except (ValueError, RecursionError):
+        raise CloudEditUncertain(
+            "A resposta do provedor cloud não é JSON válido; sem repetição automática."
+        ) from None
+    if not isinstance(parsed, dict):
+        raise CloudEditUncertain(
+            "A resposta do provedor cloud não é um objeto JSON válido; sem repetição automática."
+        )
+    return parsed
