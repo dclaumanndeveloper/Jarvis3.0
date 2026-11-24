@@ -123,6 +123,9 @@ class LocalApiServer:
         self._mcp = mcp
         self._plans = plans
         self._planner = planner
+        if planner is not None:
+            planner.profiles = self._ai_profile_lookup
+            planner.ai_workspace = self._ai_workspace_lookup
         self._semantic = semantic
         if semantic is not None:
             semantic.profiles = self._ai_profile_lookup
@@ -659,8 +662,10 @@ class LocalApiServer:
                     # Reviews, AI proposals, test runs and approvals never outlive the project they were made in.
                     for spec in REVIEWED:
                         outer._reset_reviewed(spec)
+                    if outer._ai_providers is not None:
+                        outer._ai_providers.discard()
                     for identifier, request in list(outer._note_requests.items()):
-                        if request.proposal.capability == "meetings":
+                        if request.proposal.capability in {"meetings", "ai_providers", "planner"}:
                             outer._note_requests.pop(identifier)
                             outer._runtime.cancel_request(request)
                     return self._json(HTTPStatus.OK, {"id": project.id, "name": project.name})
@@ -747,13 +752,28 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_calendar_review", "message": "Revisão indisponível. Confira conta, Client ID desktop, permissões, datas/fuso, limite e validade da consulta. Nenhuma repetição automática."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/ai-providers/preview", "/v1/ai-providers/proposals", "/v1/ai-providers/discard", "/v1/ai-providers/cancel"}:
+                if route.path in {"/v1/ai-providers/preview", "/v1/ai-providers/proposals", "/v1/ai-providers/discard", "/v1/ai-providers/cancel", "/v1/ai-providers/suggest-route"}:
                     payload = self._body()
                     if payload is None: return
                     service = outer._ai_providers
                     if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "ai_providers_unavailable"})
                     if payload.get("project_id") != service.project_id: return self._json(HTTPStatus.CONFLICT, {"error": "ai_project_changed"})
                     try:
+                        if route.path.endswith("/suggest-route"):
+                            from .ai_routing import suggest_route
+
+                            snap = service.snapshot()
+                            local_ready = bool(outer._local_ai and getattr(outer._local_ai, "value", {}).get("enabled"))
+                            return self._json(
+                                HTTPStatus.OK,
+                                suggest_route(
+                                    payload.get("task_kind", "chat"),
+                                    payload.get("text", ""),
+                                    snap["profiles"],
+                                    local_ai_ready=local_ready,
+                                    default_id=snap["default_id"],
+                                ),
+                            )
                         outer._expire_ai_reviews()
                         if route.path.endswith("/cancel"):
                             identifier = payload.get("job_id")
@@ -953,19 +973,21 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_semantic_action", "message": str(exc)[:400]})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/plan-assistant/preview", "/v1/plan-assistant/proposals", "/v1/plan-assistant/discard"}:
+                if route.path in {"/v1/plan-assistant/preview", "/v1/plan-assistant/proposals", "/v1/plan-assistant/discard", "/v1/plan-assistant/suggest-tools"}:
                     payload = self._body()
                     if not isinstance(payload, dict) or outer._planner is None:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "planner_unavailable"})
                     try:
+                        if route.path.endswith("/suggest-tools"):
+                            return self._json(HTTPStatus.OK, outer._planner.suggest_tools(payload.get("goal")))
                         if route.path.endswith("/preview"):
-                            return self._json(HTTPStatus.OK, outer._planner.preview(payload.get("goal"), payload.get("tools")))
+                            return self._json(HTTPStatus.OK, outer._planner.preview(payload.get("goal"), payload.get("tools"), payload.get("profile_id")))
                         if route.path.endswith("/discard"):
                             outer._planner.discard()
                             outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability != "planner"}
                             return self._json(HTTPStatus.OK, {"message": "Prévia/rascunho descartados; inferência em andamento pode continuar até retornar, sem executar ferramentas."})
                         summary = outer._planner.summary(payload.get("request_id"), payload.get("payload_hash"))
-                        turn = outer._runtime.receive("Solicitar rascunho de plano à IA local")
+                        turn = outer._runtime.receive("Solicitar rascunho de plano à IA")
                         request = outer._runtime.request_approval(turn.id, ActionProposal("planner", "generate", {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}, summary))
                     except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_planner_request", "message": str(exc)[:400]})

@@ -930,6 +930,7 @@ async fn plan_assistant(state: State<'_, AppState>, action: String, parameters: 
     let request = match action.as_str() {
         "read" => client.client.get(endpoint(&client, "/v1/plan-assistant")?),
         "preview" => client.client.post(endpoint(&client, "/v1/plan-assistant/preview")?).json(&parameters),
+        "suggest_tools" => client.client.post(endpoint(&client, "/v1/plan-assistant/suggest-tools")?).json(&parameters),
         "discard" => client.client.post(endpoint(&client, "/v1/plan-assistant/discard")?).json(&serde_json::json!({})),
         _ => return Err("Ação inválida.".into()),
     };
