@@ -22,12 +22,19 @@ Desenvolvedor do 2.0; (nada além do que está listado abaixo) ainda
 Cada sessão tem **Editar com IA local**. São duas confirmações de uso único, e **nada
 vai ao disco antes da segunda**:
 
-1. **Enviar ao modelo.** Informe de 1 a 5 arquivos (`.py`, `.md`, `.toml`, `.txt`, UTF-8,
-   até 20 KB cada e 50 KB no total, caminhos relativos à cópia) e uma instrução de até
-   1.000 caracteres. A revisão mostra arquivos, tamanhos, hashes, modelo e instrução. Ao
-   confirmar, o texto exato dos arquivos vai **somente ao modelo local escolhido** (sem
-   nuvem), em um subprocesso com prazo de 95 s. O Jarvis relê os arquivos e o modelo: se
-   algo mudou desde a revisão, nada é enviado.
+1. **Enviar ao modelo.** Informe de 1 a 5 arquivos de texto ou código UTF-8 permitidos
+   (extensões comuns como `.py`, `.pyi`, `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.mjs`,
+   `.cjs`, `.jsx`, `.json`, `.jsonc`, `.yaml`, `.yml`, `.toml`, `.ini`, `.cfg`, `.conf`,
+   `.md`, `.rst`, `.txt`, `.html`, `.css`, `.scss`, `.less`, `.svg`, `.xml`, `.rs`, `.go`,
+   `.java`, `.kt`, `.c`, `.h`, `.cpp`, `.hpp`, `.cs`, `.rb`, `.php`, `.swift`, `.sh`,
+   `.ps1`, `.bat`, `.sql`, `.graphql`, `.proto`, `.tf`, `.hcl`, `.nix`, `.lua`, `.r`,
+   `.csv`, além de nomes como `Dockerfile`, `Makefile`, `Justfile`, `Procfile`,
+   `.gitignore`, `.editorconfig`, `LICENSE`, `README`, `CHANGELOG`, até 20 KB cada e 50 KB
+   no total, em caminhos relativos à cópia) e uma instrução de até 1.000 caracteres. A
+   revisão mostra arquivos, tamanhos, hashes, modelo e instrução. Ao confirmar, o texto
+   exato dos arquivos vai **somente ao modelo local escolhido** (sem nuvem), em um
+   subprocesso com prazo de 95 s. O Jarvis relê os arquivos e o modelo: se algo mudou
+   desde a revisão, nada é enviado.
 
    **Modelo.** Por padrão é o Ollama de Sistema → IA local. A lista **Modelo** também oferece
    os perfis **llama.cpp** do projeto (Sistema → Provedores de IA), que servem um GGUF em
@@ -46,11 +53,13 @@ vai ao disco antes da segunda**:
    a escrita é conferida por hash. Qualquer divergência antes de escrever é `failed`
    sem efeito; falha no meio é `uncertain`, lista o que foi escrito e nunca é repetida.
 
-Recusados: caminho absoluto, `..`, `.git`, nomes `.env*`, links simbólicos em qualquer
-componente, binários, não UTF-8, extensões fora da lista e duplicatas. Conteúdo de
-arquivos e saída do modelo são dados não confiáveis: o modelo não executa nada e só
-produz texto que você aprova linha a linha. Nada é commitado, testado ou enviado.
-Trocar de branch dentro da cópia bloqueia as operações.
+Recusados: caminho absoluto, `..`, `.git`, `.ssh`, `.aws`, `.kube`, caracteres de controle,
+nomes ou extensões de segredo (`.env*`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `*.pem`,
+`*.key`, `*.pfx`, `*.p12`, `*.kdbx`, `*.jks`, `credentials*`, `.npmrc`, `.netrc`,
+`.pypirc`), links simbólicos em qualquer componente, binários, não UTF-8, extensões fora da
+lista e duplicatas. Conteúdo de arquivos e saída do modelo são dados não confiáveis: o modelo
+não executa nada e só produz texto que você aprova linha a linha. Nada é commitado,
+testado ou enviado. Trocar de branch dentro da cópia bloqueia as operações.
 
 ## Rodar testes na cópia (9c)
 
