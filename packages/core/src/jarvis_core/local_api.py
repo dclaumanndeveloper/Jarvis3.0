@@ -124,8 +124,12 @@ class LocalApiServer:
         self._plans = plans
         self._planner = planner
         self._semantic = semantic
+        if semantic is not None:
+            semantic.profiles = self._ai_profile_lookup
         self._agenda = agenda
         self._vision = vision
+        if vision is not None:
+            vision.profiles = self._ai_profile_lookup
         self._research = research
         if research is not None:
             research.profiles = self._ai_profile_lookup
@@ -882,7 +886,7 @@ class LocalApiServer:
                         if route.path.endswith("/models"):
                             return self._json(HTTPStatus.OK, {"models": outer._vision.models()})
                         if route.path.endswith("/preview"):
-                            return self._json(HTTPStatus.OK, outer._vision.preview(payload.get("png"), payload.get("prompt"), payload.get("source")))
+                            return self._json(HTTPStatus.OK, outer._vision.preview(payload.get("png"), payload.get("prompt"), payload.get("source"), payload.get("profile_id")))
                         from .vision import digest
                         action = payload.get("action")
                         if action == "save": parameters = {"settings": outer._vision.validate_settings(payload.get("settings")), "settings_hash": digest(outer._vision.settings())}
@@ -892,8 +896,9 @@ class LocalApiServer:
                         summary = outer._vision.summary(action, parameters)
                         turn = outer._runtime.receive("Visão local revisada")
                         request = outer._runtime.request_approval(turn.id, ActionProposal("vision" if action == "analyze" else "vision_settings", action, parameters, summary))
-                    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
-                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_vision_action", "message": "Visão indisponível ou revisão inválida. Confira preferências, modelo visual instalado e PNG até 768 × 768 / 512 KiB."})
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+                        message = str(exc)[:300] if isinstance(exc, ValueError) and not isinstance(exc, (KeyError, RuntimeError)) else ""
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_vision_action", "message": message or "Visão indisponível ou revisão inválida. Confira preferências, modelo visual instalado e PNG até 768 × 768 / 512 KiB."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/agenda/preview", "/v1/agenda/parse", "/v1/agenda/proposals", "/v1/agenda/discard"}:
@@ -933,7 +938,7 @@ class LocalApiServer:
                         if route.path.endswith("/preview"):
                             if outer._memory is None or outer._notes is None or outer._tasks is None: raise ValueError("Índice textual indisponível.")
                             outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
-                            return self._json(HTTPStatus.OK, outer._semantic.preview(payload.get("action"), payload.get("entry_ids") if payload.get("action") == "build" else payload.get("query")))
+                            return self._json(HTTPStatus.OK, outer._semantic.preview(payload.get("action"), payload.get("entry_ids") if payload.get("action") == "build" else payload.get("query"), payload.get("profile_id")))
                         from .semantic_memory import digest
                         action = payload.get("action")
                         if action == "save": parameters = {"settings": outer._semantic.validate_settings(payload.get("settings"))}
