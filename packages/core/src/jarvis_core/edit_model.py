@@ -108,20 +108,46 @@ def identity_info(identity: str) -> dict:
     }
 
 
-def llama_json(
-    value, system, user, schema, *, opener=None, timeout=85, max_tokens=8192,
+def llama_complete(
+    value,
+    system,
+    user,
+    *,
+    opener=None,
+    timeout=85,
+    max_tokens=8192,
+    json_mode=False,
+    schema=None,
     failure="Resposta incompleta, com ferramentas ou acima do limite.",
-) -> dict:
+) -> str:
     """One bounded chat completion on the loopback server. No tools, no streaming, no retry."""
     value = _local_profile(value)
+    if (
+        not isinstance(system, str)
+        or not system.strip()
+        or "\0" in system
+        or not isinstance(user, str)
+        or not user.strip()
+        or "\0" in user
+    ):
+        raise EditModelError("Entrada inválida para llama.cpp local.")
     payload = {
-        "model": value["model"], "stream": False, "temperature": 0, "max_tokens": max_tokens,
-        "response_format": {"type": "json_object", "schema": schema},
+        "model": value["model"],
+        "stream": False,
+        "temperature": 0,
+        "max_tokens": max_tokens,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     }
+    if json_mode:
+        response_format = {"type": "json_object"}
+        if schema is not None:
+            response_format["schema"] = schema
+        payload["response_format"] = response_format
     request = Request(
-        value["url"] + "/v1/chat/completions", data=json.dumps(payload, ensure_ascii=False).encode(),
-        headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST",
+        value["url"] + "/v1/chat/completions",
+        data=json.dumps(payload, ensure_ascii=False).encode(),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
     )
     raw = _open(request, timeout, opener)
     try:
@@ -129,15 +155,50 @@ def llama_json(
     except (ValueError, RecursionError):
         raise EditModelError(failure) from None
     choices = data.get("choices") if isinstance(data, dict) else None
-    choice = choices[0] if isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict) else {}
+    choice = (
+        choices[0]
+        if isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict)
+        else {}
+    )
     message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
     content = message.get("content")
     if (
-        choice.get("finish_reason") != "stop" or not isinstance(content, str) or not content.strip()
-        or len(content) > MAX_OUTPUT or message.get("tool_calls") or message.get("function_call")
-        or message.get("refusal") or message.get("role") != "assistant"
+        choice.get("finish_reason") != "stop"
+        or not isinstance(content, str)
+        or not content.strip()
+        or len(content) > MAX_OUTPUT
+        or message.get("tool_calls")
+        or message.get("function_call")
+        or message.get("refusal")
+        or message.get("role") != "assistant"
     ):
         raise EditModelError(failure)
+    return content
+
+
+def llama_json(
+    value,
+    system,
+    user,
+    schema,
+    *,
+    opener=None,
+    timeout=85,
+    max_tokens=8192,
+    failure="Resposta incompleta, com ferramentas ou acima do limite.",
+) -> dict:
+    """One bounded JSON chat completion on the loopback server. No tools, no streaming, no retry."""
+    content = llama_complete(
+        value,
+        system,
+        user,
+        opener=opener,
+        timeout=timeout,
+        max_tokens=max_tokens,
+        json_mode=True,
+        schema=schema,
+        failure=failure,
+    )
     try:
         return json.loads(content)
     except (ValueError, RecursionError):
