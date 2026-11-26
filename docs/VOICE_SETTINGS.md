@@ -121,11 +121,27 @@ quanto em **Reuniões** (caixa **Rotular locutores localmente**), o Jarvis pode
 segmentar pausas e agrupar trechos acusticamente semelhantes como `Locutor 1`,
 `Locutor 2`… até o máximo escolhido (2 a 6):
 
-- o processamento ocorre **apenas localmente** em subprocesso (`jarvis_core.speaker_worker`),
+O processo ocorre **apenas localmente** em subprocesso (`jarvis_core.speaker_worker`),
   sobre blocos de memória/temporários imediatamente apagados ao concluir ou cancelar;
 - é um **rótulo aproximado da sessão**, baseado em características espectrais,
   **nunca identificação ou autenticação biométrica de pessoas**; nenhum vetor de
   voz ou amostra de áudio é salvo após o processamento.
+
+## Ditado local e lembretes por voz (opt-in)
+
+- **Ditado de texto local:** disponível como painel recolhível em **Notas** e
+  **Conversa** (`Ditado de texto local — transcrever e revisar antes de inserir`).
+  Grava pelo microfone ao clicar ou lê WAV local (até 25 MB), transcreve com o
+  motor configurado (`whisper_cpp`, `vosk` ou `faster_whisper`), converte opcionalmente
+  pontuação falada em português (*vírgula*, *ponto final*, *ponto de interrogação*,
+  *dois pontos*, *nova linha*, *novo parágrafo*) e mostra prévia editável antes de
+  **Inserir no rascunho**. Nunca salva notas, envia mensagens nem retém áudio.
+- **Lembretes por voz via Piper local:** em **Sistema → Notificações**, a opção
+  **Ler novos lembretes da agenda com voz local (Piper)** começa desligada, verifica
+  a disponibilidade do Piper ao ativar e passa a ler somente lembretes novos da
+  agenda entregues na caixa local depois de ligada (ou após troca de projeto), sem
+  ler pendências antigas nem usar Edge TTS. A caixa de entrada em **Produtividade**
+  também traz o botão **Ouvir** para leitura manual sob clique.
 
 ### Segurança do Whisper.cpp
 

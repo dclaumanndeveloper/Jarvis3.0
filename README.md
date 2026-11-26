@@ -103,8 +103,7 @@ limites documentados. Veja o estado verificado em
   prévia, confirmação e uso único como contexto para a IA;
 - backup ZIP, prévia de restauração, cópia de segurança antes de restaurar e
   auditoria local de aprovações e recibos;
-- transcrição push-to-talk opcional via whisper.cpp e fala sob demanda via
-  Piper;
+- transcrição opcional e intercambiável via `whisper.cpp`, `Vosk` ou `faster-whisper` offline, rótulos acústicos locais de locutor (`Locutor 1`, `Locutor 2`…, sem biometria), ditado local revisável e fala/lembretes opt-in via Piper (sem Edge TTS);
 - workspaces por projeto: **Pessoal** é criado na primeira execução e recebe
   uma cópia segura dos dados legados; criação e seleção de projetos estão no
   cabeçalho da interface;
@@ -119,13 +118,11 @@ e ponto de retomada. Tarefas permitem registrar um responsável local.
 Tarefas também oferecem [etapas e progresso](docs/TASK_PROGRESS.md), com pausa,
 cancelamento e retomada manual, preservação nos backups e auditoria.
 
-O Jarvis 3.0 ainda **não** substitui o 2.0 em IA cloud/GGUF, wake word,
-Vosk/VAD, calendários externos, plugins, navegador/pesquisa,
-visão/câmera ou múltiplas telas. [Perfis](docs/PROFILES.md) permitem criar pastas
+O Jarvis 3.0 ainda **não** substitui o 2.0 em agentes multi-etapa revisados, rotinas por evento/gravadas,
+janelas múltiplas, instalador/atualizador assinado, sandbox de código malicioso para plugins, gestos/captura contínua de visão ou importador 2.0. Os [perfis](docs/PROFILES.md) permitem criar pastas
 de dados separadas, escolher a da próxima abertura, exportá-las em ZIP e excluí-las junto com
 as credenciais do cofre. Memória possui
-[busca semântica opt-in](docs/SEMANTIC_MEMORY.md), ainda sem grafo. MCP, planos,
-reuniões e saúde possuem recortes locais documentados, não paridade integral.
+[busca semântica opt-in](docs/SEMANTIC_MEMORY.md) e [mapa de relações](docs/MEMORY_GRAPH.md). Voz local agora inclui motores intercambiáveis (`whisper.cpp`, `Vosk`, `faster-whisper`), rótulo de locutores em reuniões (heurístico, sem biometria), ditado local, lembretes por voz e plugins aprovados por voz com confirmação por clique (Edge TTS fica de fora por privacidade). Calendários externos, MCP, planos, reuniões, saúde, modo Desenvolvedor e Olho de Deus possuem recortes documentados cuja validação com contas, modelos e hardware reais segue para o roteiro final.
 O [modo Desenvolvedor](docs/DEVELOPER_MODE.md) prepara cópias Git isoladas, propõe edições revisadas com a IA local, roda o pytest, faz commits locais revisados, publica a branch no GitHub, abre PR rascunho e reconcilia o estado com o GitHub.
 O [Olho de Deus](docs/EARTH_PANEL.md) consulta terremotos, ISS, voos, navios, trânsito e câmeras (Finlândia) públicos só sob revisão, sem atualização automática, e os mostra num globo.
 Os [plugins](docs/PLUGINS.md) têm aprovação por hash do código-fonte e execução de comandos revisada a cada chamada, sem sandbox contra código malicioso.

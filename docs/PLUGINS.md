@@ -78,17 +78,20 @@ permissões declaradas e o prazo; só depois da confirmação de uso único o c�
 - `listar plugins` (também `liste os plugins`, `meus plugins`, `quais plugins tenho`) é uma
   consulta **somente leitura**: mostra cada plugin com o estado e, se aprovado, os nomes dos
   comandos. Não mostra código nem permissões e não executa nada.
-- `executar plugin <nome> <comando> chave=valor ...` (também `rodar`, `usar`, `execute`) prepara a
-  **mesma proposta revisada** do painel, com os argumentos exatos, o hash, as permissões
-  declaradas e o aviso de que executa código. Texto com espaços vai entre aspas
-  (`texto="olá mundo"`). Cada argumento é convertido pelo tipo do manifesto: `int` e `float`
-  só em formato numérico, `bool` só `true`/`false`/`sim`/`não`; repetido, não declarado ou
-  inválido vira esclarecimento, sem efeito.
-- **Só confirmar executa:** dizer "sim" não confirma; a confirmação é o botão da proposta, de
-  uso único, e ela é revalidada (aprovação, hash, manifesto e permissões) no momento de
-  executar. Descartar a proposta da conversa libera a revisão do catálogo.
-- O comando é para digitar: a gramática exige `chave=valor` e não foi pensada para voz. Um plano
-  agendado pode citar o comando, mas só como lembrete; nada executa sozinho.
+- `comandos do plugin <nome>` (também `quais comandos tem o plugin <nome>`, `detalhes do plugin <nome>`)
+  é consulta somente leitura para plugins aprovados, listando comandos e nomes/tipos de parâmetros.
+- `executar plugin <nome> <comando> chave=valor ...` e variações faladas naturais
+  (`executar plugin <nome> comando <cmd> com <param> <valor>`, `usar comando <cmd> do plugin <nome> com <param> igual a <valor>`)
+  preparam a **mesma proposta revisada** do painel, somente se o plugin já estiver **aprovado**
+  e com hash íntegro, mostrando os argumentos exatos, o hash, as permissões declaradas e o
+  aviso de que executa código. Texto com espaços vai entre aspas (`texto="olá mundo"`) na
+  forma digitada; na forma falada, cada parâmetro precisa ser nomeado pelo manifesto e
+  metacaracteres (`;`, `&&`, `||`, `|`, `` ` ``, `$(`) são recusados. Cada argumento é validado
+  pelo tipo do manifesto; repetido, não declarado ou inválido vira esclarecimento, sem efeito.
+- **Só confirmar por clique executa:** dizer "sim" ou "confirmo" não confirma; a confirmação é
+  o botão do cartão da proposta, de uso único, e ela é revalidada (aprovação, hash, manifesto
+  e permissões) no momento de executar. Descartar a proposta da conversa libera a revisão do catálogo.
+- Um plano agendado pode citar o comando, mas só como lembrete; nada executa sozinho.
 
 ## Segurança e limites
 
