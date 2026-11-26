@@ -104,7 +104,7 @@ class ConversationCommandTests(OfflineCase):
             "crie tarefa Ler para 31/02/2030",
             "crie tarefa Ler e crie outra tarefa X",
             "crie tarefa Ler\ncrie tarefa B",
-            "lembre-me de beber água em vinte minutos",
+            "lembre-me de beber água em alguns minutos",
             "exclua nota ../fora",
             "x" * 10001,
         ):
@@ -122,6 +122,10 @@ class ConversationCommandTests(OfflineCase):
         )
 
     def test_reminder_and_civil_tomorrow_share_agenda_executor(self):
+        spoken = self.prepare("lembre-me de beber água em vinte minutos")
+        self.assertEqual(spoken["routing"], "proposal")
+        self.assertEqual(spoken["review"]["data"]["item"]["due"], self.now[0] + 1200)
+        self.commands.discard_all()
         outcome = self.prepare("lembre-me de beber água em 20 minutos")
         self.assertFalse(self.agenda.path.exists())
         self.assertEqual(outcome["review"]["data"]["item"]["due"], self.now[0] + 1200)
