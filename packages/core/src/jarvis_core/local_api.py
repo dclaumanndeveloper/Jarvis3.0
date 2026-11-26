@@ -101,7 +101,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, agents=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -155,6 +155,10 @@ class LocalApiServer:
         if meetings is not None:
             meetings.profiles = self._ai_profile_lookup
             meetings.ai_workspace = self._ai_workspace_lookup
+        self._agents = agents
+        if agents is not None:
+            agents.profiles = self._ai_profile_lookup
+            agents.ai_workspace = self._ai_workspace_lookup
         self._commands = commands
         self._command_requests = {}
         self._host = host
@@ -329,6 +333,8 @@ class LocalApiServer:
             self._llama_server.close()
         if self._screen_time is not None:
             self._screen_time.close()
+        if self._agents is not None:
+            self._agents.close()
         if self._telegram is not None:
             self._telegram.close()
             try: self._telegram.drain_audit(self._runtime.record_scheduled_effect)
@@ -1442,6 +1448,10 @@ class LocalApiServer:
                     outer._telegram.reset()
                     for identifier, request in list(outer._note_requests.items()):
                         if request.proposal.capability == "telegram": outer._note_requests.pop(identifier)
+                if outer._agents:
+                    outer._agents.reset()
+                    for identifier, request in list(outer._note_requests.items()):
+                        if request.proposal.capability == "agents": outer._note_requests.pop(identifier)
                 if outer._page_monitors: outer._page_monitors.schedules.recover()
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
@@ -1465,6 +1475,10 @@ class LocalApiServer:
                     try: outer._plans.recover()
                     except (OSError, ValueError, TypeError, KeyError):
                         outer._capabilities.publish(CapabilityStatus("plans", CapabilityState.DEGRADED, "Planos restaurados indisponíveis; outros dados preservados. Confira o arquivo de planos antes de reiniciar."))
+                if outer._agents:
+                    try: outer._agents.recover()
+                    except (OSError, ValueError, TypeError, KeyError):
+                        outer._capabilities.publish(CapabilityStatus("agents", CapabilityState.DEGRADED, "Agentes restaurados indisponíveis; outros dados preservados."))
                 return self._json(HTTPStatus.OK, {"safety_backup": str(safety)})
 
             def _create_note_proposal(self) -> None:

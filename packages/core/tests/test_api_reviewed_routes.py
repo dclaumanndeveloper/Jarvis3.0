@@ -22,6 +22,7 @@ from jarvis_core.screen_time import ScreenTime
 from jarvis_core.local_api import LocalApiServer
 from jarvis_core.plugins import PluginCatalog
 from jarvis_core.projects import ProjectCatalog
+from jarvis_core.reviewed_agents import ReviewedAgents
 from jarvis_core.runtime import CoreRuntime
 from jarvis_core.storage import SQLiteRuntimeStore
 from test_developer import DeveloperCase
@@ -29,7 +30,16 @@ from test_gguf_models import gguf_bytes
 from test_llama_server import FakeProcess
 from test_plugins import GOOD
 
-CAPABILITIES = ("geo", "identity", "plugins", "developer", "gguf", "llama_server", "screen_time")
+CAPABILITIES = (
+    "geo",
+    "identity",
+    "plugins",
+    "developer",
+    "gguf",
+    "llama_server",
+    "screen_time",
+    "agents",
+)
 DISCARDED = {
     "geo": "Revisões do Olho de Deus descartadas. Os dados já consultados continuam na tela.",
     "identity": "Revisões da identidade descartadas. Nada foi alterado.",
@@ -38,6 +48,7 @@ DISCARDED = {
     "gguf": "Revisões de modelos GGUF descartadas; uma cópia em andamento foi cancelada e nada fica pela metade.",
     "llama_server": "Revisões do servidor llama.cpp descartadas. Um servidor que já está rodando continua; use Parar.",
     "screen_time": "Revisões do tempo de tela descartadas. Um registro que já está ligado continua; use Parar.",
+    "agents": "Revisões de agentes descartadas. Sessões já salvas permanecem como estão.",
 }
 PATHS = {
     "geo": "/v1/geo",
@@ -47,6 +58,7 @@ PATHS = {
     "gguf": "/v1/gguf",
     "llama_server": "/v1/llama_server",
     "screen_time": "/v1/screen_time",
+    "agents": "/v1/agents",
 }
 
 
@@ -92,6 +104,8 @@ class ReviewedRoutesTests(DeveloperCase):
             self.data, foreground=lambda: "app.exe", idle=lambda: 0.0, interval=0.05
         )
         self.addCleanup(self.services["screen_time"].close)
+        self.services["agents"] = ReviewedAgents(self.data)
+        self.addCleanup(self.services["agents"].close)
         self.registry = CapabilityRegistry()
         self.runtime = CoreRuntime(
             self.registry, store=SQLiteRuntimeStore(self.root / "runtime.sqlite3")
@@ -156,6 +170,22 @@ class ReviewedRoutesTests(DeveloperCase):
                 "action": "import",
                 "path": str(self.root / "model.gguf"),
                 "name": f"m{tag}.gguf",
+            }
+        if name == "agents":
+            return {
+                "action": "create_session",
+                "title": f"Plano {tag or '0'}",
+                "goal": "Validar etapa",
+                "mode": "project_workflow",
+                "max_steps": 2,
+                "time_budget_minutes": 10,
+                "steps": [
+                    {
+                        "kind": "checkpoint_note",
+                        "title": "Anotar marco",
+                        "parameters": {"content": "Marco " + (tag or "0")},
+                    }
+                ],
             }
         return {"action": "prepare", "repository": str(self.repo)}
 
