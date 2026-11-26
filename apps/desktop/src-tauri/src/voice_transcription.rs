@@ -131,6 +131,129 @@ pub fn transcribe(audio: Vec<u8>, _job: JobGuard) -> Result<String, String> {
     transcribe_wav_file(&settings, &wav, &directory.0, "main")
 }
 
+fn validate_speaker_inputs(audio: &[u8], max_speakers: u8, centroids: &[Vec<f32>]) -> Result<(), String> {
+    if audio.len() < 44 || audio.len() > 25 * 1024 * 1024 || &audio[..4] != b"RIFF" || &audio[8..12] != b"WAVE" {
+        return Err("Áudio WAV inválido ou excede 25 MB.".into());
+    }
+    if !(2..=6).contains(&max_speakers) {
+        return Err("Máximo de locutores deve ficar entre 2 e 6.".into());
+    }
+    if centroids.len() > 6 || centroids.iter().any(|c| c.len() != 12 || c.iter().any(|v| !v.is_finite())) {
+        return Err("Estado temporário de locutores inválido.".into());
+    }
+    Ok(())
+}
+
+pub fn inspect_speakers(audio: Vec<u8>, max_speakers: u8, _job: JobGuard) -> Result<serde_json::Value, String> {
+    validate_speaker_inputs(&audio, max_speakers, &[])?;
+    let directory = Temporary(super::create_session_dir().ok_or("Não foi possível preparar áudio temporário.")?);
+    let wav = directory.0.join("speakers.wav");
+    fs::write(&wav, audio).map_err(|_| "Não foi possível preparar áudio local.")?;
+    let (python, source) = super::core_launch_paths()?;
+    let mut command = Command::new(python);
+    command
+        .args(["-m", "jarvis_core.speaker_worker", "--audio"])
+        .arg(&wav)
+        .arg("--max-speakers")
+        .arg(max_speakers.to_string())
+        .env("PYTHONPATH", source);
+    let data = run_with_kind(command, &directory.0.join("speakers.json"), 60, true)?;
+    if cancelled() { return Err("Análise de locutores cancelada.".into()); }
+    serde_json::from_slice(&data).map_err(|_| "Resposta inválida ao agrupar locutores.".to_string())
+}
+
+pub fn transcribe_labeled(audio: Vec<u8>, max_speakers: u8, centroids: Vec<Vec<f32>>, _job: JobGuard) -> Result<serde_json::Value, String> {
+    validate_speaker_inputs(&audio, max_speakers, &centroids)?;
+    let settings = super::voice_settings::read()?;
+    settings.active_stt_status()?;
+    let directory = Temporary(super::create_session_dir().ok_or("Não foi possível preparar áudio temporário.")?);
+    let wav = directory.0.join("audio.wav");
+    fs::write(&wav, audio).map_err(|_| "Não foi possível preparar áudio local.")?;
+    if settings.vad_enabled {
+        settings.vad()?;
+        let (python, source) = super::core_launch_paths()?;
+        let mut command = Command::new(python);
+        command.args(["-m", "jarvis_core.vad_worker", "--audio"]).arg(&wav)
+            .arg("--model").arg(&settings.vad_model).env("PYTHONPATH", source);
+        let data = run(command, &directory.0.join("vad.json"), 30)?;
+        if cancelled() { return Err("Transcrição cancelada.".into()); }
+        let result: serde_json::Value = serde_json::from_slice(&data).map_err(|_| "Resposta VAD inválida.")?;
+        if result.get("speech").and_then(|v| v.as_bool()) == Some(false) {
+            return Ok(serde_json::json!({
+                "text": "",
+                "segments": [],
+                "speakers": [],
+                "centroids": centroids,
+                "disclaimer": "Silêncio detectado pelo VAD; nada foi transcrito ou gravado.",
+            }));
+        }
+    }
+    let segments_dir = directory.0.join("segments");
+    fs::create_dir_all(&segments_dir).map_err(|_| "Não foi possível preparar segmentos temporários.")?;
+    let (python, source) = super::core_launch_paths()?;
+    let mut command = Command::new(python);
+    command
+        .args(["-m", "jarvis_core.speaker_worker", "--audio"])
+        .arg(&wav)
+        .arg("--max-speakers")
+        .arg(max_speakers.to_string())
+        .arg("--segments-dir")
+        .arg(&segments_dir)
+        .env("PYTHONPATH", source);
+    let centroids_path = directory.0.join("centroids.json");
+    if !centroids.is_empty() {
+        let serialized = serde_json::to_vec(&centroids).map_err(|_| "Centroides inválidos.")?;
+        fs::write(&centroids_path, serialized).map_err(|_| "Não foi possível preparar centroides temporários.")?;
+        command.arg("--centroids-file").arg(&centroids_path);
+    }
+    let data = run_with_kind(command, &directory.0.join("speakers.json"), 60, true)?;
+    if cancelled() { return Err("Transcrição cancelada.".into()); }
+    let analysis: serde_json::Value = serde_json::from_slice(&data).map_err(|_| "Resposta inválida ao agrupar locutores.".to_string())?;
+    let raw_segments = analysis.get("segments").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    if raw_segments.is_empty() {
+        return Ok(serde_json::json!({
+            "text": "",
+            "segments": [],
+            "speakers": [],
+            "centroids": analysis.get("centroids").cloned().unwrap_or(serde_json::json!(centroids)),
+            "disclaimer": analysis.get("disclaimer").and_then(|v| v.as_str()).unwrap_or("Nenhuma fala segmentada no trecho."),
+        }));
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut enriched_segments: Vec<serde_json::Value> = Vec::new();
+    for (idx, seg) in raw_segments.iter().take(16).enumerate() {
+        if cancelled() { return Err("Transcrição cancelada.".into()); }
+        let speaker = seg.get("speaker").and_then(|v| v.as_str()).unwrap_or("Locutor 1");
+        let wav_name = seg.get("wav_name").and_then(|v| v.as_str()).unwrap_or("");
+        if wav_name.is_empty() || wav_name.contains(['/', '\\', '.']) && !wav_name.ends_with(".wav") || wav_name.contains("..") {
+            continue;
+        }
+        let seg_path = segments_dir.join(wav_name);
+        if !seg_path.is_file() { continue; }
+        let tag = format!("seg-{idx}");
+        let segment_text = match transcribe_wav_file(&settings, &seg_path, &directory.0, &tag) {
+            Ok(value) => value,
+            Err(err) if err.contains("não retornou uma transcrição válida") => continue,
+            Err(err) => return Err(err),
+        };
+        if segment_text.is_empty() { continue; }
+        lines.push(format!("[{speaker}] {segment_text}"));
+        enriched_segments.push(serde_json::json!({
+            "speaker": speaker,
+            "start_ms": seg.get("start_ms").and_then(|v| v.as_u64()).unwrap_or(0),
+            "end_ms": seg.get("end_ms").and_then(|v| v.as_u64()).unwrap_or(0),
+            "text": segment_text,
+        }));
+    }
+    Ok(serde_json::json!({
+        "text": lines.join("\n"),
+        "segments": enriched_segments,
+        "speakers": analysis.get("speakers").cloned().unwrap_or(serde_json::json!([])),
+        "centroids": analysis.get("centroids").cloned().unwrap_or(serde_json::json!(centroids)),
+        "disclaimer": analysis.get("disclaimer").and_then(|v| v.as_str()).unwrap_or(""),
+    }))
+}
+
 pub fn inspect_wake(audio: Vec<u8>, model: String, digest: String, _job: JobGuard) -> Result<serde_json::Value, String> {
     if audio.len() < 44 || audio.len() > 25 * 1024 * 1024 {
         return Err("Selecione um WAV de até 25 MB.".into());
@@ -198,6 +321,8 @@ mod tests {
         drop(directory);
         assert!(!path.exists());
         assert!(transcribe(vec![], reserve("invalid".into()).unwrap()).is_err());
+        assert!(inspect_speakers(vec![0; 44], 1, reserve("invalid-spk".into()).unwrap()).is_err());
+        assert!(transcribe_labeled(vec![0; 44], 4, vec![vec![0.0; 3]], reserve("invalid-lbl".into()).unwrap()).is_err());
         assert!(inspect_wake(vec![0; 44], "relative.json".into(), "0".repeat(64), reserve("invalid-wake".into()).unwrap()).is_err());
         assert!(reserve("next".into()).is_ok());
     }

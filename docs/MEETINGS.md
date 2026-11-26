@@ -22,8 +22,14 @@ Reuniões ficam em `meetings` no workspace e acompanham o backup ZIP do projeto.
 Salvamento e geração aprovados produzem recibos na auditoria. Título, transcrição
 e rascunho permanecem após reiniciar e são isolados por projeto.
 
-Esta entrega captura somente o microfone e não identifica locutores nem grava
-o áudio de outros aplicativos.
+Esta entrega captura somente o microfone e não grava o áudio de outros
+aplicativos. Opcionalmente, você pode ativar **Rotular locutores localmente**
+para segmentar pausas e prefixar trechos como `[Locutor 1]`, `[Locutor 2]`… (2 a 6
+rótulos acústicos aproximados, **nunca identificação biométrica**; vetores da
+sessão ficam apenas em RAM durante os trechos e o áudio nunca é persistido).
+Em reuniões salvas com esses marcadores, **Rótulos locais de locutores** permite
+definir apelidos de exibição via proposta revisada e confirmação (`relabel`),
+preservados no arquivo da reunião e no backup ZIP.
 Não há envio cloud nem inclusão automática das
 transcrições na memória ou no contexto da conversa. Configure Whisper/Piper e
 Ollama separadamente antes de testar a inferência real.
