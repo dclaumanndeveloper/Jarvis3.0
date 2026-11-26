@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { cancelVoiceTranscription, speakText, transcribeVoice } from "./core";
+import { cancelVoiceTranscription, inspectVoiceSpeakers, speakText, transcribeVoice, type SpeakerInspectionResult } from "./core";
 import { WakeEngineTest } from "./WakeEngineTest";
 
 type SttEngine = "whisper_cpp" | "vosk" | "faster_whisper";
@@ -36,6 +36,7 @@ export function VoiceSettings({ onSaved }: { onSaved: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [transcription, setTranscription] = useState("");
+  const [speakerAnalysis, setSpeakerAnalysis] = useState<SpeakerInspectionResult | null>(null);
   const [audio, setAudio] = useState<File | null>(null);
   const [jobId, setJobId] = useState("");
   const activeEngine: SttEngine = settings.stt_engine === "vosk" || settings.stt_engine === "faster_whisper" ? settings.stt_engine : "whisper_cpp";
@@ -72,10 +73,20 @@ export function VoiceSettings({ onSaved }: { onSaved: () => Promise<void> }) {
     } catch (error) { setNotice(String(error)); }
     finally { setBusy(false); }
   }
-  async function test(kind: "voice" | "speech") {
+  async function test(kind: "voice" | "speech" | "speakers") {
     setBusy(true);
     try {
       if (kind === "speech") { await speakText("Olá. Este é o teste de voz local do Jarvis."); setNotice("Teste de reprodução concluído."); }
+      else if (kind === "speakers") {
+        if (!audio || audio.size > 25 * 1024 * 1024) throw new Error("Selecione um WAV de até 25 MB.");
+        const id = crypto.randomUUID();
+        setSpeakerAnalysis(null);
+        const bytes = Array.from(new Uint8Array(await audio.arrayBuffer()));
+        setJobId(id);
+        const result = await inspectVoiceSpeakers(bytes, 4, id);
+        setSpeakerAnalysis(result);
+        setNotice(result.segments.length ? `Agrupamento acústico local concluído: ${result.speakers.length} locutor(es) em ${result.segments.length} trecho(s).` : "Nenhuma fala segmentada no WAV.");
+      }
       else {
         if (!audio || audio.size > 25 * 1024 * 1024) throw new Error("Selecione um WAV de até 25 MB.");
         const id = crypto.randomUUID();
@@ -125,10 +136,11 @@ export function VoiceSettings({ onSaved }: { onSaved: () => Promise<void> }) {
     <div className="row-actions"><button disabled={busy} onClick={() => void configure("validate")}>Validar arquivos</button><button disabled={busy} onClick={() => void configure("save")}>Salvar e aplicar</button></div>
     <p>Os testes usam a configuração salva. Instale os executáveis e modelos antes de configurar.</p>
     <button disabled={busy} onClick={() => void test("speech")}>Testar reprodução Piper</button>
-    <label>Áudio WAV para testar o motor de transcrição ativo<input type="file" accept=".wav,audio/wav" disabled={busy} onChange={event => { setAudio(event.target.files?.[0] ?? null); setTranscription(""); }} /></label>
-    <button disabled={busy || !audio} onClick={() => void test("voice")}>Testar transcrição do WAV</button>
+    <label>Áudio WAV para testar o motor de transcrição ativo<input type="file" accept=".wav,audio/wav" disabled={busy} onChange={event => { setAudio(event.target.files?.[0] ?? null); setTranscription(""); setSpeakerAnalysis(null); }} /></label>
+    <div className="row-actions"><button disabled={busy || !audio} onClick={() => void test("voice")}>Testar transcrição do WAV</button><button className="secondary" disabled={busy || !audio} onClick={() => void test("speakers")}>Analisar rótulos de locutor no WAV (local)</button></div>
     {jobId && <button onClick={() => { setNotice("Cancelamento solicitado…"); void cancelVoiceTranscription(jobId).catch(error => setNotice(String(error))); }}>Cancelar transcrição</button>}
-    {transcription && <pre className="note-content">{transcription}</pre>}<p role="status">{notice || (busy ? "Processando localmente…" : "")}</p>
+    {transcription && <pre className="note-content">{transcription}</pre>}
+    {speakerAnalysis && <div className="proposal"><p>{speakerAnalysis.disclaimer}</p><ul className="compact-list">{speakerAnalysis.segments.map((seg, i) => <li key={`${seg.speaker}-${i}`}><strong>{seg.speaker}</strong> · {(seg.start_ms / 1000).toFixed(1)}s–{(seg.end_ms / 1000).toFixed(1)}s</li>)}</ul></div>}<p role="status">{notice || (busy ? "Processando localmente…" : "")}</p>
     <WakeEngineTest />
   </section>;
 }

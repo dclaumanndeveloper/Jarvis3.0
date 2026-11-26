@@ -1120,20 +1120,20 @@ class LocalApiServer:
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path == "/v1/meeting-proposals":
                     payload = self._body()
-                    if not isinstance(payload, dict) or payload.get("action") not in {"save", "draft", "suggest", "apply"}:
+                    if not isinstance(payload, dict) or payload.get("action") not in {"save", "draft", "suggest", "apply", "relabel"}:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_meeting"})
                     try:
                         turn = outer._runtime.receive("Reunião local")
                         proposal_params = payload
                         if payload["action"] == "save":
                             summary = "Salvar a transcrição revisada no projeto atual."
-                        elif payload["action"] in {"draft", "suggest"}:
+                        elif payload["action"] in {"draft", "suggest", "relabel"}:
                             service = outer._meetings_service()
                             if service is not None:
                                 summary, proposal_params = service.prepare_proposal(payload["action"], payload)
                             else:
-                                if payload.get("profile_id"):
-                                    raise ValueError("Perfis de IA indisponíveis sem serviço de reuniões.")
+                                if payload["action"] == "relabel" or payload.get("profile_id"):
+                                    raise ValueError("Ação indisponível sem serviço de reuniões.")
                                 summary = (
                                     "Enviar a transcrição salva ao Ollama local para gerar um rascunho de ata."
                                     if payload["action"] == "draft"
