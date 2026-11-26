@@ -112,7 +112,20 @@ de cancelar após o trecho atual (o trecho continua sujeito a timeout).
 No silêncio, a conversa preserva o rascunho. Nada é enviado automaticamente.
 Configuração antiga carrega com VAD desligado. `vad_enabled` e `vad_model`
 ficam no mesmo JSON geral; modelo/preferências não entram no ZIP do projeto.
-Não há wake word, reconhecimento de locutor ou escuta contínua nesta entrega.
+Não há wake word, identificação biométrica ou escuta contínua nesta entrega.
+
+## Rótulos locais de locutor (heurística acústica, sem biometria)
+
+Opcionalmente, tanto em **Sistema → Voz** (**Analisar rótulos de locutor no WAV**)
+quanto em **Reuniões** (caixa **Rotular locutores localmente**), o Jarvis pode
+segmentar pausas e agrupar trechos acusticamente semelhantes como `Locutor 1`,
+`Locutor 2`… até o máximo escolhido (2 a 6):
+
+- o processamento ocorre **apenas localmente** em subprocesso (`jarvis_core.speaker_worker`),
+  sobre blocos de memória/temporários imediatamente apagados ao concluir ou cancelar;
+- é um **rótulo aproximado da sessão**, baseado em características espectrais,
+  **nunca identificação ou autenticação biométrica de pessoas**; nenhum vetor de
+  voz ou amostra de áudio é salvo após o processamento.
 
 ### Segurança do Whisper.cpp
 
