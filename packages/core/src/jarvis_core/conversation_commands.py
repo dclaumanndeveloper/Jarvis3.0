@@ -229,6 +229,9 @@ class ConversationCommands:
         "meio-dia": 12,
         "meio dia": 12,
     }
+    _AGENT_READS = frozenset(
+        {"status dos agentes", "agentes ativos", "listar agentes", "meus agentes"}
+    )
     _PLUGIN_READS = frozenset({"listar plugins", "liste os plugins", "meus plugins", "quais plugins tenho"})
     _PLUGIN_INFO = re.compile(
         r"^(?:quais(?:\s+s[ãa]o\s+os)?\s+comandos(?:\s+tem(?:\s+o)?)?|comandos|detalhes)\s+"
@@ -348,11 +351,12 @@ class ConversationCommands:
         desktop=None,
         system=None,
         plugins=None,
+        agents=None,
     ):
         self.project_id = workspace.name
         self.capabilities, self.notes, self.tasks, self.agenda = capabilities, notes, tasks, agenda
         self.media, self.desktop, self.system = media, desktop, system
-        self.plugins = plugins
+        self.plugins, self.agents = plugins, agents
         # RAM only. ``_undo`` is the newest confirmed, reversible command; ``_undo_below`` holds up to
         # ``UNDO_DEPTH - 1`` older ones (oldest first). An irreversible command clears both.
         self._undo = None
@@ -519,6 +523,7 @@ class ConversationCommands:
             or self._normalize_timer_text(text) is not None
             or query in self._SESSION_READS
             or query in self._PLUGIN_READS
+            or query in self._AGENT_READS
             or self._PLUGIN_INFO.match(text.strip()) is not None
             or self._PLUGIN_RUN.match(text.strip()) is not None
             or self._match_spoken_plugin(text) is not None
@@ -1343,6 +1348,8 @@ class ConversationCommands:
         if plan:
             text = self._plan_text(plan[1], plan[2], plan[3])
             query = text.casefold().rstrip(".!? ")
+        if query in self._AGENT_READS:
+            return self._agent_status()
         if query in self._PLUGIN_READS:
             rows = [
                 f"• {item['id']} — {self._PLUGIN_STATES.get(item['state'], item['state'])}"
@@ -1555,6 +1562,26 @@ class ConversationCommands:
         "approved": "aprovado", "new": "não aprovado", "changed": "alterado depois da aprovação",
         "invalid": "inválido", "missing": "arquivo ausente",
     }
+
+    def _agent_status(self):
+        if self.agents is None or self.capabilities.status("agents").state is not CapabilityState.READY:
+            raise ValueError("Agentes revisados indisponíveis neste projeto.")
+        status = self.agents.status()
+        telemetry = status["telemetry"]
+        rows = [
+            f"• {s['title']} ({s['state']}) — "
+            f"{sum(st['state'] == 'completed' for st in s['steps'])}/{len(s['steps'])} etapas"
+            for s in status["sessions"][:5]
+        ]
+        return (
+            "Consulta local, sem executar etapas. "
+            f"Sessões: {telemetry['active_sessions']} ativa(s), "
+            f"{telemetry['completed_sessions']} concluída(s), "
+            f"{telemetry['uncertain_steps']} etapa(s) incerta(s), "
+            f"média {telemetry['average_step_ms']} ms/etapa. "
+            "Cada passo exige confirmação individual em Tarefas → Agentes revisados."
+            + ("\n" + "\n".join(rows) if rows else "")
+        )
 
     def _plugin_info(self, name):
         catalog = self._require("plugins")

@@ -96,6 +96,15 @@ REVIEWED = (
         default_action="start",
         extras=(("stop", "stop", "reason"),),
     ),
+    ReviewedRoutes(
+        "agents",
+        "_agents",
+        "Revisões de agentes descartadas. Sessões já salvas permanecem como estão.",
+        "Operação de agente revisado",
+        "Revisão de agente indisponível ou expirada.",
+        default_action="create_session",
+        extras=(("cancel", "cancel_session", "session_id"),),
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 
