@@ -49,6 +49,7 @@ from .gguf_models import GGUFModels
 from .llama_server import LlamaServer
 from .screen_time import ScreenTime
 from .identity import IdentityStore
+from .reviewed_agents import ReviewedAgents
 from .system_info import SystemInfo
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
 
@@ -120,7 +121,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime.register_executor("tasks", tasks)
     routines = LocalRoutineExecutor(workspace / "routines")
     runtime.register_executor("routines", routines)
-    runtime.register_executor("projects", ProjectNotebook(workspace))
+    notebook = ProjectNotebook(workspace)
+    runtime.register_executor("projects", notebook)
     runtime.register_executor("health", Workouts(workspace))
     apple_health = AppleHealth(workspace)
     runtime.register_executor("apple_health", apple_health)
@@ -188,7 +190,14 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         capabilities.publish(CapabilityStatus("desktop", CapabilityState.DISABLED, DESKTOP_UNSUPPORTED))
     runtime.register_executor("desktop", desktop)
     capabilities.publish(CapabilityStatus("system_info", CapabilityState.READY, "Diagnóstico local somente leitura sob consulta; nada é medido ao iniciar."))
-    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop, system=SystemInfo(), plugins=plugins)
+    agents = ReviewedAgents(workspace, notes=notes, tasks=tasks, projects=notebook, plugins=plugins, local_ai=local_ai)
+    try:
+        agents.recover()
+        capabilities.publish(CapabilityStatus("agents", CapabilityState.READY, "Agentes revisados: plano visível antes de iniciar e confirmação individual por passo."))
+    except (OSError, ValueError, TypeError, KeyError):
+        capabilities.publish(CapabilityStatus("agents", CapabilityState.DEGRADED, "Arquivo de agentes revisados inválido; originais preservados."))
+    runtime.register_executor("agents", agents)
+    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop, system=SystemInfo(), plugins=plugins, agents=agents)
     capabilities.publish(CapabilityStatus("commands", CapabilityState.READY, "Comandos locais na conversa: revisão e confirmação, sem seleção de ações por IA."))
     runtime.register_executor("commands", commands)
     server = LocalApiServer(
@@ -221,6 +230,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         screen_time=screen_time,
         ai_providers=ai_providers,
         meetings=meetings,
+        agents=agents,
         commands=commands,
     )
     server.start()

@@ -35,6 +35,7 @@ import { IdentityPanel } from "./Identity";
 import { GGUFModelsPanel } from "./GGUFModels";
 import { LlamaServerPanel } from "./LlamaServer";
 import { ScreenTimePanel } from "./ScreenTime";
+import { ReviewedAgentsPanel } from "./ReviewedAgentsPanel";
 import { VoiceDictation } from "./VoiceDictationPanel";
 import { appendDictationDraft } from "./voiceDictation";
 import { selectRemindersToSpeak, type ReminderCandidate } from "./voiceReminders";
@@ -428,6 +429,7 @@ export function App() {
       {activeView === "tasks" && <details open={agendaOpen} onToggle={event => setAgendaOpen(event.currentTarget.open)}><summary>Agenda — compromissos, horários e lembretes</summary>{agendaOpen && <Agenda key={activeProjectId} transcript={text} />}</details>}
       {activeView === "tasks" && activeProjectId && <details open={calendarsOpen} onToggle={event => setCalendarsOpen(event.currentTarget.open)}><summary>Calendários externos — Google Calendar e Outlook</summary>{calendarsOpen && <ExternalCalendars key={activeProjectId} projectId={activeProjectId} />}</details>}
       {activeView === "tasks" && <details open={plansOpen} onToggle={event => setPlansOpen(event.currentTarget.open)}><summary>Planos de execução MCP — revisar e acompanhar etapas</summary>{plansOpen && <ExecutionPlans key={activeProjectId} />}</details>}
+      {activeView === "tasks" && activeProjectId && <details><summary>Agentes revisados de vários passos — plano visível, teto e confirmação por passo</summary><ReviewedAgentsPanel key={`agents-${activeProjectId}`} /></details>}
       {activeView === "tasks" && <TaskProgress key={`progress-${activeProjectId}-${taskFocusId}`} tasks={tasks} onChanged={refresh} initialTaskId={taskFocusId} onOpenMeeting={id => { setMeetingFocusId(id); setActiveView("meetings"); }} />}
       {activeView === "overview" && activeProjectId && <ProjectNotebook key={activeProjectId} tasks={tasks} />}
       {activeView === "system" && <LocalAISettings key={`ai-${activeProjectId}`} onSaved={refresh} />}
