@@ -4,8 +4,13 @@ use std::{env, fs, path::{Path, PathBuf}};
 #[derive(Default, Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct VoiceSettings {
+    pub stt_engine: String,
     pub whisper_cli: String,
     pub whisper_model: String,
+    pub vosk_model: String,
+    pub vosk_python: String,
+    pub faster_whisper_model: String,
+    pub faster_whisper_python: String,
     pub piper_cli: String,
     pub piper_model: String,
     pub vad_enabled: bool,
@@ -45,12 +50,54 @@ fn read_at(path: &Path) -> Result<VoiceSettings, String> {
     })
 }
 
+fn is_symlink_path(path: &Path) -> bool {
+    fs::symlink_metadata(path).map(|m| m.file_type().is_symlink()).unwrap_or(false)
+}
+
 impl VoiceSettings {
+    pub fn normalized_engine(&self) -> Result<&str, String> {
+        match self.stt_engine.trim() {
+            "" | "whisper_cpp" => Ok("whisper_cpp"),
+            "vosk" => Ok("vosk"),
+            "faster_whisper" => Ok("faster_whisper"),
+            _ => Err("Motor de transcrição inválido. Escolha whisper_cpp, vosk ou faster_whisper.".into()),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
-        for (label, value) in [("Executável Whisper", &self.whisper_cli), ("Modelo Whisper", &self.whisper_model), ("Executável Piper", &self.piper_cli), ("Voz Piper", &self.piper_model), ("Modelo Silero VAD", &self.vad_model)] {
+        self.normalized_engine()?;
+        for (label, value) in [
+            ("Executável Whisper", &self.whisper_cli),
+            ("Modelo Whisper", &self.whisper_model),
+            ("Python para Vosk", &self.vosk_python),
+            ("Python para faster-whisper", &self.faster_whisper_python),
+            ("Executável Piper", &self.piper_cli),
+            ("Voz Piper", &self.piper_model),
+            ("Modelo Silero VAD", &self.vad_model),
+        ] {
             if value.is_empty() { continue; }
-            if value.len() > 4096 || !Path::new(value).is_absolute() || !Path::new(value).is_file() {
+            let path = Path::new(value);
+            if value.len() > 4096 || !path.is_absolute() || is_symlink_path(path) || !path.is_file() {
                 return Err(format!("{label}: informe um arquivo existente com caminho absoluto."));
+            }
+        }
+        if !self.vosk_model.is_empty() {
+            let path = Path::new(&self.vosk_model);
+            if self.vosk_model.len() > 4096 || !path.is_absolute() || is_symlink_path(path) || !path.is_dir() {
+                return Err("Pasta do modelo Vosk: informe um diretório existente com caminho absoluto.".into());
+            }
+        }
+        if !self.faster_whisper_model.is_empty() {
+            let path = Path::new(&self.faster_whisper_model);
+            let model_bin = path.join("model.bin");
+            if self.faster_whisper_model.len() > 4096
+                || !path.is_absolute()
+                || is_symlink_path(path)
+                || !path.is_dir()
+                || is_symlink_path(&model_bin)
+                || !model_bin.is_file()
+            {
+                return Err("Modelo faster-whisper: informe uma pasta local absoluta contendo model.bin (CTranslate2); nomes do Hugging Face não são aceitos.".into());
             }
         }
         if self.vad_enabled { self.vad()?; }
@@ -59,7 +106,8 @@ impl VoiceSettings {
 
     pub fn vad(&self) -> Result<(), String> {
         if !self.vad_enabled { return Ok(()); }
-        if self.vad_model.len() > 4096 || !Path::new(&self.vad_model).is_absolute() || !Path::new(&self.vad_model).is_file() {
+        let path = Path::new(&self.vad_model);
+        if self.vad_model.len() > 4096 || !path.is_absolute() || is_symlink_path(path) || !path.is_file() {
             return Err("Configure o modelo Silero VAD pelo painel ou desative o VAD.".into());
         }
         Ok(())
@@ -69,15 +117,67 @@ impl VoiceSettings {
         pair(&self.whisper_cli, &self.whisper_model, "Whisper")
     }
 
+    pub fn vosk(&self) -> Result<(Option<PathBuf>, PathBuf), String> {
+        if self.vosk_model.is_empty() {
+            return Err("Configure a pasta do modelo Vosk em Sistema → Voz.".into());
+        }
+        let model = PathBuf::from(&self.vosk_model);
+        if !model.is_absolute() || is_symlink_path(&model) || !model.is_dir() {
+            return Err("Pasta do modelo Vosk não encontrada. Revise Sistema → Voz.".into());
+        }
+        let python = optional_python(&self.vosk_python, "Vosk")?;
+        Ok((python, model))
+    }
+
+    pub fn faster_whisper(&self) -> Result<(Option<PathBuf>, PathBuf), String> {
+        if self.faster_whisper_model.is_empty() {
+            return Err("Configure a pasta local do modelo faster-whisper em Sistema → Voz.".into());
+        }
+        let model = PathBuf::from(&self.faster_whisper_model);
+        let model_bin = model.join("model.bin");
+        if !model.is_absolute() || is_symlink_path(&model) || !model.is_dir() || is_symlink_path(&model_bin) || !model_bin.is_file() {
+            return Err("Pasta local faster-whisper (com model.bin) não encontrada. Revise Sistema → Voz.".into());
+        }
+        let python = optional_python(&self.faster_whisper_python, "faster-whisper")?;
+        Ok((python, model))
+    }
+
+    pub fn active_stt_status(&self) -> Result<String, String> {
+        match self.normalized_engine()? {
+            "whisper_cpp" => {
+                self.whisper()?;
+                Ok("Motor ativo: Whisper.cpp local pronto. VAD opcional é verificado somente ao transcrever.".into())
+            }
+            "vosk" => {
+                self.vosk()?;
+                Ok("Motor ativo: Vosk local configurado (pacote e WAV verificados ao transcrever).".into())
+            }
+            "faster_whisper" => {
+                self.faster_whisper()?;
+                Ok("Motor ativo: faster-whisper local configurado (pacote e model.bin offline verificados ao transcrever).".into())
+            }
+            _ => Err("Motor de transcrição inválido.".into()),
+        }
+    }
+
     pub fn piper(&self) -> Result<(PathBuf, PathBuf), String> {
         pair(&self.piper_cli, &self.piper_model, "Piper")
     }
 }
 
+fn optional_python(raw: &str, label: &str) -> Result<Option<PathBuf>, String> {
+    if raw.is_empty() { return Ok(None); }
+    let python = PathBuf::from(raw);
+    if !python.is_absolute() || is_symlink_path(&python) || !python.is_file() {
+        return Err(format!("Executável Python para {label} não encontrado. Revise Sistema → Voz."));
+    }
+    Ok(Some(python))
+}
+
 fn pair(binary: &str, model: &str, label: &str) -> Result<(PathBuf, PathBuf), String> {
     if binary.is_empty() || model.is_empty() { return Err(format!("Configure o executável e o modelo {label} em Sistema → Voz.")); }
     let paths = (PathBuf::from(binary), PathBuf::from(model));
-    if !paths.0.is_absolute() || !paths.0.is_file() || !paths.1.is_absolute() || !paths.1.is_file() {
+    if !paths.0.is_absolute() || is_symlink_path(&paths.0) || !paths.0.is_file() || !paths.1.is_absolute() || is_symlink_path(&paths.1) || !paths.1.is_file() {
         return Err(format!("Executável ou modelo {label} não encontrado. Revise Sistema → Voz."));
     }
     Ok(paths)
@@ -143,6 +243,59 @@ mod tests {
         assert!(read_at(&path).unwrap().whisper().is_ok());
         fs::remove_file(model).unwrap();
         assert!(read_at(&path).unwrap().whisper().is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn stt_engines_validate_local_dirs_and_never_fallback() {
+        let directory = super::super::create_session_dir().unwrap();
+        let whisper_bin = directory.join("whisper.exe");
+        let whisper_model = directory.join("ggml.bin");
+        fs::write(&whisper_bin, "").unwrap();
+        fs::write(&whisper_model, "").unwrap();
+
+        let vosk_dir = directory.join("vosk-pt");
+        fs::create_dir_all(&vosk_dir).unwrap();
+        let fw_dir = directory.join("fw-small");
+        fs::create_dir_all(&fw_dir).unwrap();
+
+        // Unknown engine rejected without modifying state.
+        let invalid_engine = VoiceSettings { stt_engine: "cloud_stt".into(), ..Default::default() };
+        assert!(invalid_engine.validate().is_err());
+
+        // faster-whisper rejects remote HF model IDs and directories lacking model.bin.
+        let hf_id = VoiceSettings { stt_engine: "faster_whisper".into(), faster_whisper_model: "Systran/faster-whisper-small".into(), ..Default::default() };
+        assert!(hf_id.validate().is_err());
+        let fw_missing_bin = VoiceSettings { stt_engine: "faster_whisper".into(), faster_whisper_model: fw_dir.to_string_lossy().into(), ..Default::default() };
+        assert!(fw_missing_bin.validate().is_err());
+
+        fs::write(fw_dir.join("model.bin"), "").unwrap();
+        let fw_ready = VoiceSettings { stt_engine: "faster_whisper".into(), faster_whisper_model: fw_dir.to_string_lossy().into(), ..Default::default() };
+        assert!(fw_ready.validate().is_ok());
+        assert!(fw_ready.active_stt_status().unwrap().contains("faster-whisper"));
+
+        // Selecting vosk without a vosk model must fail instead of falling back to whisper.cpp.
+        let vosk_missing_but_whisper_present = VoiceSettings {
+            stt_engine: "vosk".into(),
+            whisper_cli: whisper_bin.to_string_lossy().into(),
+            whisper_model: whisper_model.to_string_lossy().into(),
+            ..Default::default()
+        };
+        assert!(vosk_missing_but_whisper_present.active_stt_status().is_err());
+
+        let vosk_ready = VoiceSettings {
+            stt_engine: "vosk".into(),
+            vosk_model: vosk_dir.to_string_lossy().into(),
+            whisper_cli: whisper_bin.to_string_lossy().into(),
+            whisper_model: whisper_model.to_string_lossy().into(),
+            ..Default::default()
+        };
+        assert!(vosk_ready.validate().is_ok());
+        assert!(vosk_ready.active_stt_status().unwrap().contains("Vosk"));
+
+        // Legacy JSON without stt_engine defaults to whisper_cpp.
+        let legacy: VoiceSettings = serde_json::from_str(r#"{"whisper_cli":"","whisper_model":"","piper_cli":"","piper_model":""}"#).unwrap();
+        assert_eq!(legacy.normalized_engine().unwrap(), "whisper_cpp");
         fs::remove_dir_all(directory).unwrap();
     }
 }
