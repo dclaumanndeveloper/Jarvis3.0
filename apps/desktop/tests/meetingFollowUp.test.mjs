@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { meetingFollowUps, taskMeetingOrigin, followUpLabels } from "../src/meetingFollowUp.ts";
+import { extractSpeakerTags, followUpLabels, meetingFollowUps, renderMeetingTranscript, taskMeetingOrigin } from "../src/meetingFollowUp.ts";
 
 const suggestion = (id, extra = {}) => ({ id, kind: "task", text: "Texto original", assignee: "Anterior", due_date: "2026-11-01", evidence: "Texto", applied: true, ...extra });
 const meeting = (items) => ({ id: "meeting-1", title: "Revisão", transcript: "Texto", draft: "", created_at: "", suggestions: items });
@@ -65,4 +65,12 @@ test("joins never infer origin by duplicate titles or by other project data", ()
   assert.equal(meetingFollowUps(first, [task("b")])[0].state, "unavailable");
   assert.equal(taskMeetingOrigin([first], "b"), undefined);
   assert.equal(taskMeetingOrigin([other], "a"), undefined);
+});
+
+test("speaker tags and local aliases render per meeting without changing raw text", () => {
+  const raw = "[Locutor 1] Abertura.\n[Locutor 2] Próximos passos.\n[Locutor 1] Encerramento.";
+  assert.deepEqual(extractSpeakerTags(raw), ["Locutor 1", "Locutor 2"]);
+  const rendered = renderMeetingTranscript(raw, { "Locutor 1": "Ana", "Locutor 2": "Carlos" });
+  assert.match(rendered, /\[Locutor 1 — Ana\] Abertura\./);
+  assert.match(rendered, /\[Locutor 2 — Carlos\] Próximos passos\./);
 });

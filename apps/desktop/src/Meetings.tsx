@@ -3,9 +3,9 @@ import { wavChunks } from "./meetingAudio";
 import { MeetingMicrophone } from "./MeetingMicrophone";
 import { MeetingSuggestions, MeetingSuggestion } from "./MeetingSuggestions";
 import { MeetingFollowUp } from "./MeetingFollowUpPanel";
-import type { MeetingRecord as Meeting } from "./meetingFollowUp";
+import { extractSpeakerTags, renderMeetingTranscript, type MeetingRecord as Meeting } from "./meetingFollowUp";
 import { invoke } from "@tauri-apps/api/core";
-import { transcribeVoice, proposeTask, confirmNote, NoteProposal, listTasks, TaskItem } from "./core";
+import { transcribeVoice, transcribeVoiceLabeled, proposeTask, confirmNote, NoteProposal, listTasks, TaskItem } from "./core";
 
 type LocalProfile = { id: string; name: string; model: string };
 type CloudProfile = { id: string; name: string; provider: string; provider_label: string; model: string; url: string };
@@ -17,7 +17,7 @@ type MeetingsResponse = {
   cloud_profiles?: CloudProfile[];
 };
 type ProposalMeta = {
-  action: "draft" | "suggest";
+  action: "draft" | "suggest" | "relabel";
   cloud: boolean;
   profileLabel: string;
   url: string;
@@ -36,6 +36,9 @@ export function Meetings({ projectId, initialMeetingId = "", onOpenTask }: { pro
   const [profileId, setProfileId] = useState("");
   const [title, setTitle] = useState("");
   const [transcript, setTranscript] = useState("");
+  const [labelSpeakers, setLabelSpeakers] = useState(false);
+  const [maxSpeakers, setMaxSpeakers] = useState(4);
+  const [speakerAliases, setSpeakerAliases] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState(initialMeetingId);
   const [tasks, setTasks] = useState<TaskItem[] | null>(null);
   const [taskError, setTaskError] = useState("");
@@ -48,6 +51,10 @@ export function Meetings({ projectId, initialMeetingId = "", onOpenTask }: { pro
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const meeting = items.find(item => item.id === selected);
+  const speakerTags = meeting ? Array.from(new Set([...extractSpeakerTags(meeting.transcript), ...Object.keys(meeting.speaker_labels ?? {})])) : [];
+  useEffect(() => {
+    setSpeakerAliases(meeting?.speaker_labels ? { ...meeting.speaker_labels } : {});
+  }, [meeting?.id, meeting?.speaker_labels]);
   const chosenCloud = cloudProfiles.find(item => item.id === profileId);
   const chosenOllama = ollamaProfiles.find(item => item.id === profileId);
   const chosenLlama = llamaProfiles.find(item => item.id === profileId);
@@ -103,10 +110,19 @@ export function Meetings({ projectId, initialMeetingId = "", onOpenTask }: { pro
       const saved = JSON.parse(localStorage.getItem(key) || "[]") as unknown;
       if (!Array.isArray(saved) || saved.some(item => typeof item !== "string") || saved.length > chunks.length) throw new Error("Checkpoint inválido.");
       const segments: string[] = saved;
+      let centroids: number[][] = [];
       setProgress({ done: segments.length, total: chunks.length });
       for (let index = segments.length; index < chunks.length; index++) {
         if (cancelled.current) break;
-        const text = await transcribeVoice(Array.from(chunks[index]));
+        const bytes = Array.from(chunks[index]);
+        let text: string;
+        if (labelSpeakers) {
+          const labeled = await transcribeVoiceLabeled(bytes, maxSpeakers, centroids);
+          text = labeled.text;
+          centroids = labeled.centroids ?? centroids;
+        } else {
+          text = await transcribeVoice(bytes);
+        }
         segments.push(text);
         localStorage.setItem(key, JSON.stringify(segments));
         setTranscript(segments.join("\n\n"));
@@ -119,7 +135,7 @@ export function Meetings({ projectId, initialMeetingId = "", onOpenTask }: { pro
     finally { setBusy(false); setTranscribing(false); }
   }
   useEffect(() => () => { cancelled.current = true; }, []);
-  async function prepare(action: "save" | "draft" | "suggest" | "task" | "decision") {
+  async function prepare(action: "save" | "draft" | "suggest" | "relabel" | "task" | "decision") {
     setBusy(true);
     try {
       let result: NoteProposal;
@@ -127,6 +143,7 @@ export function Meetings({ projectId, initialMeetingId = "", onOpenTask }: { pro
       if (action === "task") result = await proposeTask(excerpt.trim(), "");
       else if (action === "decision") result = await invoke<NoteProposal>("propose_project_notebook", { parameters: { action: "decision", text: excerpt.trim() } });
       else if (action === "save") result = await invoke<NoteProposal>("propose_meeting", { parameters: { action, title, transcript } });
+      else if (action === "relabel") result = await invoke<NoteProposal>("propose_meeting", { parameters: { action, meeting_id: selected, speaker_labels: speakerAliases } });
       else {
         const parameters = activeProfileId ? { action, meeting_id: selected, profile_id: activeProfileId } : { action, meeting_id: selected };
         result = await invoke<NoteProposal>("propose_meeting", { parameters });
@@ -136,7 +153,7 @@ export function Meetings({ projectId, initialMeetingId = "", onOpenTask }: { pro
             cloud: true,
             profileLabel: `${chosenCloud.name} — ${chosenCloud.provider_label} (${chosenCloud.model})`,
             url: chosenCloud.url,
-            transcript: meeting?.transcript ?? "",
+            transcript: renderMeetingTranscript(meeting?.transcript ?? "", meeting?.speaker_labels),
           };
         }
       }
@@ -171,14 +188,17 @@ export function Meetings({ projectId, initialMeetingId = "", onOpenTask }: { pro
     finally { setBusy(false); }
   }
   const blocked = busy || proposal !== null;
-  return <div className="view-grid"><MeetingMicrophone projectId={projectId} disabled={blocked} onBusy={setBusy} onTranscript={setTranscript} /><section><h2>Nova reunião</h2><p>Importe WAV PCM 16 bits de até 250 MB. A transcrição usa trechos de 60 segundos. Os textos concluídos ficam salvos neste computador para retomada: selecione o mesmo arquivo.</p>
+  return <div className="view-grid"><MeetingMicrophone projectId={projectId} disabled={blocked} labelSpeakers={labelSpeakers} maxSpeakers={maxSpeakers} onBusy={setBusy} onTranscript={setTranscript} /><section><h2>Nova reunião</h2><p>Importe WAV PCM 16 bits de até 250 MB. A transcrição usa trechos de 60 segundos. Os textos concluídos ficam salvos neste computador para retomada: selecione o mesmo arquivo.</p>
+    <label className="toggle"><input type="checkbox" checked={labelSpeakers} disabled={blocked} onChange={event => setLabelSpeakers(event.target.checked)} />Rotular locutores localmente (Locutor 1, Locutor 2… — agrupamento acústico aproximado, sem identificação biométrica)</label>
+    {labelSpeakers && <label>Máximo de locutores nesta transcrição<select value={maxSpeakers} disabled={blocked} onChange={event => setMaxSpeakers(Number(event.target.value))}>{[2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n} locutores</option>)}</select></label>}
     <label>Título<input value={title} maxLength={200} disabled={blocked} onChange={event => setTitle(event.target.value)} /></label>
     <label>Importar e transcrever WAV<input type="file" accept=".wav,audio/wav" disabled={blocked} onChange={event => { void importAudio(event.target.files?.[0]); event.target.value = ""; }} /></label>
     {progress && <p>Trechos: {progress.done}/{progress.total}<progress max={progress.total} value={progress.done} /></p>}{transcribing && <button onClick={() => { cancelled.current = true; }}>Cancelar após o trecho atual</button>}
     <label>Transcrição revisada<textarea value={transcript} maxLength={120000} disabled={blocked} onChange={event => setTranscript(event.target.value)} /></label><small>{transcript.length}/120.000 caracteres</small>
     <button disabled={blocked || !title.trim() || !transcript.trim() || transcript.length > 120000} onClick={() => void prepare("save")}>Revisar salvamento</button>
   </section><section><h2>Reuniões do projeto</h2><label>Reunião salva<select autoFocus={!!initialMeetingId} disabled={blocked} value={selected} onChange={event => { setSelected(event.target.value); setExcerpt(""); }}><option value="">Selecione</option>{items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
-    {meeting && <><h3>{meeting.title}</h3><details><summary>Transcrição salva</summary><pre className="note-content">{meeting.transcript}</pre></details>
+    {meeting && <><h3>{meeting.title}</h3><details><summary>Transcrição salva</summary><pre className="note-content">{renderMeetingTranscript(meeting.transcript, meeting.speaker_labels)}</pre></details>
+      {speakerTags.length > 0 && <details><summary>Rótulos locais de locutores (apelidos desta reunião)</summary><p>Apenas legendas locais nesta reunião (sem biometria ou nuvem). Atualizar exige revisão e confirmação.</p><div className="view-grid">{speakerTags.map(tag => <label key={tag}>{tag}<input value={speakerAliases[tag] ?? ""} maxLength={60} disabled={blocked} placeholder="Apelido opcional" onChange={event => setSpeakerAliases(current => ({ ...current, [tag]: event.target.value }))} /></label>)}</div><button disabled={blocked} onClick={() => void prepare("relabel")}>Revisar rótulos de locutores</button></details>}
       <label>Modelo para ata e sugestões<select disabled={blocked} value={activeProfileId} onChange={event => setProfileId(event.target.value)}>
         <option value="">{localAiReady ? "Ollama local (Sistema → IA local)" : "Ollama local (configure em Sistema → IA local)"}</option>
         {ollamaProfiles.map(item => <option key={item.id} value={item.id}>Ollama local · {item.name} ({item.model})</option>)}

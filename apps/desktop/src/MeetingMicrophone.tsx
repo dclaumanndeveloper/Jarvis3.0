@@ -1,9 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { captureMicrophone } from "./microphoneCapture";
 import { captureSegments, storeSegment, discardCapture } from "./meetingCaptureStore";
-import { transcribeVoice } from "./core";
+import { transcribeVoice, transcribeVoiceLabeled } from "./core";
 
-export function MeetingMicrophone({ projectId, disabled, onBusy, onTranscript }: { projectId: string; disabled: boolean; onBusy: (busy: boolean) => void; onTranscript: (text: string) => void }) {
+export function MeetingMicrophone({
+  projectId,
+  disabled,
+  labelSpeakers = false,
+  maxSpeakers = 4,
+  onBusy,
+  onTranscript,
+}: {
+  projectId: string;
+  disabled: boolean;
+  labelSpeakers?: boolean;
+  maxSpeakers?: number;
+  onBusy: (busy: boolean) => void;
+  onTranscript: (text: string) => void;
+}) {
   const [recording, setRecording] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -51,12 +65,20 @@ export function MeetingMicrophone({ projectId, disabled, onBusy, onTranscript }:
     try {
       const segments = await captureSegments(projectId);
       const texts: string[] = [];
+      let centroids: number[][] = [];
       for (let index = 0; index < segments.length; index++) {
         if (cancelled.current || !active.current) break;
         const segment = segments[index];
         if (segment.text === null) {
           if (!segment.audio) throw new Error("Trecho sem áudio para recuperação.");
-          segment.text = await transcribeVoice(Array.from(new Uint8Array(segment.audio)));
+          const bytes = Array.from(new Uint8Array(segment.audio));
+          if (labelSpeakers) {
+            const labeled = await transcribeVoiceLabeled(bytes, maxSpeakers, centroids);
+            segment.text = labeled.text;
+            centroids = labeled.centroids ?? centroids;
+          } else {
+            segment.text = await transcribeVoice(bytes);
+          }
           segment.audio = null;
           await storeSegment(segment);
         }
