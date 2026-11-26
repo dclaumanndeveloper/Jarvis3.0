@@ -17,11 +17,11 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `anote minha ideia` | Proposta para criar uma nota |
 | `crie uma tarefa para estudar Rust amanhã` | Proposta com título e prazo |
 | `conclua tarefa ID`, `exclua tarefa ID`, `exclua nota ID` | Proposta sobre um alvo específico |
-| `lembre-me de beber água em 20 minutos` | Proposta de lembrete local |
+| `lembre-me de beber água em 20 minutos`, `criar lembrete água daqui a quinze minutos`, `lembrete reunião amanhã às nove e meia` | Proposta de lembrete local (aceita números e horários falados comuns) |
 | `defina o volume para 40`, `silencie o som`, `pausar música`, `tocar música nome` | Proposta de [volume e mídia](MEDIA_CONTROL.md), somente Windows |
 | `qual o volume`, `sessões de mídia` | Consulta local, somente Windows |
 | `abrir pasta downloads`, `abrir site github`, `tirar print`, `bloquear tela`, `fechar aplicativo chrome`, `esvaziar a lixeira`, `desligar o computador`, `hibernar o computador`, `suspender o computador` | Proposta de [abrir, capturar, bloquear, fechar, esvaziar a lixeira ou desligar](DESKTOP_OPEN.md#fechar-aplicativos), somente Windows |
-| `listar plugins`, `executar plugin nome comando chave=valor` | Consulta somente leitura dos plugins, ou proposta [revisada](PLUGINS.md#na-conversa) para executar um comando de plugin aprovado |
+| `listar plugins`, `comandos do plugin nome`, `executar plugin nome comando chave=valor`, `executar plugin nome comando cmd com chave valor` | Consulta somente leitura dos plugins, ou proposta [revisada](PLUGINS.md#na-conversa) para executar um comando de plugin aprovado |
 | `uso de cpu`, `uso de memória`, `espaço em disco`, `informações do sistema` | Consulta local somente leitura ([diagnóstico](SYSTEM_UTILITIES.md)) |
 | `criar timer 5 minutos`, `temporizador de 2 horas` | Proposta de lembrete da agenda `Temporizador de N unidade` ([temporizador](SYSTEM_UTILITIES.md)) |
 | `desfazer`, `desfazer a última ação` | Proposta para reverter a última ação confirmada reversível ([Desfazer](#desfazer)) |

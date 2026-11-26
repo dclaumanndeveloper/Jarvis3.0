@@ -21,12 +21,12 @@ detecção de intenção na conversa geral nem nova captura de áudio. O parser 
 determinístico, sem IA. Exemplos:
 
 - `minha agenda` / `listar compromissos` (somente consulta);
-- `criar compromisso beber água em 2 minutos` (também segundos/horas);
-- `criar timer 5 minutos` (atalho: vira `criar compromisso Temporizador de 5 minutos em 5 minutos`,
+- `criar compromisso beber água em 2 minutos` / `criar lembrete beber água daqui a quinze minutos` / `me lembre de ligar em meia hora` (aceita números falados em pt-BR, *meia hora*, *uma hora e meia* e *um quarto de hora*);
+- `criar timer 5 minutos` / `criar timer dez minutos` (atalho: vira `criar compromisso Temporizador de N unidade em N unidade`,
   com a mesma revisão e os mesmos limites; ver [utilitários](SYSTEM_UTILITIES.md));
 - `criar compromisso revisar agenda toda segunda às 09:00`;
 - `criar compromisso revisar agenda todo dia às 09:00` / `dias úteis às 09:00`;
-- `criar compromisso reunião para 2030-02-01 às 14:00`;
+- `criar compromisso reunião para 2030-02-01 às 14:00` ou `lembrete reunião amanhã às nove e meia` (também `ao meio-dia`, `à meia-noite`, `às N horas`);
 - `cancelar compromisso reunião`;
 - `adiar compromisso reunião em 2 horas`;
 - `reagendar compromisso reunião para 2030-02-02 às 15:00`;
@@ -44,8 +44,10 @@ série exige uma data compatível com os dias selecionados.
 A confirmação autoriza **somente um lembrete na caixa de entrada local**, em
 Produtividade, por ocorrência. O projeto precisa permanecer aberto no core.
 Trocar de projeto ou fechar o aplicativo interrompe a verificação. Não há serviço
-de background, comando de sistema, Windows toast, fala ou mensagem externa
-gerados por esta agenda. Notificações de tarefas são outro recurso.
+de background, comando de sistema ou mensagem externa gerados por esta agenda.
+Opcionalmente, você pode ativar em **Sistema → Notificações** a leitura por voz
+local via Piper para novos lembretes entregues depois que a opção for ligada
+(ou ouvir cada item manualmente em **Produtividade**). Notificações de tarefas são outro recurso.
 
 O loop serial verifica horários aproximadamente a cada meio segundo. Atraso de
 até 60 segundos permite entrega; acima disso, ou ao reiniciar com data já vencida,

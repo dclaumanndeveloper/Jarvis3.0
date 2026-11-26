@@ -72,7 +72,11 @@ ambiente de desenvolvimento em nuvem. Veja [EARTH_PANEL.md](EARTH_PANEL.md).
 - **llama.cpp (GGUF)**: suba um servidor em `127.0.0.1`, cadastre o perfil e gere uma proposta de edição. Relate a
   resposta de `GET /v1/models` e o tipo de `response_format` aceito pela sua versão: é o ponto mais provável de
   diferença entre versões.
-- **Whisper e Piper**: transcreva um WAV curto e fale um texto ([VOICE_SETTINGS.md](VOICE_SETTINGS.md)).
+- **Whisper, Vosk, faster-whisper, locutores, ditado e Piper**: configure ao menos um motor STT
+  (`whisper.cpp`, pasta de modelo Vosk ou pasta offline CTranslate2 `faster-whisper`) e Piper em
+  Sistema → Voz ([VOICE_SETTINGS.md](VOICE_SETTINGS.md)); teste WAV curto, agrupamento acústico local de
+  locutores em Reuniões (verificando renomeação revisada e ausência de áudio persistido), ditado em Notas/Conversa,
+  leitura opt-in de novo lembrete via Piper e proposta por voz para um plugin já aprovado confirmada apenas por clique.
 
 ### 5. Contas externas (use contas de teste)
 

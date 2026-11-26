@@ -22,7 +22,9 @@ def fingerprint(value):
 
 class ConversationCommands:
     _WRITES = re.compile(
-        r"^(?:(?:crie|criar|adicione|adicionar)\s+(?:uma?\s+)?(?:nota|tarefa|compromisso)\b|"
+        r"^(?:(?:crie|criar|adicione|adicionar|agende|agendar|defina|definir|novo)\s+"
+        r"(?:uma?\s+)?(?:nota|tarefa|compromisso|lembrete)\b|"
+        r"lembrete(?:\s+(?:para|de))?\b|"
         r"anote\b|anotar\b|lembre[- ]me\b|me lembre\b|"
         r"(?:conclua|concluir|exclua|excluir|apague|apagar)\s+(?:a\s+)?(?:tarefa|nota)\b|"
         r"(?:cancele|cancelar|adie|adiar|reagende|reagendar|retome|retomar)\s+(?:o\s+)?compromisso\b)",
@@ -39,7 +41,8 @@ class ConversationCommands:
     )
     _PLAN_BLOCKED = re.compile(
         r"^(?:agende|agendar|programe|programar|desfa[zç]|desfaz|ajuda|comandos|sim\b|confirmo|"
-        r"pode executar|lembre[- ]me|me lembre|(?:crie|criar|adicione|adicionar)\s+(?:um\s+)?timer|"
+        r"pode executar|lembre[- ]me|me lembre|lembrete\b|"
+        r"(?:crie|criar|adicione|adicionar|defina|definir|novo)\s+(?:um\s+)?(?:timer|lembrete)|"
         r"(?:crie|criar|adicione|adicionar|cancele|cancelar|adie|adiar|reagende|reagendar|retome|"
         r"retomar)\s+(?:um\s+|o\s+)?compromisso)",
         re.I,
@@ -182,13 +185,82 @@ class ConversationCommands:
         r"(\d+)\s+(segundos?|minutos?|horas?)",
         re.I,
     )
+    _SPOKEN_NUMBERS = {
+        "zero": 0,
+        "um": 1,
+        "uma": 1,
+        "dois": 2,
+        "duas": 2,
+        "três": 3,
+        "tres": 3,
+        "quatro": 4,
+        "cinco": 5,
+        "seis": 6,
+        "sete": 7,
+        "oito": 8,
+        "nove": 9,
+        "dez": 10,
+        "onze": 11,
+        "doze": 12,
+        "treze": 13,
+        "quatorze": 14,
+        "catorze": 14,
+        "quinze": 15,
+        "dezesseis": 16,
+        "dezessete": 17,
+        "dezoito": 18,
+        "dezenove": 19,
+        "vinte": 20,
+        "vinte e um": 21,
+        "vinte e cinco": 25,
+        "trinta": 30,
+        "quarenta": 40,
+        "quarenta e cinco": 45,
+        "cinquenta": 50,
+        "sessenta": 60,
+        "noventa": 90,
+        "cem": 100,
+    }
+    _SPOKEN_HOURS = {
+        **{k: v for k, v in _SPOKEN_NUMBERS.items() if 0 <= v <= 23},
+        "zero": 0,
+        "meia-noite": 0,
+        "meia noite": 0,
+        "meio-dia": 12,
+        "meio dia": 12,
+    }
     _PLUGIN_READS = frozenset({"listar plugins", "liste os plugins", "meus plugins", "quais plugins tenho"})
+    _PLUGIN_INFO = re.compile(
+        r"^(?:quais(?:\s+s[ãa]o\s+os)?\s+comandos(?:\s+tem(?:\s+o)?)?|comandos|detalhes)\s+"
+        r"(?:d[oe]\s+)?plugin\s+([a-z][a-z0-9_]{0,39})\s*[.!?]*$",
+        re.I,
+    )
     _PLUGIN_RUN = re.compile(
         r"^(?:execute|executar|rode|rodar|use|usar)\s+(?:o\s+)?plugin\s+([a-z][a-z0-9_]{0,39})\s+"
         r"([a-z][a-z0-9_]{0,39})((?:\s+[a-z][a-z0-9_]*=(?:\"[^\"\n]*\"|[^\s\"]+))*)\s*[.!?]*$",
         re.I,
     )
     _PLUGIN_ARG = re.compile(r"([a-z][a-z0-9_]*)=(?:\"([^\"\n]*)\"|([^\s\"]+))", re.I)
+    _SPOKEN_PLUGIN_PATTERNS = (
+        re.compile(
+            r"^(?:execute|executar|rode|rodar|use|usar|acione|acionar|chame|chamar)\s+"
+            r"(?:o\s+)?plugin\s+([a-z][a-z0-9_]{0,39})\s+(?:no\s+|com\s+o\s+)?comando\s+"
+            r"([a-z][a-z0-9_]{0,39})(?:\s+com\s+(.+?))?\s*[.!?]*$",
+            re.I | re.S,
+        ),
+        re.compile(
+            r"^(?:execute|executar|rode|rodar|use|usar|acione|acionar|chame|chamar)\s+"
+            r"(?:o\s+)?comando\s+([a-z][a-z0-9_]{0,39})\s+do\s+plugin\s+"
+            r"([a-z][a-z0-9_]{0,39})(?:\s+com\s+(.+?))?\s*[.!?]*$",
+            re.I | re.S,
+        ),
+        re.compile(
+            r"^(?:execute|executar|rode|rodar|use|usar|acione|acionar|chame|chamar)\s+"
+            r"(?:o\s+)?plugin\s+([a-z][a-z0-9_]{0,39})\s+"
+            r"([a-z][a-z0-9_]{0,39})\s+com\s+(.+?)\s*[.!?]*$",
+            re.I | re.S,
+        ),
+    )
     _SESSION_READS = {
         "sessões de mídia",
         "sessoes de midia",
@@ -251,7 +323,7 @@ class ConversationCommands:
         "alterados, tarefa concluída, ou nota/tarefa simples excluída, por comando nesta sessão, em até 15 minutos cada; guardo "
         "as últimas 5, da mais recente para a mais antiga), sempre com revisão; "
         "o que posso desfazer (lista, sem alterar nada). "
-        "Plugins (aprovados em Sistema → Plugins): listar plugins; executar plugin nome comando chave=valor (texto com espaços entre aspas). "
+        "Plugins (aprovados em Sistema → Plugins): listar plugins; comandos do plugin nome; executar plugin nome comando chave=valor (texto com espaços entre aspas) ou por frase falada (executar plugin nome comando cmd com param valor); exige confirmação por clique. "
         "Energia (Windows): desligar o computador (60 s de prazo); reiniciar o computador (60 s); hibernar o computador (3 s, sem cancelar); suspender o computador (3 s, sem cancelar); "
         "cancelar desligamento. "
         "Lixeira (Windows): esvaziar a lixeira (mostra a contagem; apaga em definitivo). "
@@ -292,6 +364,138 @@ class ConversationCommands:
         text = re.sub(r"^\s*jarvis[,\s]+", "", text, flags=re.I).strip()
         return re.sub(r"^por favor[,\s]+", "", text, flags=re.I).strip()
 
+    @classmethod
+    def _spoken_int(cls, token):
+        cleaned = " ".join(token.strip().casefold().split())
+        if re.fullmatch(r"-?\d{1,16}", cleaned):
+            return int(cleaned)
+        if cleaned.startswith("menos "):
+            rest = cleaned[6:].strip()
+            if rest in cls._SPOKEN_NUMBERS:
+                return -cls._SPOKEN_NUMBERS[rest]
+        if cleaned in cls._SPOKEN_NUMBERS:
+            return cls._SPOKEN_NUMBERS[cleaned]
+        return None
+
+    @classmethod
+    def _normalize_timer_text(cls, text):
+        query = text.casefold().rstrip(".!? ")
+        if cls._TIMER.fullmatch(query):
+            return query
+        prefix = (
+            r"(?:(?:crie|criar|inicie|iniciar|coloque|colocar|defina|definir)\s+(?:um\s+)?"
+            r"(?:timer|temporizador|cron[ôo]metro)\s+(?:(?:de|para|em)\s+)?|"
+            r"(?:timer|temporizador)\s+(?:de\s+)?)"
+        )
+        special = re.fullmatch(prefix + r"(meia hora|um quarto de hora|uma hora e meia)", query)
+        if special:
+            mins = {
+                "meia hora": 30,
+                "um quarto de hora": 15,
+                "uma hora e meia": 90,
+            }[special[1]]
+            return f"criar timer {mins} minutos"
+        spoken = re.fullmatch(
+            prefix + r"(\d+|[a-zçãõ]+(?:\s+e\s+[a-zçãõ]+)?)\s+(segundos?|minutos?|horas?)",
+            query,
+        )
+        if not spoken:
+            return None
+        amount = cls._spoken_int(spoken[1])
+        if amount is None or amount <= 0:
+            return None
+        return f"criar timer {amount} {spoken[2]}"
+
+    @classmethod
+    def _normalize_spoken_reminder(cls, command):
+        """Normalize spoken pt-BR relative durations and clock times into Agenda syntax."""
+        cmd = command.strip().rstrip(".!? ")
+        # Rewrite spoken relative phrases: "daqui a quinze minutos", "em meia hora", etc.
+        rel_words = re.search(
+            r"\s+(?:daqui a|em)\s+(uma hora e meia|meia hora|um quarto de hora)\s*$",
+            cmd,
+            re.I,
+        )
+        if rel_words:
+            mins = {
+                "uma hora e meia": 90,
+                "meia hora": 30,
+                "um quarto de hora": 15,
+            }[rel_words[1].casefold()]
+            cmd = cmd[: rel_words.start()] + f" em {mins} minutos"
+        else:
+            rel_num = re.search(
+                r"\s+(?:daqui a|em)\s+(\d+|[a-zçãõ]+(?:\s+e\s+[a-zçãõ]+)?)\s+"
+                r"(segundos?|minutos?|horas?)\s*$",
+                cmd,
+                re.I,
+            )
+            if rel_num:
+                val = cls._spoken_int(rel_num[1])
+                if val is not None and val > 0:
+                    cmd = cmd[: rel_num.start()] + f" em {val} {rel_num[2].casefold()}"
+
+        # Rewrite spoken clock expressions at suffix: "ao meio-dia", "às 9 horas", "às nove e meia".
+        cmd = re.sub(r"\s+ao\s+meio[- ]dia\s*$", " às 12:00", cmd, flags=re.I)
+        cmd = re.sub(r"\s+[àa]\s+meia[- ]noite\s*$", " às 00:00", cmd, flags=re.I)
+        hm = re.search(
+            r"\s+[àa]s\s+(\d{1,2})\s*(?:h|horas?)(?:\s+e\s+(\d{1,2})(?:\s+minutos?)?|"
+            r"(\d{2}))?\s*$",
+            cmd,
+            re.I,
+        )
+        if hm:
+            hour = int(hm[1])
+            minute = int(hm[2] or hm[3] or 0)
+            if 0 <= hour <= 23 and 0 <= minute <= 59:
+                cmd = cmd[: hm.start()] + f" às {hour:02d}:{minute:02d}"
+                return cmd
+        spoken_hm = re.search(
+            r"\s+[àa]s\s+([a-zçãõ]+(?:\s+e\s+[a-zçãõ]+)?)\s+e\s+"
+            r"(meia|quinze|trinta|quarenta e cinco)\s*(?:minutos?)?\s*$",
+            cmd,
+            re.I,
+        )
+        if spoken_hm:
+            hour = cls._spoken_hours_val(spoken_hm[1])
+            minute = {"meia": 30, "quinze": 15, "trinta": 30, "quarenta e cinco": 45}[
+                spoken_hm[2].casefold()
+            ]
+            if hour is not None:
+                return cmd[: spoken_hm.start()] + f" às {hour:02d}:{minute:02d}"
+        spoken_h = re.search(
+            r"\s+[àa]s\s+([a-zçãõ]+)\s*(?:horas?)?\s*$",
+            cmd,
+            re.I,
+        )
+        if spoken_h:
+            hour = cls._spoken_hours_val(spoken_h[1])
+            if hour is not None:
+                return cmd[: spoken_h.start()] + f" às {hour:02d}:00"
+        return cmd
+
+    @classmethod
+    def _spoken_hours_val(cls, token):
+        key = " ".join(token.strip().casefold().split())
+        if re.fullmatch(r"\d{1,2}", key):
+            val = int(key)
+            return val if 0 <= val <= 23 else None
+        val = cls._SPOKEN_HOURS.get(key)
+        return val if val is not None and 0 <= val <= 23 else None
+
+    @classmethod
+    def _match_spoken_plugin(cls, text):
+        stripped = text.strip()
+        if not stripped or cls._PLUGIN_RUN.match(stripped):
+            return None
+        for idx, pattern in enumerate(cls._SPOKEN_PLUGIN_PATTERNS):
+            match = pattern.match(stripped)
+            if match:
+                if idx == 1:
+                    return match[2].casefold(), match[1].casefold(), (match[3] or "").strip()
+                return match[1].casefold(), match[2].casefold(), (match[3] or "").strip()
+        return None
+
     def recognizes(self, text):
         if not isinstance(text, str):
             return False
@@ -312,10 +516,12 @@ class ConversationCommands:
             or query in self._SYSTEM_READS
             or query in self._UNDO
             or query in self._UNDO_LIST
-            or self._TIMER.fullmatch(query) is not None
+            or self._normalize_timer_text(text) is not None
             or query in self._SESSION_READS
             or query in self._PLUGIN_READS
+            or self._PLUGIN_INFO.match(text.strip()) is not None
             or self._PLUGIN_RUN.match(text.strip()) is not None
+            or self._match_spoken_plugin(text) is not None
             or query in {"ajuda comandos", "comandos locais", "sim", "confirmo", "pode executar"}
             or re.match(
                 r"^(?:buscar|busque) (?:notas|tarefas)\b|^(?:abrir|abra) nota\b", text, re.I
@@ -1144,9 +1350,15 @@ class ConversationCommands:
                 for item in self._require("plugins").listing()[:30]
             ]
             return "Consulta local, sem executar nada. Plugins:\n" + ("\n".join(rows) if rows else "Nenhum plugin na pasta de plugins.")
+        info = self._PLUGIN_INFO.match(text.strip())
+        if info:
+            return self._plugin_info(info[1].casefold())
         run = self._PLUGIN_RUN.match(text.strip())
         if run:
             return self._plugin_proposal(run[1].casefold(), run[2].casefold(), run[3])
+        spoken_plugin = self._match_spoken_plugin(text)
+        if spoken_plugin:
+            return self._spoken_plugin_proposal(*spoken_plugin)
         if query in self._MEDIA_READS:
             state = self._require("media").status()
             return (
@@ -1268,14 +1480,23 @@ class ConversationCommands:
                     {"id": target["id"], "content": content},
                 )
             return self._seal(capability, action, parameters, display, binding=binding)
-        reminder = re.fullmatch(r"(?:lembre[- ]me|me lembre)(?: de)?\s+(.+)", text, re.I | re.S)
+        reminder = re.fullmatch(
+            r"(?:(?:lembre[- ]me|me lembre)(?:\s+de)?|"
+            r"(?:crie|criar|adicione|adicionar|agende|agendar|defina|definir|novo)\s+"
+            r"(?:um\s+)?lembrete(?:\s+(?:para|de))?|"
+            r"lembrete(?:\s+(?:para|de)))\s+(.+)",
+            text,
+            re.I | re.S,
+        )
         command = "criar compromisso " + reminder[1] if reminder else text
-        timer = self._TIMER.fullmatch(query)
+        normalized_timer = self._normalize_timer_text(text)
+        timer = self._TIMER.fullmatch(normalized_timer or query)
         if timer:
             amount = int(timer[1])
             unit = timer[2].casefold().rstrip("s")
             unit = unit if amount == 1 else unit + "s"
             command = f"criar compromisso Temporizador de {amount} {unit} em {amount} {unit}"
+        command = self._normalize_spoken_reminder(command)
         for original, canonical in {
             "criar": "criar",
             "cancelar": "cancelar",
@@ -1335,20 +1556,109 @@ class ConversationCommands:
         "invalid": "inválido", "missing": "arquivo ausente",
     }
 
-    @staticmethod
-    def _plugin_value(kind, raw, name):
+    def _plugin_info(self, name):
+        catalog = self._require("plugins")
+        entry = next((p for p in catalog.status()["plugins"] if p["id"] == name), None)
+        if entry is None:
+            raise ValueError(f"Plugin {name} não encontrado na pasta de plugins.")
+        if entry["state"] != "approved":
+            state_label = self._PLUGIN_STATES.get(entry["state"], entry["state"])
+            return (
+                f"Plugin {name} está {state_label}; comandos não disponíveis por voz até "
+                "revisar e aprovar em Sistema → Plugins."
+            )
+        rows = []
+        for cmd in (entry.get("manifest") or {}).get("commands", []):
+            params = ", ".join(
+                f"{p['name']}:{p['type']}{'*' if p.get('required', True) else ''}"
+                for p in cmd.get("parameters", [])
+            )
+            rows.append(f"• {cmd['name']} ({params or 'sem parâmetros'})")
+        return (
+            f"Consulta local, sem executar nada. Comandos aprovados de {name}:\n"
+            + ("\n".join(rows) if rows else "Nenhum comando declarado.")
+        )
+
+    @classmethod
+    def _plugin_value(cls, kind, raw, name, *, spoken=False):
         try:
             if kind == "str":
                 return raw
-            if kind == "int" and re.fullmatch(r"-?\d{1,16}", raw):
-                return int(raw)
+            if kind == "int":
+                if spoken:
+                    val = cls._spoken_int(raw)
+                    if val is not None and abs(val) <= 2**53:
+                        return val
+                elif re.fullmatch(r"-?\d{1,16}", raw):
+                    return int(raw)
             if kind == "float" and re.fullmatch(r"-?\d{1,15}(?:\.\d{1,15})?", raw):
                 return float(raw)
-            if kind == "bool" and raw.casefold() in {"true", "sim", "false", "não", "nao"}:
-                return raw.casefold() in {"true", "sim"}
+            if kind == "bool" and raw.casefold() in {
+                "true", "sim", "verdadeiro", "false", "não", "nao", "falso"
+            }:
+                if spoken or raw.casefold() in {"true", "sim", "false", "não", "nao"}:
+                    return raw.casefold() in {"true", "sim", "verdadeiro"}
         except ValueError:
             pass
         raise ValueError(f"O argumento {name} não é {kind} válido.")
+
+    @classmethod
+    def _parse_spoken_arguments(cls, spec, raw_clause):
+        if not raw_clause:
+            return {}
+        if re.search(r"[;\n|`]|&&|\|\||\$\(", raw_clause):
+            raise ValueError("Separadores e símbolos de shell não são aceitos em comandos.")
+        declared = {p["name"]: p["type"] for p in spec["parameters"]}
+        if not declared:
+            raise ValueError("Este comando não aceita argumentos.")
+        names_alt = "|".join(sorted((re.escape(name) for name in declared), key=len, reverse=True))
+        marker = re.compile(
+            rf"(?:^|\s+(?:e\s+|,\s*)?)({names_alt})\s+(?:igual\s+a\s+|valendo\s+|como\s+|=\s*)?",
+            re.I,
+        )
+        matches = list(marker.finditer(raw_clause))
+        if not matches or raw_clause[: matches[0].start()].strip():
+            raise ValueError(
+                "Informe os parâmetros declarados pelo nome, ex.: 'com texto oi' "
+                "ou 'executar plugin nome comando chave=valor'."
+            )
+        arguments = {}
+        for idx, match in enumerate(matches):
+            key = match[1].casefold()
+            if key in arguments:
+                raise ValueError(f"Argumento repetido ou não declarado: {key}.")
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(raw_clause)
+            raw_val = raw_clause[match.end() : end].strip()
+            raw_val = re.sub(r"[\s,]+$", "", raw_val)
+            if len(raw_val) >= 2 and raw_val[0] == raw_val[-1] == '"':
+                raw_val = raw_val[1:-1]
+            if not raw_val:
+                raise ValueError(f"Informe o valor de {key}.")
+            arguments[key] = cls._plugin_value(declared[key], raw_val, key, spoken=True)
+        return arguments
+
+    def _spoken_plugin_proposal(self, name, command, raw_clause):
+        if re.search(r"[;\n|`]|&&|\|\||\$\(", raw_clause or ""):
+            raise ValueError("Separadores e símbolos de shell não são aceitos em comandos.")
+        catalog = self._require("plugins")
+        spec = catalog.command_spec(name, command)
+        arguments = self._parse_spoken_arguments(spec, raw_clause)
+        review = catalog.prepare("call", {"name": name, "command": command, "arguments": arguments})
+        preview = review["preview"]
+        return self._seal(
+            "plugins",
+            "call",
+            {"request_id": review["request_id"], "payload_hash": review["payload_hash"]},
+            {
+                "operation": f"Executar o plugin {name}, comando {command}",
+                "plugin": name,
+                "command": command,
+                "arguments": preview["arguments"],
+                "hash": preview["sha256"][:12],
+                "permissions": sorted(preview["permission_labels"].values()),
+                "effect": preview["effect"],
+            },
+        )
 
     def _plugin_proposal(self, name, command, raw_arguments):
         catalog = self._require("plugins")
