@@ -232,6 +232,9 @@ class ConversationCommands:
     _AGENT_READS = frozenset(
         {"status dos agentes", "agentes ativos", "listar agentes", "meus agentes"}
     )
+    _PROACTIVE_READS = frozenset(
+        {"monitor de logs", "saúde dos logs", "saude dos logs", "sugestões proativas", "sugestoes proativas"}
+    )
     _PLUGIN_READS = frozenset({"listar plugins", "liste os plugins", "meus plugins", "quais plugins tenho"})
     _PLUGIN_INFO = re.compile(
         r"^(?:quais(?:\s+s[ãa]o\s+os)?\s+comandos(?:\s+tem(?:\s+o)?)?|comandos|detalhes)\s+"
@@ -352,11 +355,12 @@ class ConversationCommands:
         system=None,
         plugins=None,
         agents=None,
+        proactive=None,
     ):
         self.project_id = workspace.name
         self.capabilities, self.notes, self.tasks, self.agenda = capabilities, notes, tasks, agenda
         self.media, self.desktop, self.system = media, desktop, system
-        self.plugins, self.agents = plugins, agents
+        self.plugins, self.agents, self.proactive = plugins, agents, proactive
         # RAM only. ``_undo`` is the newest confirmed, reversible command; ``_undo_below`` holds up to
         # ``UNDO_DEPTH - 1`` older ones (oldest first). An irreversible command clears both.
         self._undo = None
@@ -524,6 +528,7 @@ class ConversationCommands:
             or query in self._SESSION_READS
             or query in self._PLUGIN_READS
             or query in self._AGENT_READS
+            or query in self._PROACTIVE_READS
             or self._PLUGIN_INFO.match(text.strip()) is not None
             or self._PLUGIN_RUN.match(text.strip()) is not None
             or self._match_spoken_plugin(text) is not None
@@ -1350,6 +1355,8 @@ class ConversationCommands:
             query = text.casefold().rstrip(".!? ")
         if query in self._AGENT_READS:
             return self._agent_status()
+        if query in self._PROACTIVE_READS:
+            return self._proactive_status()
         if query in self._PLUGIN_READS:
             rows = [
                 f"• {item['id']} — {self._PLUGIN_STATES.get(item['state'], item['state'])}"
@@ -1581,6 +1588,26 @@ class ConversationCommands:
             f"média {telemetry['average_step_ms']} ms/etapa. "
             "Cada passo exige confirmação individual em Tarefas → Agentes revisados."
             + ("\n" + "\n".join(rows) if rows else "")
+        )
+
+    def _proactive_status(self):
+        if (
+            self.proactive is None
+            or self.capabilities.status("proactive").state is not CapabilityState.READY
+        ):
+            raise ValueError("Monitor de logs e sugestões proativas indisponíveis neste projeto.")
+        snap = self.proactive.status()
+        monitor = snap["log_monitor"]
+        counts = monitor["counts"]
+        eligible = [item for item in snap["candidates"] if item["eligible"]][:3]
+        lines = [f"• {item['title']} ({item['priority']})" for item in eligible]
+        return (
+            "Consulta local, sem executar ações. "
+            f"Monitor de logs ({monitor['severity']}): {counts['events_24h']} evento(s) em 24h, "
+            f"{counts['failed_24h']} falha(s), {counts['uncertain_total']} incerto(s), "
+            f"{counts['tasks_overdue']} tarefa(s) vencida(s). "
+            "Sugestões em Início → Monitor operacional exigem clique."
+            + ("\n" + "\n".join(lines) if lines else "")
         )
 
     def _plugin_info(self, name):
