@@ -113,6 +113,15 @@ REVIEWED = (
         "Revisão proativa indisponível ou expirada.",
         default_action="apply_candidate",
     ),
+    ReviewedRoutes(
+        "learning",
+        "_learning",
+        "Revisões de aprendizado e plugins descartadas. Nada foi salvo nem executado.",
+        "Proposta de aprendizado ou plugin revisada",
+        "Revisão de aprendizado ou plugin indisponível ou expirada.",
+        default_action="propose_preference",
+        extras=(("suggest-plugins", "suggest_plugins", "goal"),),
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 

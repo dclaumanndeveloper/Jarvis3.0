@@ -37,6 +37,7 @@ import { LlamaServerPanel } from "./LlamaServer";
 import { ScreenTimePanel } from "./ScreenTime";
 import { ReviewedAgentsPanel } from "./ReviewedAgentsPanel";
 import { ProactivePanel } from "./ProactivePanel";
+import { LearningProposalsPanel } from "./LearningProposalsPanel";
 import { VoiceDictation } from "./VoiceDictationPanel";
 import { appendDictationDraft } from "./voiceDictation";
 import { selectRemindersToSpeak, type ReminderCandidate } from "./voiceReminders";
@@ -443,6 +444,7 @@ export function App() {
       {activeView === "system" && <details><summary>Servidor llama.cpp local — iniciar e parar o llama-server</summary><LlamaServerPanel /></details>}
       {activeView === "system" && <details><summary>Tempo de tela — programas em foco por dia</summary><ScreenTimePanel /></details>}
       {activeView === "system" && <details><summary>Plugins — código de terceiros aprovado por arquivo</summary><Plugins /></details>}
+      {activeView === "system" && <details><summary>Aprendizado proposto e seleção revisada de plugins</summary><LearningProposalsPanel key={`learning-${activeProjectId}`} /></details>}
       {activeView === "system" && <VoiceSettings key={`voice-${activeProjectId}`} onSaved={refresh} />}
       {activeView === "system" && <details><summary>Calibração do microfone — medir ruído e nível da voz</summary><MicCalibrationPanel /></details>}
       {activeView === "system" && <LocalMCP key={`mcp-${activeProjectId}`} />}

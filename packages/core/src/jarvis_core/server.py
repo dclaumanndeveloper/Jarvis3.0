@@ -49,6 +49,7 @@ from .gguf_models import GGUFModels
 from .llama_server import LlamaServer
 from .screen_time import ScreenTime
 from .identity import IdentityStore
+from .learning_proposals import LearningProposals
 from .proactive_assistant import ProactiveAssistant
 from .reviewed_agents import ReviewedAgents
 from .system_info import SystemInfo
@@ -218,6 +219,21 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         )
     )
     runtime.register_executor("proactive", proactive)
+    learning = LearningProposals(
+        settings.data_dir,
+        runtime=runtime,
+        identity=identity,
+        plugins=plugins,
+        local_ai=local_ai,
+    )
+    capabilities.publish(
+        CapabilityStatus(
+            "learning",
+            CapabilityState.READY,
+            "Aprendizado proposto e seleção de plugins aprovados: somente rascunhos e propostas revisadas.",
+        )
+    )
+    runtime.register_executor("learning", learning)
     commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop, system=SystemInfo(), plugins=plugins, agents=agents, proactive=proactive)
     capabilities.publish(CapabilityStatus("commands", CapabilityState.READY, "Comandos locais na conversa: revisão e confirmação, sem seleção de ações por IA."))
     runtime.register_executor("commands", commands)
@@ -253,6 +269,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         meetings=meetings,
         agents=agents,
         proactive=proactive,
+        learning=learning,
         commands=commands,
     )
     server.start()
