@@ -77,6 +77,10 @@ ambiente de desenvolvimento em nuvem. Veja [EARTH_PANEL.md](EARTH_PANEL.md).
   Sistema → Voz ([VOICE_SETTINGS.md](VOICE_SETTINGS.md)); teste WAV curto, agrupamento acústico local de
   locutores em Reuniões (verificando renomeação revisada e ausência de áudio persistido), ditado em Notas/Conversa,
   leitura opt-in de novo lembrete via Piper e proposta por voz para um plugin já aprovado confirmada apenas por clique.
+- **Agentes revisados, monitor proativo e aprendizado por IA** ([REVIEWED_AGENTS.md](REVIEWED_AGENTS.md)):
+  com Ollama ou perfil real e um plugin aprovado por hash, teste um rascunho de etapas em Tarefas,
+  o monitor operacional de logs em Início (verificando ausência de texto pessoal) e uma sugestão de
+  plugin em Sistema → Aprendizado proposto com confirmação separada antes da execução.
 
 ### 5. Contas externas (use contas de teste)
 

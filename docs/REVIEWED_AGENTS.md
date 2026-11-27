@@ -49,3 +49,24 @@ Em **Início → Monitor operacional de logs e sugestões proativas (sob consult
 - **Conversa (somente leitura):** `monitor de logs`, `saúde dos logs` e
   `sugestões proativas` devolvem o resumo dos contadores e candidatos elegíveis
   sem executar alterações.
+
+## 3. Aprendizado proposto e seleção revisada de plugins (7c)
+
+Em **Sistema → Aprendizado proposto e seleção revisada de plugins**:
+
+- **Preferências propostas (`propose_preference`):** propõe ajustes de estilo no
+  `IdentityStore` (nome, tom, limites), com revisão de uso único e bloqueio se o
+  arquivo `identity.json` mudar depois da prévia (`base_sha`). Nunca altera
+  permissões.
+- **Rascunhos de lacunas em `plugin_drafts/` (`propose_plugin_draft`):** gera
+  apenas arquivos-esqueleto de plugins em `plugin_drafts/` via `plugin_draft` /
+  `PluginCatalog`, nunca na pasta `plugins/`, sem carregar nem aprovar código.
+- **Seleção determinística (`suggest_plugins`) e por IA (`draft_plugin_call`):**
+  exigem que o plugin esteja **aprovado e íntegro por hash** em `plugins/`.
+  Plugins novos, alterados (`changed`) ou em rascunho ficam de fora.
+  A sugestão por IA trata a resposta JSON do modelo como **dado não confiável**,
+  valida comando e tipos exatos via `command_spec` e `validate_arguments`, e
+  grava apenas um rascunho em memória (`auto_executed: False`). Perfis cloud
+  exibem aviso externo e texto exato enviado; erro pós-envio vira `uncertain`
+  sem repetição. Executar exige nova revisão e clique separado
+  (`execute_plugin_call`) conferindo novamente o hash SHA-256 e as permissões.

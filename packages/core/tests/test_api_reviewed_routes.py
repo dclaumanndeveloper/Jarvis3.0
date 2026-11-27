@@ -17,6 +17,7 @@ from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, Capabi
 from jarvis_core.geo import GeoPanel
 from jarvis_core.gguf_models import GGUFModels
 from jarvis_core.identity import DEFAULT, IdentityStore
+from jarvis_core.learning_proposals import LearningProposals
 from jarvis_core.llama_server import LlamaServer
 from jarvis_core.screen_time import ScreenTime
 from jarvis_core.local_api import LocalApiServer
@@ -42,6 +43,7 @@ CAPABILITIES = (
     "screen_time",
     "agents",
     "proactive",
+    "learning",
 )
 DISCARDED = {
     "geo": "Revisões do Olho de Deus descartadas. Os dados já consultados continuam na tela.",
@@ -53,6 +55,7 @@ DISCARDED = {
     "screen_time": "Revisões do tempo de tela descartadas. Um registro que já está ligado continua; use Parar.",
     "agents": "Revisões de agentes descartadas. Sessões já salvas permanecem como estão.",
     "proactive": "Revisões proativas descartadas. Nenhuma sugestão foi executada.",
+    "learning": "Revisões de aprendizado e plugins descartadas. Nada foi salvo nem executado.",
 }
 PATHS = {
     "geo": "/v1/geo",
@@ -64,6 +67,7 @@ PATHS = {
     "screen_time": "/v1/screen_time",
     "agents": "/v1/agents",
     "proactive": "/v1/proactive",
+    "learning": "/v1/learning",
 }
 
 
@@ -115,6 +119,12 @@ class ReviewedRoutesTests(DeveloperCase):
             self.data, tasks=LocalTaskExecutor(self.data / "tasks")
         )
         self.addCleanup(self.services["proactive"].close)
+        self.services["learning"] = LearningProposals(
+            self.data,
+            identity=self.services["identity"],
+            plugins=self.services["plugins"],
+        )
+        self.addCleanup(self.services["learning"].close)
         self.registry = CapabilityRegistry()
         self.runtime = CoreRuntime(
             self.registry, store=SQLiteRuntimeStore(self.root / "runtime.sqlite3")
@@ -201,6 +211,11 @@ class ReviewedRoutesTests(DeveloperCase):
                 "action": "apply_candidate",
                 "candidate_id": "task_review_uncertain",
                 "title": f"Revisar {tag or '0'}",
+            }
+        if name == "learning":
+            return {
+                "action": "propose_preference",
+                "name": f"Jarvis {tag or '0'}",
             }
         return {"action": "prepare", "repository": str(self.repo)}
 

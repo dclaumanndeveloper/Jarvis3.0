@@ -39,4 +39,5 @@ um texto **Sobre**.
 
 `GET /v1/identity` (estado, padrão, texto de estilo e limites) e `POST /v1/identity/preview`,
 `/v1/identity/proposals`, `/v1/identity/discard`, com token do core. Na interface, o acesso passa por um
-comando tipado do desktop.
+comando tipado do desktop. Sugestões revisadas de preferências em [agentes revisados](REVIEWED_AGENTS.md#3-aprendizado-proposto-e-seleção-revisada-de-plugins-7c)
+delegam ao `IdentityStore` com verificação de `base_sha` e confirmação de uso único.
