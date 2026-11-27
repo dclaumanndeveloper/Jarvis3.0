@@ -28,3 +28,24 @@ Em **Tarefas → Agentes revisados de vários passos**:
 - **Cancelamento e consulta:** **Cancelar sessão** bloqueia imediatamente novas
   etapas; na Conversa, `status dos agentes` exibe contagens e latência média por
   etapa em modo somente leitura.
+
+## 2. Monitor operacional de logs e política proativa revisada (7b)
+
+Em **Início → Monitor operacional de logs e sugestões proativas (sob consulta)**:
+
+- **Leitura estritamente sob demanda e sem texto pessoal:** equivalente seguro
+  do `HealthMonitorService` e do `ActionPolicyService`, sem loops em segundo
+  plano e sem acesso ao texto de notas, conversas ou reuniões. Lê apenas
+  contadores, severidades, horários e estado das capacidades locais (`runtime`
+  nas últimas 24 h / 7 dias, `tasks`, `productivity`, `agenda`, `plans`,
+  `agents`, `plugins` e amostra opcional de `system_info`).
+- **Candidatos apenas como propostas:** gera sugestões práticas
+  (`inbox_operational_digest`, `start_focus_25`, `task_review_uncertain` e
+  `agent_daily_triage`) com prioridade e motivo explícito. Nenhuma sugestão é
+  executada ao consultar o monitor; aplicar um candidato exige **Revisar
+  sugestão** → confirmação explícita de uso único (com teto de 3 revisões
+  pendentes, TTL de 5 minutos, invalidação ao trocar de projeto/restaurar backup
+  e transição para `uncertain` sem repetição em exceções pós-despacho).
+- **Conversa (somente leitura):** `monitor de logs`, `saúde dos logs` e
+  `sugestões proativas` devolvem o resumo dos contadores e candidatos elegíveis
+  sem executar alterações.
