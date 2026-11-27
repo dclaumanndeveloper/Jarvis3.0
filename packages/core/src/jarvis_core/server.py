@@ -49,6 +49,7 @@ from .gguf_models import GGUFModels
 from .llama_server import LlamaServer
 from .screen_time import ScreenTime
 from .identity import IdentityStore
+from .proactive_assistant import ProactiveAssistant
 from .reviewed_agents import ReviewedAgents
 from .system_info import SystemInfo
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
@@ -197,7 +198,27 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     except (OSError, ValueError, TypeError, KeyError):
         capabilities.publish(CapabilityStatus("agents", CapabilityState.DEGRADED, "Arquivo de agentes revisados inválido; originais preservados."))
     runtime.register_executor("agents", agents)
-    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop, system=SystemInfo(), plugins=plugins, agents=agents)
+    proactive = ProactiveAssistant(
+        workspace,
+        runtime=runtime,
+        capabilities=capabilities,
+        tasks=tasks,
+        productivity=productivity,
+        agenda=agenda,
+        plans=plans,
+        plugins=plugins,
+        agents=agents,
+        system_info=SystemInfo(),
+    )
+    capabilities.publish(
+        CapabilityStatus(
+            "proactive",
+            CapabilityState.READY,
+            "Monitor de logs sob consulta e sugestões proativas somente como propostas revisadas.",
+        )
+    )
+    runtime.register_executor("proactive", proactive)
+    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop, system=SystemInfo(), plugins=plugins, agents=agents, proactive=proactive)
     capabilities.publish(CapabilityStatus("commands", CapabilityState.READY, "Comandos locais na conversa: revisão e confirmação, sem seleção de ações por IA."))
     runtime.register_executor("commands", commands)
     server = LocalApiServer(
@@ -231,6 +252,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         ai_providers=ai_providers,
         meetings=meetings,
         agents=agents,
+        proactive=proactive,
         commands=commands,
     )
     server.start()

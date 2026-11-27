@@ -21,10 +21,12 @@ from jarvis_core.llama_server import LlamaServer
 from jarvis_core.screen_time import ScreenTime
 from jarvis_core.local_api import LocalApiServer
 from jarvis_core.plugins import PluginCatalog
+from jarvis_core.proactive_assistant import ProactiveAssistant
 from jarvis_core.projects import ProjectCatalog
 from jarvis_core.reviewed_agents import ReviewedAgents
 from jarvis_core.runtime import CoreRuntime
 from jarvis_core.storage import SQLiteRuntimeStore
+from jarvis_core.tasks import LocalTaskExecutor
 from test_developer import DeveloperCase
 from test_gguf_models import gguf_bytes
 from test_llama_server import FakeProcess
@@ -39,6 +41,7 @@ CAPABILITIES = (
     "llama_server",
     "screen_time",
     "agents",
+    "proactive",
 )
 DISCARDED = {
     "geo": "Revisões do Olho de Deus descartadas. Os dados já consultados continuam na tela.",
@@ -49,6 +52,7 @@ DISCARDED = {
     "llama_server": "Revisões do servidor llama.cpp descartadas. Um servidor que já está rodando continua; use Parar.",
     "screen_time": "Revisões do tempo de tela descartadas. Um registro que já está ligado continua; use Parar.",
     "agents": "Revisões de agentes descartadas. Sessões já salvas permanecem como estão.",
+    "proactive": "Revisões proativas descartadas. Nenhuma sugestão foi executada.",
 }
 PATHS = {
     "geo": "/v1/geo",
@@ -59,6 +63,7 @@ PATHS = {
     "llama_server": "/v1/llama_server",
     "screen_time": "/v1/screen_time",
     "agents": "/v1/agents",
+    "proactive": "/v1/proactive",
 }
 
 
@@ -106,6 +111,10 @@ class ReviewedRoutesTests(DeveloperCase):
         self.addCleanup(self.services["screen_time"].close)
         self.services["agents"] = ReviewedAgents(self.data)
         self.addCleanup(self.services["agents"].close)
+        self.services["proactive"] = ProactiveAssistant(
+            self.data, tasks=LocalTaskExecutor(self.data / "tasks")
+        )
+        self.addCleanup(self.services["proactive"].close)
         self.registry = CapabilityRegistry()
         self.runtime = CoreRuntime(
             self.registry, store=SQLiteRuntimeStore(self.root / "runtime.sqlite3")
@@ -186,6 +195,12 @@ class ReviewedRoutesTests(DeveloperCase):
                         "parameters": {"content": "Marco " + (tag or "0")},
                     }
                 ],
+            }
+        if name == "proactive":
+            return {
+                "action": "apply_candidate",
+                "candidate_id": "task_review_uncertain",
+                "title": f"Revisar {tag or '0'}",
             }
         return {"action": "prepare", "repository": str(self.repo)}
 

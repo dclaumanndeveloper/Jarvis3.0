@@ -105,6 +105,14 @@ REVIEWED = (
         default_action="create_session",
         extras=(("cancel", "cancel_session", "session_id"),),
     ),
+    ReviewedRoutes(
+        "proactive",
+        "_proactive",
+        "Revisões proativas descartadas. Nenhuma sugestão foi executada.",
+        "Sugestão proativa revisada",
+        "Revisão proativa indisponível ou expirada.",
+        default_action="apply_candidate",
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 
