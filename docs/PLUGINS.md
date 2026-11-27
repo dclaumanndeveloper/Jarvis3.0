@@ -138,4 +138,6 @@ modelo, sem IA e sem executar nada**.
   são palavras reservadas do Python, repetidos ou fora de `[a-z][a-z0-9_]{0,39}` são recusados.
 - **Para usar:** você mesmo escreve a lógica, relê o arquivo inteiro e o move para a pasta `plugins`.
   A aprovação por hash e cada execução continuam sendo revisões separadas, como em qualquer plugin. O
-  rascunho não dá permissão a nada.
+  rascunho não dá permissão a nada. Veja também [agentes revisados e aprendizado proposto](REVIEWED_AGENTS.md#3-aprendizado-proposto-e-seleção-revisada-de-plugins-7c)
+  para geração revisada de rascunhos de lacunas em `plugin_drafts/` e sugestão determinística ou por IA
+  restrita a plugins já aprovados por hash (sem execução automática).

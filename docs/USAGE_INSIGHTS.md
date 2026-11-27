@@ -43,4 +43,5 @@ A tabela mostra as 8 ações mais confirmadas, com os resultados. No máximo 5 a
 
 `GET /v1/insights?days=30&zone=America/Sao_Paulo` (token do core, somente leitura). Dias fora de 7 a 90
 ou fuso inválido retornam 422. Na interface, o acesso passa por um comando tipado do desktop; o
-JavaScript não recebe a URL nem o token do core.
+JavaScript não recebe a URL nem o token do core. Veja também [agentes revisados](REVIEWED_AGENTS.md)
+para o monitor operacional de logs sob consulta e sugestões proativas revisadas.
