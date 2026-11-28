@@ -72,6 +72,18 @@ sempre aparece, e `autonomy.reason` diz por quê (`stopped`, `group_off`,
 `cap_reached`, `level_3`). Para a agenda, a subação é a operação revisada
 (`create`, `cancel`, `remove`...).
 
+## No app
+
+- **Topo de todas as telas:** o botão **■ Parar autonomia** desliga na hora, sem
+  pergunta. Com a autonomia parada, o lugar do botão mostra "Autonomia parada".
+- **Sistema → Autonomia:** a situação em uma frase, Parar ou Religar (religar pede
+  confirmação), os grupos com o uso na última hora, a caixa "Sozinho" de cada grupo
+  do nível 2 (ligar pede confirmação), os tetos por hora, a lista do que sempre pede
+  confirmação e o registro do que foi feito sozinho nesta sessão. Avisa quando a
+  escolha não pôde ser gravada ou quando um teto foi atingido.
+- O comando Tauri `autonomy` (`status`, `stop`, `settings`) só repassa ao core; o
+  core valida tudo de novo.
+
 ## Entregas
 
 1. Este documento e a mudança do contrato em `AGENTS.md`.
