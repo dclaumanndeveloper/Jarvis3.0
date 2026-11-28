@@ -237,6 +237,13 @@ class ConversationCommands(RoutineCommandsMixin):
     _PROACTIVE_READS = frozenset(
         {"monitor de logs", "saúde dos logs", "saude dos logs", "sugestões proativas", "sugestoes proativas"}
     )
+    _OBSERVABILITY_READS = frozenset(
+        {
+            "observabilidade", "observabilidade do jarvis", "latência do turno", "latencia do turno",
+            "latência por etapa", "latencia por etapa", "disjuntores", "estado dos disjuntores",
+            "registro do jarvis", "log do jarvis", "eventos do jarvis",
+        }
+    )
     _PLUGIN_READS = frozenset({"listar plugins", "liste os plugins", "meus plugins", "quais plugins tenho"})
     _PLUGIN_INFO = re.compile(
         r"^(?:quais(?:\s+s[ãa]o\s+os)?\s+comandos(?:\s+tem(?:\s+o)?)?|comandos|detalhes)\s+"
@@ -338,6 +345,7 @@ class ConversationCommands(RoutineCommandsMixin):
         "Regras que só sugerem na caixa de entrada: quando chegar lembrete com \"água\" sugira minhas tarefas; "
         "minhas regras; exclua regra ID. "
         "Histórico: histórico de execução (somente leitura). "
+        "Observabilidade: observabilidade, latência do turno ou estado dos disjuntores (somente leitura). "
         "Plugins (aprovados em Sistema → Plugins): listar plugins; comandos do plugin nome; executar plugin nome comando chave=valor (texto com espaços entre aspas) ou por frase falada (executar plugin nome comando cmd com param valor); exige confirmação por clique. "
         "Energia (Windows): desligar o computador (60 s de prazo); reiniciar o computador (60 s); hibernar o computador (3 s, sem cancelar); suspender o computador (3 s, sem cancelar); "
         "cancelar desligamento. "
@@ -367,11 +375,13 @@ class ConversationCommands(RoutineCommandsMixin):
         proactive=None,
         routines=None,
         history=None,
+        observability=None,
     ):
         self.project_id = workspace.name
         self.capabilities, self.notes, self.tasks, self.agenda = capabilities, notes, tasks, agenda
         self.media, self.desktop, self.system = media, desktop, system
         self.plugins, self.agents, self.proactive = plugins, agents, proactive
+        self.observability = observability
         # RAM only. ``_undo`` is the newest confirmed, reversible command; ``_undo_below`` holds up to
         # ``UNDO_DEPTH - 1`` older ones (oldest first). An irreversible command clears both.
         self._undo = None
@@ -541,6 +551,7 @@ class ConversationCommands(RoutineCommandsMixin):
             or query in self._PLUGIN_READS
             or query in self._AGENT_READS
             or query in self._PROACTIVE_READS
+            or query in self._OBSERVABILITY_READS
             or self.is_routine_meta(text)
             or self._PLUGIN_INFO.match(text.strip()) is not None
             or self._PLUGIN_RUN.match(text.strip()) is not None
@@ -1430,6 +1441,12 @@ class ConversationCommands(RoutineCommandsMixin):
             return self._agent_status()
         if query in self._PROACTIVE_READS:
             return self._proactive_status()
+        if query in self._OBSERVABILITY_READS:
+            if self.observability is None:
+                raise ValueError("Observabilidade indisponível neste projeto.")
+            from .observability import conversation_text
+
+            return conversation_text(self.observability())
         if query in self._PLUGIN_READS:
             rows = [
                 f"• {item['id']} — {self._PLUGIN_STATES.get(item['state'], item['state'])}"
