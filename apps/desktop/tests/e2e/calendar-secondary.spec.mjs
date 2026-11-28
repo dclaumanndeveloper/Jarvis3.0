@@ -4,6 +4,7 @@ const account = (label, extra = {}) => ({ connected: true, label, writable: true
 const catalog = { catalog_id: 'c1', partial: false, calendars: [
   { id: 'AAMkDEFAULT=', name: 'Calendário', default: true, can_edit: true },
   { id: 'AAMkTEAM=', name: 'Equipe', default: false, can_edit: false },
+  { id: 'AAMkSHARED=', name: 'Compartilhado', default: false, can_edit: true },
 ] };
 const status = {
   busy: false, message: 'Sem acesso externo ao iniciar.', configuration_error: null, auth_provider: null, operations: [],
@@ -22,7 +23,9 @@ function install(page) {
           const p = args.parameters;
           const found = p.calendar ? (value.accounts.outlook.catalog.calendars.find(c => c.id === p.calendar) ?? { id: p.calendar, name: p.calendar }) : null;
           return { request_id: 'r', payload_hash: 'h', expires_in: 300, preview: { provider: p.provider, action: p.action, account: 'conta@example.invalid',
-            calendar: found && { id: found.id, name: found.name }, query: { start: '2030-01-01T00:00:00Z', end: '2030-01-02T00:00:00Z' } } };
+            calendar: found && { id: found.id, name: found.name, can_edit: found.can_edit },
+            spec: p.action === 'create' ? { title: p.title, body: p.body, location: p.location, start: p.start, end: p.end } : undefined,
+            query: p.action === 'list' ? { start: '2030-01-01T00:00:00Z', end: '2030-01-02T00:00:00Z' } : undefined } };
         }
         throw new Error(`external_calendars ${args.action}`);
       }
@@ -48,17 +51,31 @@ async function open(page, provider) {
 const preview = page => page.evaluate(() => window.calls.filter(c => c.args && c.args.action === 'preview').map(c => c.args.parameters));
 const effects = page => page.evaluate(() => window.calls.filter(c => c.command === 'external_calendars' && !['read', 'preview', 'discard'].includes(c.args.action)).length);
 
-test('outlook: the listed calendar is chosen and sent by id, only as a reviewed read', async ({ page }) => {
+test('outlook: the listed calendar is chosen and sent by id, only as a reviewed read when readonly', async ({ page }) => {
   await install(page);
   await open(page, 'outlook');
-  const select = page.getByLabel(/Calendário a consultar/);
-  await expect(select.locator('option')).toHaveText(['Calendário principal', 'Equipe (só leitura)']);
+  const select = page.getByLabel(/Calendário de destino/);
+  await expect(select.locator('option')).toHaveText(['Calendário principal', 'Equipe (só leitura)', 'Compartilhado (editável)']);
   await select.selectOption('AAMkTEAM=');
+  await expect(page.getByRole('button', { name: 'Revisar criação do evento' })).toBeDisabled();
   await page.getByRole('button', { name: 'Revisar consulta deste período' }).click();
   await expect(page.getByText(/calendário “Equipe” \(somente consulta\)/)).toBeVisible();
   const sent = (await preview(page))[0];
   expect(sent.calendar).toBe('AAMkTEAM=');
   expect(sent.action).toBe('list');
+  expect(await effects(page)).toBe(0);
+});
+
+test('outlook: editable secondary calendar stages reviewed create without dispatching', async ({ page }) => {
+  await install(page);
+  await open(page, 'outlook');
+  await page.getByLabel(/Calendário de destino/).selectOption('AAMkSHARED=');
+  await page.getByLabel('Título do evento').fill('Reunião compartilhada');
+  await page.getByRole('button', { name: 'Revisar criação do evento' }).click();
+  await expect(page.getByText(/calendário secundário\/compartilhado “Compartilhado” \(escrita revisada\)/)).toBeVisible();
+  const sent = (await preview(page))[0];
+  expect(sent.calendar).toBe('AAMkSHARED=');
+  expect(sent.action).toBe('create');
   expect(await effects(page)).toBe(0);
 });
 

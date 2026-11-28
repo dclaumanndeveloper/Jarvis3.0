@@ -737,13 +737,18 @@ fn voice_preferences(action: String, settings: Option<voice_settings::VoiceSetti
         "validate" => {
             let settings = settings.ok_or("Configuração ausente.")?;
             settings.validate()?;
-            Ok(serde_json::json!({"whisper": settings.whisper().err().unwrap_or("Arquivos Whisper encontrados; teste a transcrição.".into()), "piper": settings.piper().err().unwrap_or("Arquivos Piper encontrados; teste a reprodução.".into())}))
+            let stt = settings.active_stt_status().unwrap_or_else(|err| err);
+            Ok(serde_json::json!({
+                "stt": stt,
+                "whisper": settings.whisper().err().unwrap_or("Arquivos Whisper encontrados; teste a transcrição.".into()),
+                "piper": settings.piper().err().unwrap_or("Arquivos Piper encontrados; teste a reprodução.".into()),
+            }))
         },
         _ => Err("Operação de voz inválida.".into()),
     }
 }
 #[tauri::command]
-fn voice_status() -> VoiceStatus { match voice_settings::read().and_then(|settings| { settings.vad()?; settings.whisper() }) { Ok(_) => VoiceStatus{ready:true,detail:"Arquivos Whisper encontrados. VAD opcional é verificado somente ao transcrever.".into()}, Err(detail) => VoiceStatus{ready:false,detail} } }
+fn voice_status() -> VoiceStatus { match voice_settings::read().and_then(|settings| { settings.vad()?; settings.active_stt_status() }) { Ok(detail) => VoiceStatus{ready:true,detail}, Err(detail) => VoiceStatus{ready:false,detail} } }
 #[tauri::command]
 async fn transcribe_voice(audio: Vec<u8>, job_id: String) -> Result<String, String> {
     let job = voice_transcription::reserve(job_id)?;
@@ -930,6 +935,7 @@ async fn plan_assistant(state: State<'_, AppState>, action: String, parameters: 
     let request = match action.as_str() {
         "read" => client.client.get(endpoint(&client, "/v1/plan-assistant")?),
         "preview" => client.client.post(endpoint(&client, "/v1/plan-assistant/preview")?).json(&parameters),
+        "suggest_tools" => client.client.post(endpoint(&client, "/v1/plan-assistant/suggest-tools")?).json(&parameters),
         "discard" => client.client.post(endpoint(&client, "/v1/plan-assistant/discard")?).json(&serde_json::json!({})),
         _ => return Err("Ação inválida.".into()),
     };

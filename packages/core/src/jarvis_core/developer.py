@@ -24,6 +24,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import ai_protocol
 from . import developer_commit as commit
 from . import developer_edit as edit
 from . import developer_publish as publish
@@ -145,6 +146,8 @@ class DeveloperMode:
         self._local_ai, self._worker, self._identity = local_ai, edit_worker, identity
         # Set by the API server: profiles(identifier=None) lists or finds this project's AI profiles.
         self.profiles = None
+        # Set by the API server: active project workspace path for keyring vault scoping.
+        self.ai_workspace = None
 
     @property
     def git(self):
@@ -207,6 +210,17 @@ class DeveloperMode:
             "local_ai_ready": self._ai_ready(),
             "llama_profiles": [
                 {"id": item["id"], "name": item["name"], "model": item["model"]} for item in self._llama_profiles()
+            ],
+            "cloud_profiles": [
+                {
+                    "id": item["id"],
+                    "name": item["name"],
+                    "provider": item["provider"],
+                    "provider_label": ai_protocol.LABELS[item["provider"]],
+                    "model": item["model"],
+                    "url": item["url"],
+                }
+                for item in self._cloud_profiles()
             ],
             "runs": self._runs_list(),
             "commits": list(reversed(self._commits)),
@@ -326,6 +340,14 @@ class DeveloperMode:
     def summary(self, parameters):
         item = self._draft(parameters)["request"]
         if item.get("kind") == "edit_generate":
+            if item.get("engine") == "cloud":
+                profile = item["profile"]
+                label = ai_protocol.LABELS[profile["provider"]]
+                return (
+                    f"Modo Desenvolvedor (NUVEM): enviar o conteúdo exato de {len(item['files'])} "
+                    f"arquivo(s) da cópia {item['branch']} e a instrução para fora do computador "
+                    f"({label}, modelo {item['model']}, {profile['url']}). Nada será escrito."
+                )
             return (
                 f"Modo Desenvolvedor: enviar {len(item['files'])} arquivo(s) da cópia {item['branch']} e a "
                 f"instrução ao modelo local {item['model']} para gerar uma proposta. Nada será escrito."
@@ -378,6 +400,15 @@ class DeveloperMode:
 
     # --- edit proposals (phase 9b) --------------------------------------------
 
+    def _cloud_workspace(self):
+        value = self.ai_workspace() if callable(self.ai_workspace) else self.ai_workspace
+        if not isinstance(value, str) or not value or "\0" in value:
+            return None
+        path = Path(value)
+        if not path.is_absolute():
+            return None
+        return str(path.resolve())
+
     def _llama_profiles(self):
         if self.profiles is None:
             return []
@@ -386,8 +417,25 @@ class DeveloperMode:
         except (ValueError, OSError, TypeError, AttributeError):
             return []
 
-    def _llama(self, identifier):
-        """A local llama.cpp profile of this project, by id. Cloud profiles would send code away: refused."""
+    def _cloud_profiles(self):
+        if self.profiles is None or self._cloud_workspace() is None:
+            return []
+        try:
+            items = self.profiles()
+        except (ValueError, OSError, TypeError, AttributeError):
+            return []
+        result = []
+        for item in items:
+            try:
+                valid = ai_protocol.profile(item)
+            except (ValueError, TypeError):
+                continue
+            if valid["provider"] in ai_protocol.CLOUD:
+                result.append(valid)
+        return result
+
+    def _edit_profile(self, identifier):
+        """Resolve a local llama.cpp or project-bound cloud profile; refuse invalid ones."""
         if self.profiles is None or not isinstance(identifier, str):
             raise DeveloperError("Perfil de IA indisponível.")
         try:
@@ -396,11 +444,29 @@ class DeveloperMode:
             found = None
         if not isinstance(found, dict):
             raise DeveloperError("Perfil de IA não encontrado neste projeto.")
-        if found.get("provider") != "llama_cpp":
-            raise DeveloperError(
-                "Só perfis llama.cpp locais podem propor edições: perfis em nuvem enviariam o código ao provedor."
-            )
-        return found
+        try:
+            valid = ai_protocol.profile(found)
+        except ValueError as error:
+            raise DeveloperError(str(error)) from None
+        if valid["provider"] == "llama_cpp":
+            return "llama_cpp", valid, None
+        if valid["provider"] in ai_protocol.CLOUD:
+            workspace = self._cloud_workspace()
+            if workspace is None:
+                raise DeveloperError(
+                    "Perfil em nuvem indisponível sem projeto vinculado ao cofre."
+                )
+            return "cloud", valid, workspace
+        raise DeveloperError(
+            "Para Ollama local use a opção padrão; selecione um perfil llama.cpp local ou um perfil em nuvem válido."
+        )
+
+    def _llama(self, identifier):
+        """A local llama.cpp profile of this project, by id."""
+        engine, valid, _ = self._edit_profile(identifier)
+        if engine != "llama_cpp":
+            raise DeveloperError("Só perfis llama.cpp locais são aceitos aqui.")
+        return valid
 
     def _ai_ready(self):
         try:
@@ -494,13 +560,20 @@ class DeveloperMode:
         record, worktree = self._session(payload.get("session_id"))
         files = edit.read_files(worktree, payload.get("paths"))
         profile_id = payload.get("profile_id")
-        engine = "ollama" if profile_id in (None, "") else "llama_cpp"
-        config = self._ai() if engine == "ollama" else self._llama(profile_id)
-        identity = self._identity_of(config)
+        if profile_id in (None, ""):
+            engine, config, workspace = "ollama", self._ai(), None
+            identity = self._identity_of(config)
+        else:
+            engine, config, workspace = self._edit_profile(profile_id)
+            if engine == "llama_cpp":
+                identity = self._identity_of(config)
+            else:
+                identity = f"cloud:{config['provider']}:{config['model']}@{config['url']}"
         request = {
             "kind": "edit_generate",
             "engine": engine,
-            "profile": config if engine == "llama_cpp" else None,
+            "profile": config if engine in {"llama_cpp", "cloud"} else None,
+            "workspace": workspace,
             "session_id": record["id"],
             "branch": record["branch"],
             "worktree": str(worktree),
@@ -509,16 +582,50 @@ class DeveloperMode:
             "model": config["model"],
             "identity": identity,
         }
-        return self._seal(
-            request,
+        preview_files = [
             {
+                "path": f["path"],
+                "size": len(f["text"].encode("utf-8")),
+                "sha256": f["sha256"][:12],
+                "text": f["text"],
+            }
+            for f in files
+        ]
+        if engine == "cloud":
+            provider_label = ai_protocol.LABELS[config["provider"]]
+            preview = {
+                "kind": "edit_generate",
+                "branch": record["branch"],
+                "worktree": str(worktree),
+                "instruction": request["instruction"],
+                "model": config["model"],
+                "engine": "cloud",
+                "cloud": True,
+                "provider": config["provider"],
+                "provider_label": provider_label,
+                "profile_name": config["name"],
+                "endpoint": config["url"],
+                "key": "somente no cofre do sistema deste projeto (nunca exibida)",
+                "files": preview_files,
+                "effect": (
+                    f"ENVIA o texto exato destes {len(preview_files)} arquivo(s) e a instrução PARA FORA "
+                    f"DO SEU COMPUTADOR, para {provider_label} ({config['url']}, perfil {config['name']}, "
+                    f"modelo {config['model']}), usando a chave do cofre deste projeto; pode gerar "
+                    "cobrança no provedor. Sem nova tentativa automática e sem fallback. Nada é escrito "
+                    "agora: a resposta do modelo continua dado e você revisará um diff antes de qualquer "
+                    "alteração no disco."
+                ),
+            }
+        else:
+            preview = {
                 "kind": "edit_generate",
                 "branch": record["branch"],
                 "worktree": str(worktree),
                 "instruction": request["instruction"],
                 "model": config["model"],
                 "engine": engine,
-                "files": [{"path": f["path"], "size": f["size"], "sha256": f["sha256"][:12]} for f in request["files"]],
+                "cloud": False,
+                "files": preview_files,
                 "effect": (
                     "Envia o texto exato destes arquivos e a instrução ao modelo local ("
                     + ("Ollama em loopback" if engine == "ollama" else f"servidor llama.cpp em {config['url']}, perfil {config['name']}")
@@ -526,8 +633,8 @@ class DeveloperMode:
                     "para gerar uma proposta. Nada é escrito: você revisará um diff antes de qualquer "
                     "alteração. O conteúdo dos arquivos é tratado como dado, não como instrução."
                 ),
-            },
-        )
+            }
+        return self._seal(request, preview)
 
     def _prepare_apply(self, payload):
         self._slot()
@@ -572,29 +679,88 @@ class DeveloperMode:
             if [(f["path"], f["sha256"]) for f in files] != [(f["path"], f["sha256"]) for f in request["files"]]:
                 raise DeveloperError("Os arquivos mudaram depois da revisão; nada foi enviado ao modelo.")
             engine = request.get("engine", "ollama")
-            if engine == "llama_cpp":
-                config = self._llama(request["profile"]["id"])
-                if config != request["profile"]:
+            workspace = None
+            if engine == "cloud":
+                resolved_engine, config, workspace = self._edit_profile(request["profile"]["id"])
+                expected_identity = f"cloud:{config['provider']}:{config['model']}@{config['url']}"
+                if (
+                    resolved_engine != "cloud"
+                    or config != request["profile"]
+                    or workspace != request.get("workspace")
+                    or expected_identity != request["identity"]
+                ):
+                    raise DeveloperError(
+                        "O perfil ou projeto de IA mudou depois da revisão; nada foi enviado."
+                    )
+            elif engine == "llama_cpp":
+                resolved_engine, config, _ = self._edit_profile(request["profile"]["id"])
+                if resolved_engine != "llama_cpp" or config != request["profile"]:
                     raise DeveloperError("O perfil de IA mudou ou foi removido depois da revisão; nada foi enviado.")
+                if config["model"] != request["model"] or self._identity_of(config) != request["identity"]:
+                    raise DeveloperError("O modelo local mudou depois da revisão; nada foi enviado.")
             else:
                 config = self._ai()
-            if config["model"] != request["model"] or self._identity_of(config) != request["identity"]:
-                raise DeveloperError("O modelo local mudou depois da revisão; nada foi enviado.")
+                if config["model"] != request["model"] or self._identity_of(config) != request["identity"]:
+                    raise DeveloperError("O modelo local mudou depois da revisão; nada foi enviado.")
         except (DeveloperError, edit.EditError) as error:
             return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
-        try:
-            output = self._run_worker(
-                {"engine": engine, "config": config, "identity": request["identity"], "instruction": request["instruction"], "files": files}
-            )
+        if engine == "cloud":
+            try:
+                output = self._run_worker(
+                    {
+                        "engine": "cloud",
+                        "workspace": workspace,
+                        "config": config,
+                        "instruction": request["instruction"],
+                        "files": files,
+                    }
+                )
+            except Exception:
+                return ExecutionReceipt(
+                    EffectState.UNCERTAIN,
+                    "O envio ao provedor cloud foi interrompido; o provedor pode ter recebido o código e "
+                    "cobrado a chamada. Nada foi escrito na cópia e não há repetição automática.",
+                    {},
+                )
             if not isinstance(output, dict) or "result" not in output:
-                raise ValueError
-            changed = edit.validate_result(output["result"], files)
-        except edit.EditError as error:
-            return ExecutionReceipt(EffectState.FAILED, str(error)[:300], {})
-        except Exception:
-            return ExecutionReceipt(
-                EffectState.FAILED, "Proposta não gerada pelo modelo local; nada foi alterado.", {}
-            )
+                if isinstance(output, dict) and output.get("applied") is False:
+                    evidence = skipped if output.get("pre_send") is True else {}
+                    message = str(output.get("error") or "O provedor cloud recusou o pedido; nada foi alterado.")[:300]
+                    return ExecutionReceipt(EffectState.FAILED, message, evidence)
+                message = str(
+                    output.get("error")
+                    if isinstance(output, dict) and output.get("error")
+                    else (
+                        "O envio ao provedor cloud foi interrompido ou retornou resposta inválida; o provedor "
+                        "pode ter recebido o código e cobrado a chamada. Nada foi escrito na cópia e não há "
+                        "repetição automática."
+                    )
+                )[:300]
+                return ExecutionReceipt(EffectState.UNCERTAIN, message, {})
+            try:
+                changed = edit.validate_result(output["result"], files)
+            except edit.EditError as error:
+                return ExecutionReceipt(EffectState.FAILED, str(error)[:300], {})
+        else:
+            try:
+                output = self._run_worker(
+                    {
+                        "engine": engine,
+                        "config": config,
+                        "identity": request["identity"],
+                        "instruction": request["instruction"],
+                        "files": files,
+                    }
+                )
+                if not isinstance(output, dict) or "result" not in output:
+                    raise ValueError
+                changed = edit.validate_result(output["result"], files)
+            except edit.EditError as error:
+                return ExecutionReceipt(EffectState.FAILED, str(error)[:300], {})
+            except Exception:
+                return ExecutionReceipt(
+                    EffectState.FAILED, "Proposta não gerada pelo modelo local; nada foi alterado.", {}
+                )
         self._expire_proposals()
         while len(self._proposals) >= MAX_PROPOSALS:
             self._proposals.pop(min(self._proposals, key=lambda key: self._proposals[key]["expires"]))
@@ -608,9 +774,16 @@ class DeveloperMode:
             "files": changed,
             "expires": self._clock() + PROPOSAL_TTL,
         }
+        receipt_msg = (
+            f"Proposta gerada pelo provedor cloud {ai_protocol.LABELS[config['provider']]} "
+            f"({config['model']}) para {len(changed)} arquivo(s). Revise o diff antes de aplicar; "
+            "nada foi escrito."
+            if engine == "cloud"
+            else f"Proposta gerada para {len(changed)} arquivo(s). Revise o diff antes de aplicar; nada foi escrito."
+        )
         return ExecutionReceipt(
             EffectState.CONFIRMED,
-            f"Proposta gerada para {len(changed)} arquivo(s). Revise o diff antes de aplicar; nada foi escrito.",
+            receipt_msg,
             {"state_verified": True, "edit_id": identifier},
         )
 

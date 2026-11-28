@@ -97,6 +97,30 @@ Teste: salve uma transcrição com tarefa, responsável, data ISO, decisão e d�
 extraia sugestões, revise e confirme uma de cada vez. Confira Tarefas e o caderno
 do projeto. Reinicie e verifique que os itens continuam registrados e desabilitados.
 
+## Perfis de IA locais e nuvem revisada em reuniões
+
+Em **Reuniões do projeto**, ao selecionar uma reunião salva, é possível escolher em
+**Modelo para ata e sugestões** entre:
+
+- **Ollama local** configurado em Sistema → IA local (padrão; nunca troca para nuvem automaticamente);
+- **Perfis locais do projeto** (`ollama` e servidor `llama.cpp` em loopback cadastrados em Sistema → Provedores de IA);
+- **Perfis em nuvem do projeto** (**OpenAI** e **NVIDIA NIM**), somente quando escolhidos explicitamente.
+
+Antes de confirmar `draft` ou `suggest` com um perfil cloud:
+
+- o aplicativo exibe um alerta de envio para fora do computador, a URL HTTPS fixa do provedor,
+  a contagem de caracteres e trechos e a transcrição completa a ser enviada;
+- a chave de API do projeto só é lida do cofre do sistema dentro do subprocesso isolado `meeting_worker`,
+  nunca no frontend nem na lista de perfis;
+- transcrição ou perfil alterados entre a preparação e a confirmação invalidam a proposta;
+- interrupção, limite de tamanho ou resposta sem citação verificável após envio ao provedor
+  geram recibo `uncertain` e preservam a transcrição, a ata anterior e `.draft-progress`
+  (que vincula a assinatura também ao perfil escolhido), **sem fallback para Ollama local nem repetição automática**.
+
+Teste offline adicional: validar rascunho/sugestões com `llama_cpp`, retomada e invalidação de
+`.draft-progress` ao trocar de perfil, recusa sem `ai_workspace` e classificação `failed` vs
+`uncertain` em `test_meeting_profiles.py` (provedores e cofre reais ainda não validados).
+
 ## Acompanhar encaminhamentos
 
 Ao selecionar uma reunião salva, **Acompanhamento dos encaminhamentos** mostra as

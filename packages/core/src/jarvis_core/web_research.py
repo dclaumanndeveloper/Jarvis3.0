@@ -8,9 +8,11 @@ import sys
 import time
 from collections import deque
 from copy import deepcopy
+from pathlib import Path
 from threading import Event, RLock, Thread
 from urllib.parse import urlsplit
 
+from . import ai_protocol
 from .capabilities import CapabilityState, CapabilityStatus
 from .local_ai_settings import LocalAISettings
 from .ollama import OllamaClient
@@ -75,6 +77,8 @@ class WebResearch:
         self.local_ai, self.synthesis_worker = local_ai, synthesis_worker
         # Set by the API server: profiles(identifier=None) lists or finds this project's AI profiles.
         self.profiles = None
+        # Set by the API server: active project workspace path for keyring vault scoping.
+        self.ai_workspace = None
         self._sources, self._synthesis = {}, None
         self._lock, self._cancel, self._pending, self._receipts = RLock(), Event(), {}, deque()
         self._busy, self._closed, self._thread = False, False, None
@@ -141,17 +145,19 @@ class WebResearch:
         self._publish_synthesis(state is CapabilityState.READY)
 
     def _publish_synthesis(self, research_ready):
-        """Synthesis is ready with an enabled Ollama or at least one local llama.cpp profile."""
-        try:
-            configured = research_ready and (self._ai()["enabled"] or bool(self.llama_profiles()))
-        except (OSError, ValueError, TypeError):
-            configured = research_ready and bool(self.llama_profiles())
+        """Synthesis is ready with Ollama, a local profile, or a linked cloud profile."""
+        configured = research_ready and (
+            self._ollama_enabled()
+            or bool(self.llama_profiles())
+            or bool(self.ollama_profiles())
+            or bool(self.cloud_profiles())
+        )
         self.capabilities.publish(
             CapabilityStatus(
                 "research_synthesis",
                 CapabilityState.READY if configured else CapabilityState.DISABLED,
-                "Síntese exige fontes lidas, pesquisa habilitada, IA local (Ollama ou perfil "
-                "llama.cpp) configurada e confirmação separada.",
+                "Síntese exige fontes lidas, pesquisa habilitada, modelo ou perfil de IA "
+                "configurado e confirmação separada.",
             )
         )
 
@@ -160,16 +166,53 @@ class WebResearch:
             raise ValueError("Configure e habilite o Ollama em Sistema → IA local.")
         return LocalAISettings.validate(self.local_ai.snapshot())
 
-    def llama_profiles(self):
-        """Local llama.cpp profiles of this project; cloud profiles would send the texts away."""
+    def _ollama_enabled(self) -> bool:
+        try:
+            return bool(self._ai()["enabled"])
+        except (OSError, ValueError, TypeError):
+            return False
+
+    def _cloud_workspace(self):
+        value = self.ai_workspace() if callable(self.ai_workspace) else self.ai_workspace
+        if not isinstance(value, str) or not value or "\0" in value:
+            return None
+        path = Path(value)
+        if not path.is_absolute():
+            return None
+        return str(path.resolve())
+
+    def _validated_profiles(self, providers):
         if self.profiles is None:
             return []
         try:
-            return [item for item in self.profiles() if item.get("provider") == "llama_cpp"]
+            items = self.profiles()
         except (ValueError, OSError, TypeError, AttributeError):
             return []
+        result = []
+        for item in items:
+            try:
+                valid = ai_protocol.profile(item)
+            except (ValueError, TypeError):
+                continue
+            if valid["provider"] in providers:
+                result.append(valid)
+        return result
 
-    def _llama(self, identifier):
+    def llama_profiles(self):
+        """Local llama.cpp profiles of this project."""
+        return self._validated_profiles({"llama_cpp"})
+
+    def ollama_profiles(self):
+        """Local loopback Ollama profiles of this project."""
+        return self._validated_profiles({"ollama"})
+
+    def cloud_profiles(self):
+        """Project-bound cloud profiles; empty unless project keyring workspace is linked."""
+        if self._cloud_workspace() is None:
+            return []
+        return self._validated_profiles(set(ai_protocol.CLOUD))
+
+    def _resolve_profile(self, identifier):
         if self.profiles is None or not isinstance(identifier, str):
             raise ValueError("Perfil de IA indisponível.")
         try:
@@ -178,18 +221,33 @@ class WebResearch:
             found = None
         if not isinstance(found, dict):
             raise ValueError("Perfil de IA não encontrado neste projeto.")
-        if found.get("provider") != "llama_cpp":
-            raise ValueError(
-                "Só perfis llama.cpp locais podem sintetizar: perfis em nuvem enviariam os "
-                "textos ao provedor."
-            )
-        return found
+        valid = ai_protocol.profile(found)
+        if valid["provider"] == "llama_cpp":
+            return "llama_cpp", valid, None
+        if valid["provider"] == "ollama":
+            return "ollama_profile", valid, None
+        workspace = self._cloud_workspace()
+        if workspace is None:
+            raise ValueError("Perfil em nuvem indisponível sem projeto vinculado ao cofre.")
+        return "cloud", valid, workspace
+
+    def _llama(self, identifier):
+        engine, valid, _ = self._resolve_profile(identifier)
+        if engine != "llama_cpp":
+            raise ValueError("Só perfis llama.cpp locais são aceitos aqui.")
+        return valid
 
     def _engine_config(self, value):
-        """The live config an item was reviewed against: Ollama settings or a llama.cpp profile."""
-        if value.get("engine") == "llama_cpp":
-            return self._llama(value["config"]["id"])
-        return self._ai()
+        """The live config an item was reviewed against: Ollama settings or a project profile."""
+        engine = value.get("engine", "ollama")
+        if engine == "ollama":
+            return self._ai()
+        resolved_engine, valid, workspace = self._resolve_profile(value["config"]["id"])
+        if resolved_engine != engine:
+            raise ValueError("Perfil de IA alterado.")
+        if engine == "cloud" and workspace != value.get("workspace"):
+            raise ValueError("Projeto vinculado ao cofre mudou.")
+        return valid
 
     def _llama_identity(self, config):
         from . import edit_model
@@ -212,9 +270,25 @@ class WebResearch:
             return {
                 **deepcopy(self._state),
                 "busy": self._busy,
+                "local_ai_ready": self._ollama_enabled(),
                 "llama_profiles": [
                     {"id": item["id"], "name": item["name"], "model": item["model"]}
                     for item in self.llama_profiles()
+                ],
+                "ollama_profiles": [
+                    {"id": item["id"], "name": item["name"], "model": item["model"]}
+                    for item in self.ollama_profiles()
+                ],
+                "cloud_profiles": [
+                    {
+                        "id": item["id"],
+                        "name": item["name"],
+                        "provider": item["provider"],
+                        "provider_label": ai_protocol.LABELS[item["provider"]],
+                        "model": item["model"],
+                        "url": item["url"],
+                    }
+                    for item in self.cloud_profiles()
                 ],
                 "settings": settings,
                 "configuration_error": error,
@@ -323,11 +397,13 @@ class WebResearch:
                 if criteria is not None
                 else "Selecione de uma a três fontes lidas e uma pergunta até 1.000 caracteres."
             )
-        engine = "ollama" if profile_id in (None, "") else "llama_cpp"
+        if profile_id in (None, ""):
+            engine, config, workspace = "ollama", self._ai(), None
+        else:
+            engine, config, workspace = self._resolve_profile(profile_id)
         settings = self.settings()
-        config = self._ai() if engine == "ollama" else self._llama(profile_id)
         if not settings["enabled"] or not config.get("enabled", True):
-            raise ValueError("Habilite pesquisa e IA local antes de revisar a síntese.")
+            raise ValueError("Habilite pesquisa e configure um modelo antes de revisar a síntese.")
         with self._lock:
             self._expire()
             if self._busy or self._closed or len(self._pending) >= 2:
@@ -350,11 +426,21 @@ class WebResearch:
                 }
                 for index, identifier in enumerate(source_ids)
             ]
-        identity = (
-            OllamaClient(config["url"], config["model"], timeout_s=5).text_identity()
-            if engine == "ollama"
-            else self._llama_identity(config)
-        )
+        if engine in {"ollama", "ollama_profile"}:
+            identity = OllamaClient(config["url"], config["model"], timeout_s=5).text_identity()
+        elif engine == "llama_cpp":
+            identity = self._llama_identity(config)
+        else:
+            identity = {
+                "name": config["model"],
+                "digest": digest(
+                    {
+                        "provider": config["provider"],
+                        "model": config["model"],
+                        "url": config["url"],
+                    }
+                ),
+            }
         value = {
             "kind": "synthesize",
             "engine": engine,
@@ -364,12 +450,13 @@ class WebResearch:
             "config": config,
             "identity": identity,
             "settings": settings,
+            **({"workspace": workspace} if engine == "cloud" else {}),
         }
         with self._lock:
             if (
                 self._closed
                 or self._busy
-                or self._engine_config({"engine": engine, "config": config}) != config
+                or self._engine_config(value) != config
                 or self.settings() != settings
             ):
                 raise ValueError("Configuração mudou durante a revisão.")
@@ -379,7 +466,7 @@ class WebResearch:
                 "hash": signature,
                 "expires": time.monotonic() + 300,
             }
-            return {
+            preview = {
                 "request_id": identifier,
                 "payload_hash": signature,
                 "kind": "synthesize",
@@ -388,10 +475,26 @@ class WebResearch:
                 "criteria": deepcopy(criteria),
                 "destination": config["url"],
                 "engine": engine,
-                "profile_name": config["name"] if engine == "llama_cpp" else None,
+                "cloud": engine == "cloud",
+                "profile_name": config["name"] if engine != "ollama" else None,
                 "identity": identity,
                 "expires_in": 300,
             }
+            if engine == "cloud":
+                label = ai_protocol.LABELS[config["provider"]]
+                preview.update(
+                    provider=config["provider"],
+                    provider_label=label,
+                    key="somente no cofre do sistema deste projeto (nunca exibida)",
+                    effect=(
+                        f"ENVIA os textos selecionados (até 6.000 caracteres por fonte) e a pergunta "
+                        f"PARA FORA DO SEU COMPUTADOR, para {label} ({config['url']}, perfil "
+                        f"{config['name']}, modelo {config['model']}), usando a chave do cofre "
+                        "deste projeto; pode gerar cobrança no provedor. Sem nova tentativa "
+                        "automática e sem fallback."
+                    ),
+                )
+            return preview
 
     def summary(self, action, parameters):
         if action == "save":
@@ -410,22 +513,35 @@ class WebResearch:
             if action == "synthesize":
                 if item["kind"] != "synthesize":
                     raise ValueError("Prévia de síntese ausente.")
-                target = (
-                    "ao Ollama local"
-                    if item.get("engine", "ollama") == "ollama"
-                    else f"ao servidor llama.cpp local (perfil {item['config']['name']})"
-                )
+                engine = item.get("engine", "ollama")
+                if engine == "cloud":
+                    label = ai_protocol.LABELS[item["config"]["provider"]]
+                    target = (
+                        f"PARA FORA DO COMPUTADOR ao provedor cloud {label} "
+                        f"(perfil {item['config']['name']}, modelo {item['config']['model']}, "
+                        f"{item['config']['url']})"
+                    )
+                    tail = " Pode gerar cobrança; sem retry ou fallback."
+                elif engine == "llama_cpp":
+                    target = f"ao servidor llama.cpp local (perfil {item['config']['name']})"
+                    tail = ""
+                elif engine == "ollama_profile":
+                    target = f"ao Ollama local (perfil {item['config']['name']})"
+                    tail = ""
+                else:
+                    target = "ao Ollama local"
+                    tail = ""
                 if item.get("criteria") is not None:
                     return (
                         "Enviar somente o objetivo, os critérios e os textos selecionados/revisados "
                         f"{target} para uma tabela comparativa, sem ferramentas. Valores com "
                         "citação literal não comprovam fatos nem preços vigentes; a recomendação é "
-                        "opinião. Não buscar outras fontes."
+                        f"opinião. Não buscar outras fontes.{tail}"
                     )
                 return (
                     f"Enviar somente a pergunta e os textos selecionados/revisados {target}, "
                     "sem ferramentas. Validar citações não comprova interpretação ou fatos. "
-                    "Não buscar outras fontes."
+                    f"Não buscar outras fontes.{tail}"
                 )
             if item["kind"] == "synthesize":
                 raise ValueError("Prévia não é de leitura externa.")
@@ -509,13 +625,13 @@ class WebResearch:
             attempted = True
             synthesis = item["kind"] == "synthesize"
             if synthesis:
-                output = self.synthesis_worker(
-                    {
-                        key: item[key]
-                        for key in ("engine", "config", "identity", "question", "sources", "criteria")
-                    },
-                    cancel,
-                )
+                worker_request = {
+                    key: item[key]
+                    for key in ("engine", "config", "identity", "question", "sources", "criteria")
+                }
+                if item.get("engine") == "cloud":
+                    worker_request["workspace"] = item["workspace"]
+                output = self.synthesis_worker(worker_request, cancel)
             else:
                 output = self.worker(
                     {key: item[key] for key in ("kind", "value", "endpoint")}, cancel
@@ -543,6 +659,12 @@ class WebResearch:
                         "sources": deepcopy(item["sources"]),
                         "question": item["question"],
                         "identity": item["identity"],
+                        "cloud": item.get("engine") == "cloud",
+                        **(
+                            {"provider_label": ai_protocol.LABELS[item["config"]["provider"]]}
+                            if item.get("engine") == "cloud"
+                            else {}
+                        ),
                     }
                 elif output["result"].get("kind") == "read":
                     for source in output["result"]["sources"]:
@@ -583,15 +705,32 @@ class WebResearch:
                     )
                 )
         except Exception:
-            sent = attempted and (not isinstance(output, dict) or output.get("sent") is not False)
-            message = (
-                "Consulta cancelada/interrompida; o destino pode ter recebido a solicitação. "
-                "Não há repetição automática."
-                if sent
-                else "Nenhuma solicitação enviada ao destino."
-            )
-            if isinstance(output, dict) and isinstance(output.get("error"), str):
-                message += " " + output["error"][:300]
+            if (
+                isinstance(output, dict)
+                and output.get("applied") is False
+                and output.get("pre_send") in {True, False}
+                and not cancel.is_set()
+            ):
+                pre_send = output.get("pre_send") is True
+                receipt_state = EffectState.FAILED
+                evidence = {"execution_skipped": True} if pre_send else {}
+                message = (
+                    output.get("error")[:300]
+                    if isinstance(output.get("error"), str)
+                    else "Pedido recusado antes de concluir; sem fallback."
+                )
+            else:
+                sent = attempted and (not isinstance(output, dict) or output.get("sent") is not False)
+                receipt_state = EffectState.UNCERTAIN if sent else EffectState.FAILED
+                evidence = {} if sent else {"execution_skipped": True}
+                message = (
+                    "Consulta cancelada/interrompida; o destino pode ter recebido a solicitação. "
+                    "Não há repetição automática."
+                    if sent
+                    else "Nenhuma solicitação enviada ao destino."
+                )
+                if isinstance(output, dict) and isinstance(output.get("error"), str):
+                    message += " " + output["error"][:300]
             with self._lock:
                 self._state = {
                     "state": "cancelled" if cancel.is_set() else "failed",
@@ -603,9 +742,9 @@ class WebResearch:
                     (
                         "Pesquisa externa: trabalho encerrado",
                         ExecutionReceipt(
-                            EffectState.UNCERTAIN if sent else EffectState.FAILED,
+                            receipt_state,
                             message,
-                            {} if sent else {"execution_skipped": True},
+                            evidence,
                         ),
                     )
                 )

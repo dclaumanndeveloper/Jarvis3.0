@@ -88,9 +88,14 @@ ficam em RAM; o navegador, sistema operacional e Ollama são fronteiras separada
 podendo manter buffers/logs/cache. Memória não é apagada criptograficamente.
 
 O cliente só chama HTTP loopback sem proxy/redirect e recusa nomes cloud e
-metadados `remote_host`/`remote_model`. Isto pressupõe um Ollama local confiável:
-um serviço modificado que oculta encaminhamento externo está fora da garantia.
-Não há cloud provider nem envio direto da imagem à internet pelo Jarvis.
+metadados `remote_host`/`remote_model`. Isto pressupõe um Ollama ou `llama.cpp`
+local confiável: um serviço modificado que oculta encaminhamento externo está fora
+da garantia. Além da configuração padrão em `vision.json` (exigida como chave de
+ativação opt-in), o painel aceita **perfis locais** do projeto (`ollama` e
+`llama_cpp` em loopback via `/v1/chat/completions` multimodal com `image_url`), e
+**recusa incondicionalmente todos os perfis em nuvem** (`openai`, `nvidia`) para
+que quadros da câmera, tela ou arquivos não saiam do computador. Não há envio
+direto da imagem à internet pelo Jarvis.
 
 Arquivo inválido/symlink é preservado e degrada só visão. Restauração descarta
 prévias/aprovações/resultados, não retoma inferência e não restaura pesos do Ollama.

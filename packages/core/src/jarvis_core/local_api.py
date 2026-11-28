@@ -101,7 +101,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -123,18 +123,27 @@ class LocalApiServer:
         self._mcp = mcp
         self._plans = plans
         self._planner = planner
+        if planner is not None:
+            planner.profiles = self._ai_profile_lookup
+            planner.ai_workspace = self._ai_workspace_lookup
         self._semantic = semantic
+        if semantic is not None:
+            semantic.profiles = self._ai_profile_lookup
         self._agenda = agenda
         self._vision = vision
+        if vision is not None:
+            vision.profiles = self._ai_profile_lookup
         self._research = research
         if research is not None:
             research.profiles = self._ai_profile_lookup
+            research.ai_workspace = self._ai_workspace_lookup
         self._page_monitors = page_monitors
         self._calendars = calendars
         self._telegram = telegram
         self._developer = developer
         if developer is not None:
             developer.profiles = self._ai_profile_lookup
+            developer.ai_workspace = self._ai_workspace_lookup
         self._plugins = plugins
         self._geo = geo
         self._identity = identity
@@ -142,6 +151,10 @@ class LocalApiServer:
         self._llama_server = llama_server
         self._screen_time = screen_time
         self._ai_providers = ai_providers
+        self._meetings = meetings
+        if meetings is not None:
+            meetings.profiles = self._ai_profile_lookup
+            meetings.ai_workspace = self._ai_workspace_lookup
         self._commands = commands
         self._command_requests = {}
         self._host = host
@@ -184,6 +197,24 @@ class LocalApiServer:
         if identifier is None:
             return [dict(item) for item in profiles]
         return next((dict(item) for item in profiles if item["id"] == identifier), None)
+
+    def _ai_workspace_lookup(self):
+        """Active project workspace for project-scoped AI keyring lookup; read on demand."""
+        if self._ai_providers is None:
+            return None
+        return getattr(self._ai_providers, "workspace", None)
+
+    def _meetings_service(self):
+        if self._meetings is not None:
+            return self._meetings
+        if self._backups is None:
+            return None
+        return Meetings(
+            self._backups.data_dir / "meetings",
+            self._local_ai,
+            profiles=self._ai_profile_lookup,
+            ai_workspace=self._ai_workspace_lookup,
+        )
 
     def start(self) -> None:
         if self._server is not None:
@@ -500,6 +531,17 @@ class LocalApiServer:
                     if outer._calendars is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "calendars_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._calendars.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "calendar_project_changed"})
                     return self._json(HTTPStatus.OK, outer._calendars.status())
+                if route.path == "/v1/calendars/reconcile":
+                    if outer._calendars is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "calendars_unavailable"})
+                    if outer._agenda is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "agenda_unavailable"})
+                    params = parse_qs(route.query)
+                    if params.get("project_id") != [outer._calendars.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "calendar_project_changed"})
+                    provider, snapshot_id = params.get("provider", [""])[0], params.get("snapshot_id", [""])[0]
+                    try:
+                        local_items = outer._agenda.snapshot()["items"]
+                        return self._json(HTTPStatus.OK, outer._calendars.reconcile(provider, snapshot_id, local_items))
+                    except (OSError, ValueError, TypeError, KeyError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_calendar_reconcile", "message": "Reconciliação indisponível. Confirme uma consulta válida e verifique a agenda local."})
                 if route.path == "/v1/research":
                     if outer._research is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "research_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._research.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "research_project_changed"})
@@ -564,10 +606,11 @@ class LocalApiServer:
                     except (ValueError, OSError, KeyError, TypeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_productivity_data"})
                 if route.path == "/v1/meetings":
-                    if outer._backups is None:
+                    service = outer._meetings_service()
+                    if service is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "meetings_unavailable"})
                     try:
-                        return self._json(HTTPStatus.OK, {"meetings": Meetings(outer._backups.data_dir / "meetings", outer._local_ai).list()})
+                        return self._json(HTTPStatus.OK, {"meetings": service.list(), **service.profile_options()})
                     except (ValueError, OSError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_meeting"})
                 if route.path == "/v1/productivity":
@@ -619,6 +662,12 @@ class LocalApiServer:
                     # Reviews, AI proposals, test runs and approvals never outlive the project they were made in.
                     for spec in REVIEWED:
                         outer._reset_reviewed(spec)
+                    if outer._ai_providers is not None:
+                        outer._ai_providers.discard()
+                    for identifier, request in list(outer._note_requests.items()):
+                        if request.proposal.capability in {"meetings", "ai_providers", "planner"}:
+                            outer._note_requests.pop(identifier)
+                            outer._runtime.cancel_request(request)
                     return self._json(HTTPStatus.OK, {"id": project.id, "name": project.name})
                 if route.path == "/v1/backups":
                     if outer._ai_providers and outer._ai_providers.busy:
@@ -703,13 +752,28 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_calendar_review", "message": "Revisão indisponível. Confira conta, Client ID desktop, permissões, datas/fuso, limite e validade da consulta. Nenhuma repetição automática."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/ai-providers/preview", "/v1/ai-providers/proposals", "/v1/ai-providers/discard", "/v1/ai-providers/cancel"}:
+                if route.path in {"/v1/ai-providers/preview", "/v1/ai-providers/proposals", "/v1/ai-providers/discard", "/v1/ai-providers/cancel", "/v1/ai-providers/suggest-route"}:
                     payload = self._body()
                     if payload is None: return
                     service = outer._ai_providers
                     if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "ai_providers_unavailable"})
                     if payload.get("project_id") != service.project_id: return self._json(HTTPStatus.CONFLICT, {"error": "ai_project_changed"})
                     try:
+                        if route.path.endswith("/suggest-route"):
+                            from .ai_routing import suggest_route
+
+                            snap = service.snapshot()
+                            local_ready = bool(outer._local_ai and getattr(outer._local_ai, "value", {}).get("enabled"))
+                            return self._json(
+                                HTTPStatus.OK,
+                                suggest_route(
+                                    payload.get("task_kind", "chat"),
+                                    payload.get("text", ""),
+                                    snap["profiles"],
+                                    local_ai_ready=local_ready,
+                                    default_id=snap["default_id"],
+                                ),
+                            )
                         outer._expire_ai_reviews()
                         if route.path.endswith("/cancel"):
                             identifier = payload.get("job_id")
@@ -826,7 +890,7 @@ class LocalApiServer:
                         turn = outer._runtime.receive("Pesquisa externa revisada")
                         request = outer._runtime.request_approval(turn.id, ActionProposal("research_settings" if action == "save" else "research_synthesis" if action == "synthesize" else "research", action, parameters, summary))
                     except (OSError, ValueError, TypeError, KeyError, RuntimeError, RecursionError, OllamaError):
-                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_research_action", "message": "Revisão inválida/indisponível. Confira fontes lidas (não trechos de busca), seleção até três, pergunta, IA local/modelo instalado, HTTPS público e validade de cinco minutos."})
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_research_action", "message": "Revisão inválida/indisponível. Confira fontes lidas (não trechos de busca), seleção até três, pergunta, perfil ou modelo de IA, HTTPS público e validade de cinco minutos."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/vision/preview", "/v1/vision/proposals", "/v1/vision/models", "/v1/vision/discard"}:
@@ -842,7 +906,7 @@ class LocalApiServer:
                         if route.path.endswith("/models"):
                             return self._json(HTTPStatus.OK, {"models": outer._vision.models()})
                         if route.path.endswith("/preview"):
-                            return self._json(HTTPStatus.OK, outer._vision.preview(payload.get("png"), payload.get("prompt"), payload.get("source")))
+                            return self._json(HTTPStatus.OK, outer._vision.preview(payload.get("png"), payload.get("prompt"), payload.get("source"), payload.get("profile_id")))
                         from .vision import digest
                         action = payload.get("action")
                         if action == "save": parameters = {"settings": outer._vision.validate_settings(payload.get("settings")), "settings_hash": digest(outer._vision.settings())}
@@ -852,8 +916,9 @@ class LocalApiServer:
                         summary = outer._vision.summary(action, parameters)
                         turn = outer._runtime.receive("Visão local revisada")
                         request = outer._runtime.request_approval(turn.id, ActionProposal("vision" if action == "analyze" else "vision_settings", action, parameters, summary))
-                    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
-                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_vision_action", "message": "Visão indisponível ou revisão inválida. Confira preferências, modelo visual instalado e PNG até 768 × 768 / 512 KiB."})
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+                        message = str(exc)[:300] if isinstance(exc, ValueError) and not isinstance(exc, (KeyError, RuntimeError)) else ""
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_vision_action", "message": message or "Visão indisponível ou revisão inválida. Confira preferências, modelo visual instalado e PNG até 768 × 768 / 512 KiB."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/agenda/preview", "/v1/agenda/parse", "/v1/agenda/proposals", "/v1/agenda/discard"}:
@@ -893,7 +958,7 @@ class LocalApiServer:
                         if route.path.endswith("/preview"):
                             if outer._memory is None or outer._notes is None or outer._tasks is None: raise ValueError("Índice textual indisponível.")
                             outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
-                            return self._json(HTTPStatus.OK, outer._semantic.preview(payload.get("action"), payload.get("entry_ids") if payload.get("action") == "build" else payload.get("query")))
+                            return self._json(HTTPStatus.OK, outer._semantic.preview(payload.get("action"), payload.get("entry_ids") if payload.get("action") == "build" else payload.get("query"), payload.get("profile_id")))
                         from .semantic_memory import digest
                         action = payload.get("action")
                         if action == "save": parameters = {"settings": outer._semantic.validate_settings(payload.get("settings"))}
@@ -908,19 +973,21 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_semantic_action", "message": str(exc)[:400]})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/plan-assistant/preview", "/v1/plan-assistant/proposals", "/v1/plan-assistant/discard"}:
+                if route.path in {"/v1/plan-assistant/preview", "/v1/plan-assistant/proposals", "/v1/plan-assistant/discard", "/v1/plan-assistant/suggest-tools"}:
                     payload = self._body()
                     if not isinstance(payload, dict) or outer._planner is None:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "planner_unavailable"})
                     try:
+                        if route.path.endswith("/suggest-tools"):
+                            return self._json(HTTPStatus.OK, outer._planner.suggest_tools(payload.get("goal")))
                         if route.path.endswith("/preview"):
-                            return self._json(HTTPStatus.OK, outer._planner.preview(payload.get("goal"), payload.get("tools")))
+                            return self._json(HTTPStatus.OK, outer._planner.preview(payload.get("goal"), payload.get("tools"), payload.get("profile_id")))
                         if route.path.endswith("/discard"):
                             outer._planner.discard()
                             outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability != "planner"}
                             return self._json(HTTPStatus.OK, {"message": "Prévia/rascunho descartados; inferência em andamento pode continuar até retornar, sem executar ferramentas."})
                         summary = outer._planner.summary(payload.get("request_id"), payload.get("payload_hash"))
-                        turn = outer._runtime.receive("Solicitar rascunho de plano à IA local")
+                        turn = outer._runtime.receive("Solicitar rascunho de plano à IA")
                         request = outer._runtime.request_approval(turn.id, ActionProposal("planner", "generate", {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}, summary))
                     except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_planner_request", "message": str(exc)[:400]})
@@ -1057,19 +1124,31 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_meeting"})
                     try:
                         turn = outer._runtime.receive("Reunião local")
-                        summary = "Salvar a transcrição revisada no projeto atual." if payload["action"] == "save" else "Enviar a transcrição salva ao Ollama local para gerar um rascunho de ata."
-                        if payload["action"] == "suggest":
-                            summary = "Enviar toda a transcrição ao Ollama local para extrair sugestões; não criar tarefas ou decisões."
-                        elif payload["action"] == "apply":
+                        proposal_params = payload
+                        if payload["action"] == "save":
+                            summary = "Salvar a transcrição revisada no projeto atual."
+                        elif payload["action"] in {"draft", "suggest"}:
+                            service = outer._meetings_service()
+                            if service is not None:
+                                summary, proposal_params = service.prepare_proposal(payload["action"], payload)
+                            else:
+                                if payload.get("profile_id"):
+                                    raise ValueError("Perfis de IA indisponíveis sem serviço de reuniões.")
+                                summary = (
+                                    "Enviar a transcrição salva ao Ollama local para gerar um rascunho de ata."
+                                    if payload["action"] == "draft"
+                                    else "Enviar toda a transcrição ao Ollama local para extrair sugestões; não criar tarefas ou decisões."
+                                )
+                        else:
                             text = payload.get("text", "")
                             assignee = payload.get("assignee", "")
                             due = payload.get("due_date", "")
                             if not all(isinstance(v, str) for v in (text, assignee, due)):
                                 raise ValueError("Campos inválidos")
                             summary = f"Registrar apenas este item revisado: {text[:220]} | Responsável: {assignee or 'não informado'} | Prazo: {due or 'não informado'}"
-                        request = outer._runtime.request_approval(turn.id, ActionProposal("meetings", payload["action"], payload, summary))
-                    except (ValueError, RuntimeError):
-                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_meeting"})
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("meetings", payload["action"], proposal_params, summary))
+                    except (ValueError, RuntimeError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_meeting", "message": str(exc)[:300]})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path == "/v1/note-deletions":
@@ -1376,7 +1455,7 @@ class LocalApiServer:
                 if outer._commands:
                     outer._commands.discard_all()
                     outer._command_requests.clear()
-                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings", "commands", "research", "research_settings", "research_synthesis", "page_monitors", "calendar_accounts", "google_calendar", "outlook_calendar"}}
+                outer._note_requests = {key: request for key, request in outer._note_requests.items() if request.proposal.capability not in {"meetings", "plans", "mcp", "planner", "semantic", "agenda", "vision", "vision_settings", "commands", "research", "research_settings", "research_synthesis", "page_monitors", "calendar_accounts", "google_calendar", "outlook_calendar"}}
                 if outer._research: outer._research.publish()
                 if outer._vision: outer._vision.publish()
                 if outer._agenda:

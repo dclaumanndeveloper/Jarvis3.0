@@ -48,7 +48,16 @@ Referências oficiais: [embed](https://docs.ollama.com/api/embed),
 [tags/digest](https://docs.ollama.com/api/tags),
 [pull](https://docs.ollama.com/api/pull).
 
-Verificação desta entrega: build TypeScript/Vite, compileall Python e diff check.
-Sem testes automatizados por orientação; sem inferência/download real, compilação
-Rust ou validação no Windows. Grafo de conhecimento e recuperação automática
-continuam não implementados.
+Além das preferências salvas em `semantic.sqlite3` (que mantêm a chave opt-in de
+ativação), a prévia aceita **perfis locais** do projeto (`ollama` e `llama_cpp`
+em loopback via `/v1/embeddings`). O `binding` salvo em SQLite separa vetores
+por provedor, endereço, modelo e identidade, impedindo mistura silenciosa entre
+modelos ou provedores diferentes. **Todos os perfis em nuvem (`openai`,
+`nvidia`) são recusados** em embeddings/busca semântica para que notas, tarefas
+e trechos pessoais de conversa nunca saiam deste computador.
+
+Verificação desta entrega: regressões offline em `test_semantic_memory.py` e
+`test_semantic_profiles.py` com modelos falsos e rotas HTTP locais (`LocalApiServer`),
+além de build TypeScript/Vite e `check --scope core`; inferência real e GUI nativa
+continuam sem validação. Grafo de conhecimento semântico do 2.0 e recuperação
+automática continuam não implementados.

@@ -20,6 +20,7 @@ pub async fn ai_providers(
         "cancel" => client.client.post(endpoint(&client, "/v1/ai-providers/cancel")?).json(&parameters),
         "preview" => client.client.post(endpoint(&client, "/v1/ai-providers/preview")?).json(&parameters),
         "discard" => client.client.post(endpoint(&client, "/v1/ai-providers/discard")?).json(&parameters),
+        "suggest_route" => client.client.post(endpoint(&client, "/v1/ai-providers/suggest-route")?).json(&parameters),
         _ => return Err("Operação de IA inválida.".into()),
     };
     let response = request.timeout(std::time::Duration::from_secs(35)).bearer_auth(&client.token).send().await

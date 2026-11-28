@@ -105,7 +105,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     capabilities.publish(CapabilityStatus("ai_providers", CapabilityState.READY, "Perfis por projeto; configuração e cada geração exigem revisão. Nenhum provedor cloud é consultado ao iniciar."))
     ai_providers = AIProviders(workspace, capabilities, runtime)
     runtime.register_executor("ai_providers", ai_providers)
-    runtime.register_executor("meetings", Meetings(workspace / "meetings", local_ai))
+    meetings = Meetings(workspace / "meetings", local_ai)
+    runtime.register_executor("meetings", meetings)
     notes = LocalNoteExecutor(workspace / "notes")
     tasks = LocalTaskExecutor(workspace / "tasks")
     productivity = ProductivityHub(workspace, tasks)
@@ -219,6 +220,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         llama_server=llama_server,
         screen_time=screen_time,
         ai_providers=ai_providers,
+        meetings=meetings,
         commands=commands,
     )
     server.start()
