@@ -170,6 +170,8 @@ interface nativa:
 - **15.6 Controle do computador (Windows):** com a Calculadora aberta, `fechar aplicativo calculadora` deve fechá-la
   sem tocar outros apps da Store. `abrir no menu iniciar Spotify` (ou outro app seu) deve abrir o app certo, e
   `abrir no menu iniciar prompt de comando` deve ser recusado. `abrir site github no firefox` deve abrir no Firefox.
+- **15.7 Telegram em grupo:** crie um grupo de teste com o bot, acrescente-o pelo ID e mande uma mensagem pelo nome.
+  Prepare um lote de 3 mensagens e confira que cada uma pede a sua própria confirmação.
 
 ## Limites desta validação
 
