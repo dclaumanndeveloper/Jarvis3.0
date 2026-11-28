@@ -114,8 +114,10 @@ e no registro.
   do nível 2 (ligar pede confirmação), os tetos por hora, a lista do que sempre pede
   confirmação e o registro do que foi feito sozinho nesta sessão. Avisa quando a
   escolha não pôde ser gravada ou quando um teto foi atingido.
-- O comando Tauri `autonomy` (`status`, `stop`, `settings`) só repassa ao core; o
-  core valida tudo de novo.
+- O comando Tauri `autonomy` (`status`, `stop`, `settings`, `rate_limits`,
+  `rate_limits_settings`) só repassa ao core; o core valida tudo de novo.
+- Limites adicionais de taxa em janela deslizante por minuto e por hora (`rate_limits.py`,
+  `data_dir/rate-limits.json`) também freiam chamadas excessivas sem alterar a tabela de níveis.
 
 ## Entregas
 

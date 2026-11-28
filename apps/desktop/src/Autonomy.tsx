@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AutonomyStatus, STATE_LABELS, headline, localTime, parseCap, settingsChange, warnings } from "./autonomyView";
+import { AutonomyStatus, RateLimitStatus, STATE_LABELS, headline, localTime, parseCap, settingsChange, warnings } from "./autonomyView";
 
 // Autonomia por nível (docs/AUTONOMY.md). A política mora no core; aqui só se lê, para ou muda a configuração.
 const CHANGED = "jarvis-autonomy-changed";
@@ -42,7 +42,42 @@ export function AutonomyStop() {
 export function Autonomy() {
   const { status, error, setStatus, setError, mounted } = useAutonomy();
   const [busy, setBusy] = useState(false), [caps, setCaps] = useState<Record<string, string>>({});
+  const [rateLimits, setRateLimits] = useState<RateLimitStatus | null>(null);
+  const [perMinute, setPerMinute] = useState("10"), [perHour, setPerHour] = useState("30");
   useEffect(() => { if (status) setCaps(Object.fromEntries(status.groups.map(group => [group.id, String(group.cap_per_hour)]))); }, [status]);
+  useEffect(() => {
+    invoke<RateLimitStatus>("autonomy", { action: "rate_limits" })
+      .then(next => {
+        if (!mounted.current) return;
+        setRateLimits(next);
+        setPerMinute(String(next.defaults.per_minute));
+        setPerHour(String(next.defaults.per_hour));
+      })
+      .catch(() => {});
+  }, [status, mounted]);
+
+  async function saveRateLimits() {
+    if (!rateLimits) return;
+    const pm = parseCap(perMinute, rateLimits.ranges.per_minute);
+    const ph = parseCap(perHour, rateLimits.ranges.per_hour);
+    if (pm === null || ph === null || ph < pm) {
+      setError(`Limites de taxa inválidos: use ${rateLimits.ranges.per_minute[0]}–${rateLimits.ranges.per_minute[1]}/min e ${rateLimits.ranges.per_hour[0]}–${rateLimits.ranges.per_hour[1]}/h (hora >= minuto).`);
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      const next = await invoke<RateLimitStatus>("autonomy", {
+        action: "rate_limits_settings",
+        settings: { defaults: { per_minute: pm, per_hour: ph } },
+      });
+      if (mounted.current) {
+        setRateLimits(next);
+        setPerMinute(String(next.defaults.per_minute));
+        setPerHour(String(next.defaults.per_hour));
+      }
+    } catch (failure) { if (mounted.current) setError(String(failure)); }
+    finally { if (mounted.current) setBusy(false); }
+  }
 
   async function run(action: () => Promise<AutonomyStatus>) {
     setBusy(true); setError("");
@@ -106,6 +141,23 @@ export function Autonomy() {
           <tbody>{status.ledger.map((item, index) => <tr key={`${item.at}-${index}`}><td>{localTime(item.at)}</td><td>{item.level}</td><th scope="row">{item.capability} / {item.action}</th><td>{STATE_LABELS[item.state] ?? item.state}: {item.summary}</td></tr>)}</tbody>
         </table></div>}
       </details>
+      {rateLimits && <details><summary>Limites por capacidade ({rateLimits.defaults.per_minute}/min · {rateLimits.defaults.per_hour}/h)</summary>
+        {!rateLimits.persisted && <p className="metric-warning" role="alert">Não consegui salvar os limites de taxa no disco; ao reiniciar voltam os padrões.</p>}
+        {rateLimits.note && <p className="metric-warning" role="alert">{rateLimits.note}</p>}
+        <div className="inline-form">
+          <label>Por minuto
+            <input type="number" inputMode="numeric" min={rateLimits.ranges.per_minute[0]} max={rateLimits.ranges.per_minute[1]} value={perMinute} disabled={busy} onChange={event => setPerMinute(event.target.value)} />
+          </label>
+          <label>Por hora
+            <input type="number" inputMode="numeric" min={rateLimits.ranges.per_hour[0]} max={rateLimits.ranges.per_hour[1]} value={perHour} disabled={busy} onChange={event => setPerHour(event.target.value)} />
+          </label>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void saveRateLimits()}>Salvar taxa</button>
+        </div>
+        {rateLimits.usage.length > 0 && <ul className="compact-list">{rateLimits.usage.map(item => <li key={item.key}>
+          <strong>{item.key}</strong>
+          <small>{item.used_minute}/{item.limit_minute} no minuto · {item.used_hour}/{item.limit_hour} na hora{item.limited ? ` (bloqueado ${item.retry_after_s}s)` : ""}</small>
+        </li>)}</ul>}
+      </details>}
     </>}
   </section>;
 }

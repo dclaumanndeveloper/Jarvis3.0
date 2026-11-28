@@ -115,7 +115,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, browser=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, legacy_import=None, autonomy=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, browser=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, legacy_import=None, autonomy=None, rate_limits=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -167,6 +167,7 @@ class LocalApiServer:
         self._app_update = app_update
         self._legacy_import = legacy_import
         self._autonomy = autonomy
+        self._rate_limits = rate_limits
         # Panel approvals the autonomy policy released (level 2 groups): approval id -> decision.
         self._auto_requests: dict[str, tuple] = {}
         self._window_capture = window_capture
@@ -550,6 +551,10 @@ class LocalApiServer:
                     if outer._autonomy is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "autonomy_unavailable"})
                     return self._json(HTTPStatus.OK, outer._autonomy.snapshot())
+                if route.path == "/v1/rate-limits":
+                    if outer._rate_limits is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "rate_limits_unavailable"})
+                    return self._json(HTTPStatus.OK, outer._rate_limits.snapshot())
                 if route.path == "/v1/history":
                     query = parse_qs(route.query)
                     try:
@@ -852,6 +857,16 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, outer._autonomy.update(payload))
                     except ValueError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_autonomy", "message": str(exc)[:200]})
+                if route.path == "/v1/rate-limits/settings":
+                    if outer._rate_limits is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "rate_limits_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    try:
+                        return self._json(HTTPStatus.OK, outer._rate_limits.update(payload))
+                    except ValueError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_rate_limits", "message": str(exc)[:200]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:

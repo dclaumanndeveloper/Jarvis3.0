@@ -7,6 +7,16 @@ export type AutonomyStatus = {
   enabled: boolean; persisted: boolean; note: string; groups: AutonomyGroup[]; cap_range: [number, number];
   ledger: AutonomyLedgerEntry[]; always_confirm: string[];
 };
+export type RateLimitUsage = {
+  key: string; used_minute: number; limit_minute: number; used_hour: number; limit_hour: number;
+  limited: boolean; retry_after_s: number;
+};
+export type RateLimitStatus = {
+  defaults: { per_minute: number; per_hour: number };
+  overrides: Record<string, { per_minute: number; per_hour: number }>;
+  ranges: { per_minute: [number, number]; per_hour: [number, number] };
+  persisted: boolean; note: string; usage: RateLimitUsage[];
+};
 
 export const STATE_LABELS: Record<string, string> = {
   confirmed: "feito", dispatched: "iniciado, ainda não confirmado", failed: "não concluído", uncertain: "incerto — confira antes de repetir",
