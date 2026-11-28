@@ -33,6 +33,9 @@ import { UsageInsights } from "./UsageInsights";
 import { SelfReport } from "./SelfReport";
 import { ExecutionHistory } from "./ExecutionHistory";
 import { Observability } from "./Observability";
+import { OpenInWindow, panelView } from "./PanelWindows";
+import { ModelInstaller } from "./ModelInstaller";
+import { AppUpdatePanel } from "./AppUpdate";
 import { IdentityPanel } from "./Identity";
 import { GGUFModelsPanel } from "./GGUFModels";
 import { LlamaServerPanel } from "./LlamaServer";
@@ -55,6 +58,8 @@ const stateLabel: Record<Capability["state"], string> = {
 };
 
 type View = "overview" | "conversation" | "notes" | "tasks" | "memory" | "system" | "meetings" | "productivity" | "health" | "vision" | "research" | "developer" | "earth";
+const VIEWS: readonly View[] = ["overview", "conversation", "notes", "tasks", "memory", "system", "meetings", "productivity", "health", "vision", "research", "developer", "earth"];
+const PANEL = typeof window === "undefined" ? null : (panelView(window.location.hash, VIEWS) as View | null);
 
 async function wavFromBlob(blob: Blob): Promise<number[]> {
   const context = new AudioContext({ sampleRate: 16000 });
@@ -67,7 +72,7 @@ async function wavFromBlob(blob: Blob): Promise<number[]> {
 }
 
 export function App() {
-  const [activeView, setActiveView] = useState<View>("overview");
+  const [activeView, setActiveView] = useState<View>(PANEL ?? "overview");
   const [providerBusy, setProviderBusy] = useState(false);
   const [researchArea, setResearchArea] = useState<"sources" | "monitors">("sources");
   const [command, setCommand] = useState<(ConversationCommand & { origin_epoch: number; expires_at: number }) | null>(null);
@@ -418,15 +423,16 @@ export function App() {
   ];
 
   return (
-    <main className="app-shell">
-      <aside className="sidebar" aria-label="Navegação principal">
+    <main className={PANEL ? "app-shell panel-mode" : "app-shell"}>
+      {!PANEL && <aside className="sidebar" aria-label="Navegação principal">
         <div className="brand"><span className="brand-mark">J</span><span><strong>JARVIS</strong><small>3.0 LOCAL</small></span></div>
         <nav>{navigation.map((item) => <button key={item.id} type="button" disabled={providerBusy} className={activeView === item.id ? "nav-item active" : "nav-item"} onClick={() => setActiveView(item.id)}><span>{item.label}</span><small>{item.hint}</small></button>)}</nav>
         <div className="sidebar-status"><span className="status-dot" />Core local<br /><small>{notice.includes("conectado") ? "Disponível" : "Verificando"}</small></div>
-      </aside>
+      </aside>}
       <div className="workspace">
         <header className="topbar"><div><p className="eyebrow">PROJETO ATUAL · {projects.find((project) => project.id === activeProjectId)?.name ?? "CARREGANDO"}</p><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div><div className="topbar-actions"><select aria-label="Projeto ativo" value={activeProjectId} onChange={(event) => void onActivateProject(event.target.value)} disabled={switchingProject || providerBusy || busy || projects.length === 0}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}<option value="__create">+ Criar projeto…</option></select><button type="button" className="quiet-button" disabled={providerBusy} onClick={() => void refresh()}>↻ Atualizar</button></div></header>
         <p className="notice" role="status">{notice}</p>
+        {!PANEL && <OpenInWindow view={activeView} />}
       {activeView === "tasks" && <Schedules key={activeProjectId} />}
       {activeView === "vision" && activeProjectId && <Vision key={activeProjectId} projectId={activeProjectId} />}
       {activeView === "research" && activeProjectId && <><div className="row-actions research-areas" role="group" aria-label="Área de pesquisa"><button className={researchArea === "sources" ? "" : "secondary"} aria-pressed={researchArea === "sources"} onClick={() => setResearchArea("sources")}>Pesquisa e síntese</button><button className={researchArea === "monitors" ? "" : "secondary"} aria-pressed={researchArea === "monitors"} onClick={() => setResearchArea("monitors")}>Monitorar páginas</button></div>{researchArea === "sources" ? <Research key={activeProjectId} projectId={activeProjectId} /> : <PageMonitors key={activeProjectId} projectId={activeProjectId} />}</>}
@@ -442,6 +448,8 @@ export function App() {
       {activeView === "earth" && <Earth />}
       {activeView === "system" && <Profiles />}
       {activeView === "system" && <details><summary>Identidade do Jarvis — nome, tom, valores e limites</summary><IdentityPanel /></details>}
+      {activeView === "system" && <details><summary>Instalador de modelos — todos os modelos e como instalar cada um</summary><ModelInstaller /></details>}
+      {activeView === "system" && <details><summary>Atualização do aplicativo — instalador assinado, com revisão</summary><AppUpdatePanel /></details>}
       {activeView === "system" && <details><summary>Modelos GGUF locais — importar e apagar arquivos .gguf</summary><GGUFModelsPanel /></details>}
       {activeView === "system" && <details><summary>Servidor llama.cpp local — iniciar e parar o llama-server</summary><LlamaServerPanel /></details>}
       {activeView === "system" && <details><summary>Tempo de tela — programas em foco por dia</summary><ScreenTimePanel /></details>}

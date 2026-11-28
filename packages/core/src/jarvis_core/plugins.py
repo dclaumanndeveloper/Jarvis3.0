@@ -40,6 +40,7 @@ PERMISSIONS = {
     "write_files": "criar, alterar ou apagar arquivos fora da pasta de trabalho do plugin",
     "run_programs": "iniciar outros programas",
     "native_code": "carregar código nativo (ctypes)",
+    "read_files": "ler arquivos fora da pasta de trabalho do plugin",
 }
 TYPES = {"str", "int", "float", "bool"}
 NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
@@ -600,6 +601,7 @@ class PluginCatalog:
             "plugin": request["name"], "command": request["command"], "seconds": result.get("seconds"),
             "ok": bool(outcome and outcome.get("ok")), "truncated": bool(result.get("truncated")),
             "at": self._now().isoformat(), "output": "", "error": "",
+            "isolation": [str(item) for item in result.get("isolation", [])][:6],
         }
         if result.get("timed_out"):
             entry_log["error"] = f"Excedeu {CALL_TIMEOUT} s e foi encerrado."

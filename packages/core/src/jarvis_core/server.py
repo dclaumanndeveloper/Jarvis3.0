@@ -52,6 +52,7 @@ from .screen_time import ScreenTime
 from .identity import IdentityStore
 from .face_identity import FaceIdentity
 from .window_capture import WindowCapture
+from .app_update import AppUpdate
 from .learning_proposals import LearningProposals
 from .proactive_assistant import ProactiveAssistant
 from .reviewed_agents import ReviewedAgents
@@ -182,6 +183,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     face_identity = FaceIdentity(settings.data_dir)
     capabilities.publish(CapabilityStatus("face_identity", CapabilityState.READY, "Identificação facial local e opcional: nada é cadastrado sem consentimento e confirmação; compara só quando você pede."))
     runtime.register_executor("face_identity", face_identity)
+    app_update = AppUpdate(settings.data_dir)
+    capabilities.publish(CapabilityStatus("app_update", CapabilityState.READY, "Atualização: nada é baixado; um instalador assinado e conferido só inicia com revisão e confirmação."))
+    runtime.register_executor("app_update", app_update)
     gguf = GGUFModels(settings.data_dir)
     capabilities.publish(CapabilityStatus("gguf", CapabilityState.READY, "Modelos GGUF: nada é copiado, baixado ou executado ao iniciar; importar ou apagar exige revisão e confirmação."))
     runtime.register_executor("gguf", gguf)
@@ -288,6 +292,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         learning=learning,
         face_identity=face_identity,
         window_capture=WindowCapture(),
+        app_update=app_update,
         commands=commands,
     )
     server.start()

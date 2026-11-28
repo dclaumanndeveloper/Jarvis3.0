@@ -134,6 +134,14 @@ REVIEWED = (
         default_action="enroll",
         extras=(("identify", "identify", "descriptor"),),
     ),
+    ReviewedRoutes(
+        "app_update",
+        "_app_update",
+        "Revisões de atualização descartadas. Nenhum instalador foi iniciado.",
+        "Atualização do aplicativo revisada",
+        "Revisão da atualização indisponível ou expirada.",
+        default_action="install",
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 

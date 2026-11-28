@@ -234,6 +234,7 @@ documento novo apareça nesta lista.
 - [Observabilidade: latência por etapa do turno, disjuntores e registro próprio (Fase 9)](docs/OBSERVABILITY.md)
 - [Visão avançada: contínua com limite de tempo, gestos, janela ativa e rosto local por consentimento (Fase 10)](docs/ADVANCED_VISION.md)
 - [Cognição como indicadores: índice de integração, estado operacional e reflexões por regra (Fase 11)](docs/SELF_REPORT.md#indicadores-de-cognição-como-heurística-de-uso-fase-11)
+- [Janelas múltiplas e várias telas, atualização assinada e instalador de modelos (Fase 12)](docs/APP_UPDATES_AND_WINDOWS.md); sandbox de plugins em [Plugins](docs/PLUGINS.md)
 - [Arquitetura e fronteiras para desenvolvimento](docs/ARCHITECTURE.md)
 - [Contrato de paridade com Jarvis 2.0](docs/CAPABILITY_PARITY.md)
 - [Comandos locais na conversa](docs/CONVERSATION_COMMANDS.md)
