@@ -48,6 +48,12 @@ class MasterHTTP(FakeCalendarHTTP):
         if last == MASTER and method == "GET":
             self.calls.append((method, url, deepcopy(parameters)))
             return (404, {}) if self.master is None else (200, deepcopy(self.master))
+        if last == MASTER and method == "DELETE":
+            self.calls.append((method, url, deepcopy(parameters)))
+            if parameters.get("etag") != self.master[self.key()]:
+                raise AssertionError("Conditional mutation required")
+            self.master = None
+            return 204, {}
         if last == MASTER and method == "PATCH":
             self.calls.append((method, url, deepcopy(parameters)))
             if parameters.get("etag") != self.master[self.key()]:
@@ -390,6 +396,23 @@ class ServiceTests(OfflineCase):
             patch = [c for c in http.calls if c[0] == "PATCH"][-1]
             self.assertEqual(unquote(urlsplit(patch[1]).path).rsplit("/", 1)[-1], MASTER)
             self.assertFalse({"start", "end"} & set(patch[2]["body"]))
+
+    def test_deleting_the_whole_series_is_bound_to_the_read_master(self):
+        # Phase 15.3.
+        for provider in ("google", "outlook"):
+            series = self.read_series(provider)
+            review = self.service.prepare(provider, "delete", {"series_id": series["series_id"]})
+            self.assertEqual((review["preview"]["scope"], review["preview"]["original"]["id"]), ("series", MASTER))
+            self.assertIn("SÉRIE INTEIRA", self.service.summary(review))
+            self.assertEqual(self.apply(review).state.value, "dispatched")
+            self.join(self.service)
+            last = list(self.service.journal()["operations"].values())[-1]
+            self.assertEqual((last["action"], last["state"], last["remote_id"]), ("delete", "confirmed", MASTER), self.service.status()["message"])
+            self.assertIsNone(self.service.status()["accounts"][provider]["series"])
+            deletes = [c for c in self.worker.http[provider].calls if c[0] == "DELETE"]
+            self.assertEqual(unquote(urlsplit(deletes[-1][1]).path).rsplit("/", 1)[-1], MASTER)
+        with self.assertRaises(ValueError):
+            self.service.prepare("google", "delete", {"series_id": "expirado"})
 
     def test_unchanged_invalid_or_stale_series_edits_cannot_be_reviewed(self):
         series = self.read_series()

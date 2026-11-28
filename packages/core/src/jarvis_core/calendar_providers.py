@@ -10,6 +10,8 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from . import calendar_sync
+
 PROVIDERS = {"google", "outlook"}
 RESPONSES = ("accepted", "declined", "tentative")
 GOOGLE_WRITABLE_ROLES = {"writer", "owner"}
@@ -69,8 +71,11 @@ AUTH_URLS = {
 
 def scopes(provider, writable):
     if provider == "google":
-        return "openid email https://www.googleapis.com/auth/calendar.events" + (
-            "" if writable else ".readonly"
+        # The calendar list scope (phase 15.3) only reads names and roles; the events scope
+        # stays last because ``tokens`` checks it as the granted permission.
+        return (
+            "openid email https://www.googleapis.com/auth/calendar.calendarlist.readonly "
+            "https://www.googleapis.com/auth/calendar.events" + ("" if writable else ".readonly")
         )
     if provider == "outlook":
         return "openid offline_access User.Read Calendars." + ("ReadWrite" if writable else "Read")
@@ -91,6 +96,8 @@ def request(method, url, *, token=None, body=None, form=None, etag=None):
             "https://openidconnect.googleapis.com/v1/userinfo",
             "https://graph.microsoft.com/v1.0/me?",
             "https://graph.microsoft.com/v1.0/me/calendar/calendarView?",
+            calendar_sync.GOOGLE_CALENDAR_LIST + "?",
+            calendar_sync.OUTLOOK_DELTA + "?",
         )
     )
     parsed_path = urlsplit(url).path
@@ -122,6 +129,8 @@ def request(method, url, *, token=None, body=None, form=None, etag=None):
         headers["If-Match"] = etag
     if "graph.microsoft.com" in url:
         headers["Prefer"] = 'outlook.timezone="UTC", outlook.body-content-type="text"'
+        if url.startswith(calendar_sync.OUTLOOK_DELTA + "?"):
+            headers["Prefer"] += ", odata.maxpagesize=50"
     data = None
     if body is not None:
         data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
@@ -512,6 +521,19 @@ def execute(value, http=request):
         connection = tokens(provider, connection, response)
     base, action = BASES[provider], value["action"]
     token = connection["access_token"]
+    if action == "calendars" and provider == "google":
+        listed = calendar_sync.google_calendars(
+            http, token, valid_id=valid_calendar_id, bounded=bounded, limit=MAX_CALENDARS
+        )
+        return {"connection": connection, **listed}
+    if action == "sync":
+        try:
+            changes = calendar_sync.sync(
+                provider, value["query"], value.get("sync_token"), http, token, normalize=event
+            )
+        except calendar_sync.SyncExpired as exc:
+            return {"connection": connection, "expired": True, "message": str(exc)}
+        return {"connection": connection, **changes}
     if action == "calendars":
         if provider != "outlook":
             raise ValueError("A lista de calendários não está disponível para este provedor.")
@@ -623,6 +645,10 @@ def execute(value, http=request):
         if action == "respond":
             permitted = (original.get("rsvp") or {}).get("can_respond") is True
         elif action == "update" and value.get("scope") == "series":
+            permitted = original.get("master_editable") is True
+        elif action == "delete" and value.get("scope") == "occurrence":
+            permitted = original.get("series_editable") is True
+        elif action == "delete" and value.get("scope") == "series":
             permitted = original.get("master_editable") is True
         elif action == "update" and calendar is None:
             # One occurrence of a series may be edited; the series itself is never touched here.
