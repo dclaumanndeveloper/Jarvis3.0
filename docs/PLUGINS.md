@@ -74,7 +74,7 @@ permissões declaradas e o prazo; só depois da confirmação de uso único o c�
     (sem `run_programs`), limita a memória a 1 GiB e bloqueia área de transferência, área de trabalho,
     átomos globais, janelas de outros processos e configurações do sistema.
   - Cada resultado lista as camadas que estavam ativas (`isolation`).
-  - **O que não cobre:** não é máquina virtual nem contêiner. Leitura dentro da instalação do Python é
+  - **O que não cobre:** o processo isolado não é máquina virtual nem contêiner (no Windows, a [máquina virtual descartável](#máquina-virtual-descartável-fase-1511) é a opção para isso). Leitura dentro da instalação do Python é
     permitida; com `write_files`, `read_files`, `run_programs` ou `native_code` declarados o plugin ganha
     exatamente esses poderes (`native_code` desliga a proteção de código nativo). Um plugin pode
     gerar e executar código Python no próprio processo, como qualquer `exec` visível na revisão. No Windows
@@ -89,6 +89,26 @@ permissões declaradas e o prazo; só depois da confirmação de uso único o c�
   resultado na tela; erro do plugin é `failed` com o tipo do erro; estourar o prazo ou o processo
   terminar sem devolver resultado é `uncertain` (ele pode ter causado efeitos) e **nunca** é
   repetido; não conseguir iniciar o processo é `failed` sem efeito.
+
+## Máquina virtual descartável (fase 15.11)
+
+No Windows, cada execução pode rodar dentro do **Windows Sandbox**, uma máquina virtual Hyper-V que começa
+limpa e é apagada ao fechar. Na tela de Plugins, escolha **Onde rodar → Máquina virtual descartável** antes de
+**Revisar execução**; a revisão diz que vai rodar na máquina virtual e a escolha fica selada na aprovação.
+
+| Regra | Valor |
+| --- | --- |
+| Quando aparece | Só no Windows com `WindowsSandbox.exe` presente (Windows 10/11 Pro, Enterprise ou Education com o recurso **Área Restrita do Windows** ativado; ativar é decisão sua, o app só detecta) |
+| Rede | Desligada, a menos que o plugin tenha declarado `network` |
+| Dispositivos | Área de transferência, impressora, GPU, microfone e câmera desligados; Protected Client ligado; 2 GB de memória |
+| O que ela enxerga | A instalação do Python, **somente leitura**; uma pasta com o worker e o pedido, **somente leitura**; e uma pasta vazia de saída. Nada mais do seu computador |
+| Dentro dela | O mesmo worker e o mesmo audit hook do processo isolado; o que o plugin gravar some com a máquina |
+| Prazo | 180 s no total, contando a inicialização (costuma levar de 30 s a 1 min). No prazo, a máquina é fechada e o recibo fica incerto |
+| Uma por vez | Se o Windows Sandbox já estiver aberto, nada roda; feche-o antes |
+| Depois | A janela do Sandbox é fechada e as pastas temporárias são apagadas |
+
+Continua sem garantia absoluta: um plugin com rede declarada pode ter efeitos fora da máquina, e o resultado
+segue como dado não confiável. **Ainda não validado no Windows real.**
 
 ## Na conversa
 
