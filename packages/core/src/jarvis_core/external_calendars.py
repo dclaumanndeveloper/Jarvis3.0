@@ -18,12 +18,15 @@ from .calendar_auth import OAuthCallback, validate_connection
 from .calendar_providers import PROVIDERS, RESPONSES, invitees, scopes, valid_calendar_id
 from .calendar_reconcile import reconcile_events
 from . import calendar_sync
+from .calendar_background import CalendarBackgroundMixin, plan as background_plan
 from .capabilities import CapabilityState, CapabilityStatus
 from .receipts import EffectState, ExecutionReceipt
 from .web_research import digest
 
 ACCOUNT_ACTIONS = {"connect", "restore", "disconnect", "clear_history"}
-REMOTE_ACTIONS = {"list", "calendars", "series", "create", "invite", "update", "delete", "respond", "sync"}
+REMOTE_ACTIONS = {
+    "list", "calendars", "series", "create", "invite", "update", "delete", "respond", "sync", "auto_sync",
+}
 
 
 def run_calendar_worker(value, cancel):
@@ -127,7 +130,7 @@ def query_spec(parameters):
     }
 
 
-class ExternalCalendars:
+class ExternalCalendars(CalendarBackgroundMixin):
     def __init__(
         self,
         workspace,
@@ -148,6 +151,7 @@ class ExternalCalendars:
         self._series = {}  # RAM only: a series master read by a confirmed query
         self._sync = {}  # RAM only (phase 15.3): sync token and mirror of the principal calendar
         self._sync_message = None
+        self._background_init()
         self._receipts, self._thread, self._auth = deque(), None, None
         self._busy, self._closed = False, False
         self._message = "Contas desativadas nesta sessão. Nenhum acesso externo ao iniciar."
@@ -285,6 +289,7 @@ class ExternalCalendars:
                     "snapshot": deepcopy(snapshot["public"]) if snapshot else None,
                     "catalog": deepcopy(catalog["public"]) if catalog else None,
                     "series": deepcopy(series["public"]) if series else None,
+                    "background": self._background_public(provider),
                 }
             return {
                 "busy": self._busy,
@@ -341,8 +346,15 @@ class ExternalCalendars:
                 if session is None:
                     raise ValueError("Conecte/carregue a conta antes de consultar.")
                 value["account"] = session["connection"]["label"]
-                if action not in {"list", "calendars", "sync"} and not session["connection"]["writable"]:
+                if (
+                    action not in {"list", "calendars", "sync", "auto_sync"}
+                    and not session["connection"]["writable"]
+                ):
                     raise ValueError("Conta autorizada somente para leitura.")
+                if action == "auto_sync":
+                    if parameters.get("calendar") not in (None, "", "primary"):
+                        raise ValueError("A sincronização em segundo plano cobre só o principal.")
+                    value.update(background_plan(parameters, self._background_wall()))
                 if action == "sync":
                     if parameters.get("calendar") not in (None, "", "primary"):
                         raise ValueError("A sincronização incremental cobre só o calendário principal.")
@@ -620,6 +632,8 @@ class ExternalCalendars:
                     "e recibo incerto sem retry. Ocorrências já alteradas à parte podem manter os "
                     "seus próprios valores, conforme o provedor."
                 )
+            if value["action"] == "auto_sync":
+                return self._background_summary(value)
             if value["action"] == "invite":
                 names = ", ".join(value["attendees"])
                 return (
@@ -710,6 +724,8 @@ class ExternalCalendars:
                 if proposal.capability != self.capability(proposal.parameters):
                     raise ValueError("Capacidade incorreta.")
                 self._drafts.pop(proposal.parameters["request_id"])
+                if value["action"] == "auto_sync":
+                    return self._arm_background(value)  # no network, no journal entry
                 data, identifier = self.journal(), secrets.token_hex(16)
                 if value["action"] == "clear_history":
                     data["operations"] = {
@@ -811,6 +827,7 @@ class ExternalCalendars:
                     self._catalogs.pop(provider, None)
                     self._series.pop(provider, None)
                     self._sync.pop(provider, None)
+                    self._background.pop(provider, None)
                     self.publish()
                 self.vault.forget(provider)
             else:
@@ -964,6 +981,7 @@ class ExternalCalendars:
             self._catalogs.clear()
             self._series.clear()
             self._sync.clear()
+            self._background.clear()
             self._auth = None
 
     def reset(self):
