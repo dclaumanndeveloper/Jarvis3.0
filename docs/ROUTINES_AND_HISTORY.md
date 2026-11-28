@@ -105,7 +105,28 @@ As ações confirmadas nos painéis **Notas** e **Tarefas** agora entram na mesm
   pausar, cancelar, excluir uma tarefa com etapas ou concluída) **apaga a lista**, como uma ação irreversível na
   Conversa: o Jarvis nunca oferece desfazer algo anterior a uma mudança que ele não sabe reverter.
 - O texto da nota ou a tarefa excluída fica **só na memória** pelos 15 minutos, lido logo antes da exclusão.
-- Ações de outros painéis (Agenda, Telegram, Reuniões, Sistema) continuam fora da lista e não a alteram.
+- Ações de outros painéis (Telegram, Sistema e os demais não listados abaixo) continuam fora da lista e não a alteram.
+
+### Agenda, Rotinas, Memória e Reuniões (fase 15)
+
+| Ação no painel | `desfazer` propõe |
+| --- | --- |
+| Agenda: criar compromisso | Cancelar o compromisso |
+| Agenda: cancelar | Reativar com a data e a mensagem anteriores (reagendamento revisado) |
+| Agenda: reagendar, adiar ou ir para a próxima | Voltar para a data anterior; se estava cancelado, cancelar de novo |
+| Rotinas: criar rotina | Excluir a rotina, se não mudou |
+| Rotinas: excluir rotina | Recriar com o mesmo nome e frequência (novo identificador; o agendamento não volta) |
+| Memória: excluir item do índice | Devolver o item ao índice (volta na próxima atualização) |
+| Reuniões: salvar transcrição | Excluir a reunião, se não mudou (sem ata, sugestões ou rótulos novos) |
+| Reuniões: renomear locutores | Voltar aos rótulos anteriores, se a reunião não mudou |
+
+- Tudo continua sendo **proposta revisada** na Conversa. O compromisso, a rotina ou a reunião precisam estar
+  **exatamente como ficaram** depois da ação; se mudaram, o pedido é recusado e nada é alterado.
+- Na agenda, a data anterior precisa ainda estar no futuro: um compromisso cancelado cuja data já passou não é
+  reativado (o pedido é recusado com a explicação).
+- Qualquer outra alteração confirmada nesses três painéis (excluir compromisso, agendar rotina, gerar ata ou
+  sugestões, registrar item de reunião) **apaga a lista**, pelo mesmo motivo das notas e tarefas.
+- A rotina excluída e os rótulos anteriores ficam só na memória pelos 15 minutos; nada novo é gravado.
 - Salvar uma rotina de comandos ou criar uma regra também pode ser desfeito (exclusão revisada, se não mudou).
 
 ## Persistência, backup e compatibilidade
@@ -126,6 +147,7 @@ As ações confirmadas nos painéis **Notas** e **Tarefas** agora entram na mesm
 - Execução de uma rotina inteira com um clique, passos em paralelo, condições ou laços.
 - Regras que executam, preparam cartões ou disparam em segundo plano; eventos de Telegram, calendários externos ou
   arquivos.
-- Desfazer de ações de outros painéis, de exclusões que não sejam de nota ou tarefa simples, e "refazer".
+- Desfazer de ações de outros painéis (Telegram, Sistema, Saúde, Visão), de exclusões de compromissos, de
+  agendamentos de rotina, de atas e sugestões de reunião, e "refazer".
 - Retomada automática de um passo incerto: ele aparece no histórico para você conferir.
 - Validação na GUI nativa, no Windows e no CI (Fase 14): veja as evidências no PR.

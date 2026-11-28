@@ -259,6 +259,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         history=lambda days, zone: runtime.execution_history(days, zone),
         observability=runtime.observability_report,
         cognition=lambda days, zone: runtime.self_report(days, zone),
+        panel_routines=routines, memory=memory, meetings=meetings,
     )
     capabilities.publish(CapabilityStatus("commands", CapabilityState.READY, "Comandos locais na conversa: revisão e confirmação, sem seleção de ações por IA."))
     runtime.register_executor("commands", commands)

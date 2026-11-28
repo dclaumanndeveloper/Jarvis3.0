@@ -26,7 +26,8 @@ Em **Conversa**, [comandos locais](docs/CONVERSATION_COMMANDS.md) consultam nota
 tarefas e agenda; escritas por texto ou voz já transcrita exigem um cartão de
 confirmação individual, sem depender de IA nem executar respostas de modelos.
 `desfazer` prepara, também com revisão, a reversão da última nota, tarefa, lembrete, volume ou
-som criados ou alterados por comando ([detalhes](docs/CONVERSATION_COMMANDS.md#desfazer)).
+som criados ou alterados por comando, e das ações confirmadas nos painéis Notas, Tarefas, Agenda, Rotinas,
+Memória e Reuniões ([detalhes](docs/CONVERSATION_COMMANDS.md#desfazer)).
 No Windows, os mesmos comandos revisados ajustam [volume e mídia](docs/MEDIA_CONTROL.md):
 volume, sessões de mídia com efeito observado e busca no YouTube pelo navegador.
 Teclas de mídia e a busca são apenas entregues ao sistema, sem efeito verificado.

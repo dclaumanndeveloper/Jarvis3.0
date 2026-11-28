@@ -147,6 +147,15 @@ O código das fases 1 a 13 está na `main`, verificado só em Linux. Para fechar
 
 Só depois disso cada linha do inventário pode passar de "não validado" para "validado em <sistema>".
 
+## Fase 15: o que validar
+
+Cada item da [fase 15](PARITY_ROADMAP.md#fase-15-lacunas-restantes) foi testado só offline, no Linux. Confira na
+interface nativa:
+
+- **15.1 Desfazer nos painéis:** crie, cancele e reagende um compromisso de teste na Agenda; crie e exclua uma
+  rotina; exclua um item em Memória; salve uma reunião de teste. Depois de cada ação, `o que posso desfazer` na
+  Conversa deve listá-la como "pelo painel", e `desfazer` deve abrir um cartão que só altera algo ao confirmar.
+
 ## Limites desta validação
 
 Nada aqui substitui o CI: depois que o runner voltar, o `Agentic gate` precisa ficar verde em Linux e Windows
