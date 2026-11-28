@@ -173,7 +173,7 @@ mensagem, já que o canal é entrada não confiável.
 | Medição de energia e FLOPs | NVIDIA, AMD, Apple e RAPL por consulta | Não | M |
 | Custo e economia frente à nuvem | Calcula quanto o uso local economizou | Não | P |
 | Latência por token e vazão | ITL, TTFT e throughput por motor | Parcial: [observabilidade](OBSERVABILITY.md) com latência por etapa do turno | P |
-| Suíte de avaliações e benchmarks | Avalia agentes e modelos em datasets e publica leaderboard | Parcial: [validação de regressão](REGRESSION_VALIDATION.md) sintética | M |
+| Suíte de avaliações e benchmarks | Avalia agentes e modelos em datasets e publica leaderboard | Parcial: [validação de regressão](REGRESSION_VALIDATION.md) sintética e feedback explícito 👍/👎 por resposta (`response_feedback.py`) fora dos turnos | M |
 
 ### Fora de escopo
 
