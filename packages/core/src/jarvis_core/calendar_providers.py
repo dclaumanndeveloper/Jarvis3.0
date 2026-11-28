@@ -247,6 +247,17 @@ def event(provider, raw):
         series = {"master_id": bounded(member, 2048)} if member else None
         editable, occurrence = own and not member, own and bool(member)
         master = suitable and bool(raw.get("recurrence")) and not member
+        # Phase 16.1: your own single meeting with guests; editing or deleting notifies them.
+        hosted = (
+            timed
+            and bool(raw.get("attendees"))
+            and not raw.get("conferenceData")
+            and raw.get("organizer", {}).get("self") is True
+            and raw.get("eventType", "default") == "default"
+            and raw.get("status") != "cancelled"
+            and not raw.get("recurrence")
+            and not member
+        )
         first, last = (
             start.get("dateTime", start.get("date", "")),
             end.get("dateTime", end.get("date", "")),
@@ -271,8 +282,17 @@ def event(provider, raw):
         member = raw.get("seriesMasterId") if kind in {"occurrence", "exception"} else None
         series = {"master_id": bounded(member, 2048)} if member else None
         editable = own and kind == "singleInstance"
+        hosted = (
+            timed
+            and raw.get("isOrganizer") is True
+            and bool(raw.get("attendees"))
+            and not raw.get("isOnlineMeeting")
+            and not raw.get("isCancelled")
+            and kind == "singleInstance"
+        )
         occurrence = own and bool(member)  # ``member`` is set only for occurrences/exceptions
         first, last = start.get("dateTime", ""), end.get("dateTime", "")
+    guests = guest_addresses(provider, raw) if hosted else []
     return {
         "id": identifier,
         "title": title,
@@ -292,6 +312,16 @@ def event(provider, raw):
             master and etag and len(title) <= 200 and len(body) <= 2000 and len(location) <= 300
         ),
         "recurrence": recurrence_text(provider, raw),
+        "guests": guests,
+        "guest_editable": bool(
+            hosted
+            and guests
+            and len(guests) <= MAX_INVITEES
+            and etag
+            and len(title) <= 200
+            and len(body) <= 2000
+            and len(location) <= 300
+        ),
         "reason": "Somente evento simples, próprio, com horário, ETag e sem participantes/reunião.",
         "rsvp": invitation(provider, raw),
     }
@@ -351,6 +381,27 @@ def invite_payload(provider, spec, addresses, operation_id):
             {"emailAddress": {"address": address}, "type": "required"} for address in addresses
         ]
     return body
+
+
+def guest_addresses(provider, raw):
+    """Phase 16.1: the guests of a meeting you organize (never yourself), at most 50."""
+    items = raw.get("attendees") if isinstance(raw, dict) else None
+    if not isinstance(items, list):
+        return []
+    found = []
+    for item in items[:50]:
+        if not isinstance(item, dict):
+            continue
+        if provider == "google":
+            if item.get("self") is True or item.get("organizer") is True:
+                continue
+            address = item.get("email", "")
+        else:
+            address = (item.get("emailAddress") or {}).get("address", "")
+        address = bounded(address, 254).casefold()
+        if INVITEE.fullmatch(address) and address not in found:
+            found.append(address)
+    return sorted(found)
 
 
 def attendee_addresses(provider, raw):
@@ -703,6 +754,8 @@ def execute(value, http=request):
             permitted = original.get("series_editable") is True
         elif action == "delete" and value.get("scope") == "series":
             permitted = original.get("master_editable") is True
+        elif action in {"update", "delete"} and value.get("scope") == "guests":
+            permitted = calendar is None and original.get("guest_editable") is True
         elif action == "update" and calendar is None:
             # One occurrence of a series may be edited; the series itself is never touched here.
             permitted = original["editable"] or original.get("series_editable") is True
@@ -744,9 +797,12 @@ def execute(value, http=request):
             }
             if not changes:
                 raise ValueError("Nenhum campo mudou; nenhuma escrita enviada.")
+        guests = value.get("scope") == "guests"
+        before = attendee_addresses(provider, current)
         code, _ = http(
             "DELETE" if action == "delete" else "PATCH",
-            url + ("?sendUpdates=none" if provider == "google" else ""),
+            # Guests are told only on the reviewed guest path; Outlook always notifies them there.
+            url + (("?sendUpdates=all" if guests else "?sendUpdates=none") if provider == "google" else ""),
             token=token,
             etag=original["etag"],
             body=changes,
@@ -774,6 +830,8 @@ def execute(value, http=request):
             for key in ("title", "body", "location", "start", "end")
         ):
             raise ValueError("Evento enviado, mas dados relidos divergem; resultado incerto.")
+        if value.get("scope") == "guests" and attendee_addresses(provider, response) != before:
+            raise ValueError("Evento enviado, mas a lista de convidados relida mudou; resultado incerto.")
         if action == "invite" and attendee_addresses(provider, response) != sorted(
             address.casefold() for address in value["attendees"]
         ):

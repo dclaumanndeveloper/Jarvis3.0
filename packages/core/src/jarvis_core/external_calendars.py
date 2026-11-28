@@ -498,12 +498,24 @@ class ExternalCalendars(CalendarBackgroundMixin):
                         or (
                             cal is None
                             and action in {"update", "delete"}
-                            and original.get("series_editable") is True
+                            and (
+                                original.get("series_editable") is True
+                                or original.get("guest_editable") is True
+                            )
                         )
                     ):
                         raise ValueError(
                             "Evento somente para consulta: série/convite/reunião/sem ETag."
                         )
+                    elif original.get("guest_editable") is True and not original["editable"]:
+                        # Phase 16.1: a meeting you organize; the provider e-mails every guest.
+                        count = parameters.get("confirm_count")
+                        if parameters.get("notify_guests") is not True or type(count) is not int or count != len(original["guests"]):
+                            raise ValueError(
+                                "Este evento tem convidados e eles serão avisados por e-mail. Para revisar, "
+                                f"marque avisar os convidados e digite o número exato deles ({len(original['guests'])})."
+                            )
+                        value["scope"] = "guests"
                     elif action in {"update", "delete"} and not original["editable"]:
                         value["scope"] = "occurrence"  # one occurrence, never the series itself
                     if cal is not None:
@@ -654,6 +666,17 @@ class ExternalCalendars(CalendarBackgroundMixin):
                     f"Calendário {value['provider']}: sincronizar o calendário principal, {kind}. "
                     "Só leitura; o token de sincronização e a cópia dos eventos ficam só na memória "
                     "desta sessão. Nada é escrito no provedor nem na agenda local."
+                )
+            if value.get("scope") == "guests":
+                guests = value["original"]["guests"]
+                what = "CANCELA A REUNIÃO" if value["action"] == "delete" else "ALTERA A REUNIÃO"
+                return (
+                    f"ATENÇÃO — {what} E AVISA POR E-MAIL {len(guests)} PESSOA(S): {', '.join(guests)}. "
+                    f"Calendário {value['provider']}: "
+                    + ("excluir" if value["action"] == "delete" else "alterar título, descrição, local ou horário de")
+                    + " um evento que você organiza no calendário principal, sobre a versão lida e revisada. "
+                    "A lista de convidados não muda; com ETag, releitura e verificação posterior. Sem retry; "
+                    "resposta perdida é incerta e o aviso pode já ter saído."
                 )
             if value["action"] == "delete" and value.get("scope") == "series":
                 return (
