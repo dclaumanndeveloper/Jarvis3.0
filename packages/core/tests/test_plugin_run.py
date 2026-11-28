@@ -300,10 +300,13 @@ class WorkerTests(RunCase):
         _, result = self.run_command("escreve_dentro")
         self.assertTrue(result["output"].startswith("ok|"), result)
 
-    def test_reading_files_is_not_restricted_and_that_is_documented(self):
+    def test_reading_outside_the_work_folder_needs_the_read_files_permission(self):
         secret = self.root / "leitura.txt"
         secret.write_text("conteudo legivel", encoding="utf-8")
         _, result = self.run_command("le", caminho=str(secret))
+        self.assertIn("PermissionError", result["error"])
+        self.catalog.reset()
+        _, result = self.run_command("le", ("read_files",), caminho=str(secret))
         self.assertEqual(result["output"], "conteudo legivel")
 
     def test_noise_on_stdout_stderr_and_fd_one_does_not_break_the_protocol(self):

@@ -54,15 +54,32 @@ permissões declaradas e o prazo; só depois da confirmação de uso único o c�
   **pasta de trabalho temporária** que também é `cwd`, `TMP`, `TEMP` e `TMPDIR`, e é apagada depois.
   Prazo de **15 s** (o worker tem um cão de guarda próprio de 20 s); ao estourar, a **árvore de
   processos é encerrada**. Em POSIX há limites de CPU, memória, arquivos abertos e tamanho de
-  arquivo; no Windows valem o prazo e o encerramento da árvore.
-- **Fronteira de permissões (melhor esforço):** um *audit hook* do Python, instalado antes do
-  código do plugin, nega o que o manifesto não declarou: `network` (conexão, bind, envio e
-  resolução de nomes), `write_files` (abrir para escrita, apagar, renomear, criar e alterar
-  fora da pasta de trabalho), `run_programs` (iniciar processos) e `native_code` (`ctypes`). A
-  negação aparece como `PermissionError` para o plugin. **Isto não é uma barreira contra código
-  malicioso:** ler arquivos **não** é restrito, e código nativo, extensões C e truques do
-  interpretador podem contornar um *audit hook*. A aprovação por hash e a revisão do código são
-  o controle real.
+  arquivo; no Windows valem o prazo, o encerramento da árvore e o Job Object descrito abaixo.
+- **Sandbox em camadas (Fase 12):**
+  - **Interpretador isolado:** o worker roda como script com `python -I` (sem `PYTHONPATH`, site do
+    usuário nem pasta do script no caminho), não importa o pacote `jarvis_core` e começa sem módulos
+    de processo, `ctypes` ou rede carregados; os módulos protegidos que estiverem em cache são retirados.
+  - **Audit hook** instalado antes do código do plugin, que nega o que o manifesto não declarou:
+    `network` (conexão, bind, envio e resolução de nomes), `write_files` (escrever, apagar, renomear,
+    criar e alterar fora da pasta de trabalho), **`read_files`** (novo: ler e listar fora da pasta de
+    trabalho e da instalação do Python), `run_programs` (iniciar processos e importar `_posixsubprocess`,
+    `_winapi`, `multiprocessing`, `pty`) e `native_code` (`ctypes`, `cffi`). Sempre negados: inspecionar o
+    interpretador (`sys._getframe`, `gc.get_objects`/`get_referrers`, `settrace`/`setprofile`), **carregar
+    módulos gravados na pasta de trabalho** (extensões nativas não entram) e adicionar outro *audit hook*
+    (o do Jarvis nunca sai). A negação aparece como `PermissionError` para o plugin.
+  - **Sistema operacional:** limites de CPU, memória (2 GiB), arquivos abertos e tamanho de arquivo em
+    POSIX; no **Linux**, sem `network` declarado e com *user namespaces* disponíveis, o worker roda num
+    **namespace de rede vazio** (`unshare --net --map-root-user`), então nenhuma conexão sai mesmo que o
+    hook fosse contornado; no **Windows**, um **Job Object** encerra o worker ao fechar, limita a um processo
+    (sem `run_programs`), limita a memória a 1 GiB e bloqueia área de transferência, área de trabalho,
+    átomos globais, janelas de outros processos e configurações do sistema.
+  - Cada resultado lista as camadas que estavam ativas (`isolation`).
+  - **O que não cobre:** não é máquina virtual nem contêiner. Leitura dentro da instalação do Python é
+    permitida; com `write_files`, `read_files`, `run_programs` ou `native_code` declarados o plugin ganha
+    exatamente esses poderes (`native_code` desliga a proteção de código nativo). Um plugin pode
+    gerar e executar código Python no próprio processo, como qualquer `exec` visível na revisão. No Windows
+    não há isolamento de rede pelo sistema (só o hook) e o Job Object não foi validado num computador real.
+    A aprovação por hash e a revisão do código continuam sendo o primeiro controle.
 - **Resultado:** texto, número, booleano, lista ou dicionário, até 8.000 caracteres. É **dado não
   confiável**: aparece só na tela, em **Últimos resultados** (últimos 5, só em memória), nunca vai à
   IA e nunca autoriza nada. Ruído em `print`, `stderr` e no descritor 1 é descartado e não quebra
@@ -97,9 +114,12 @@ permissões declaradas e o prazo; só depois da confirmação de uso único o c�
 
 - **A aprovação é por hash:** vale para aquele conteúdo exato. Editar uma vírgula torna o
   plugin **Alterado** e anula a aprovação; é preciso revisar e aprovar de novo.
-- **Sem sandbox:** um plugin aprovado roda **com as permissões da sua conta**. As permissões
-  declaradas são um limite de melhor esforço, não uma garantia contra código malicioso. Aprove só
-  o que você leu e entende.
+- **Sandbox, não garantia absoluta:** um plugin aprovado roda com a sua conta, mas dentro das
+  camadas acima; os testes `test_plugin_sandbox.py` mostram um plugin malicioso de teste contido
+  (leitura e listagem fora da pasta, rede, processos, `ctypes`, `_posixsubprocess`, `fork`, extensão
+  nativa copiada para a pasta, inspeção do interpretador, novo hook e memória acima do limite). Aprove
+  só o que você leu e entende; plugins que liam arquivos fora da pasta agora precisam declarar
+  `read_files`.
 - **Nunca baixa nem instala:** o Jarvis não busca plugins na internet nem de outros projetos.
 - **Aprovações ficam fora do backup:** `plugin_approvals.json` (até 32 KB, 50 plugins) fica na
   pasta de dados do perfil, **não** nos backups de projeto. Restaurar um backup **não** restaura

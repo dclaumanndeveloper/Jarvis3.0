@@ -1,0 +1,50 @@
+# Janelas, atualização assinada e instalador de modelos (Fase 12)
+
+A sandbox de plugins desta fase está em [Plugins](PLUGINS.md#executar-um-comando).
+
+## Janelas múltiplas e várias telas (12a)
+
+Cada vista (menos **Sistema**) tem **Abrir em outra janela** logo abaixo do título: escolha a tela (a lista
+vem do sistema operacional, com nome, resolução e qual é a da janela principal) e a vista abre numa janela
+própria, posicionada nessa tela. Uma janela por vista, até **4** janelas de painel; pedir de novo traz a
+existente para a frente. A janela de painel mostra só aquela vista, sem a barra lateral, e usa o mesmo core,
+os mesmos dados e as mesmas revisões e confirmações de uso único: abrir uma janela não duplica nem executa
+nada. Sistema (backup, perfis, plugins, atualização) fica só na janela principal. A permissão Tauri vale
+para as janelas `main` e `panel-*`.
+
+## Atualização do aplicativo com assinatura (12b)
+
+Em **Sistema → Atualização do aplicativo**, informe a pasta com três arquivos:
+
+- `update.json`: `{"app": "jarvis3", "version": "0.2.0", "file": "Jarvis3-setup.exe", "size": ..., "sha256": "...", "notes": "..."}`
+  (exatamente esses campos; arquivo `.msi` ou `.exe` sem pastas, até 512 MB);
+- `update.json.sig`: assinatura **Ed25519** dos bytes exatos do manifesto, em base64;
+- o instalador.
+
+O core confere a assinatura com as **chaves públicas fixadas no programa** (`update_keys.json` junto do
+código, não nos dados do usuário), que a versão seja **mais nova** que a instalada e que tamanho e SHA-256 do
+instalador batam com o manifesto. A revisão mostra versão, chave que assinou, arquivo, tamanho, hash e notas.
+Só a confirmação de uso único copia o instalador para `updates/` na pasta do perfil, confere o hash de novo
+(arquivos trocados depois da revisão são recusados) e o inicia (`msiexec /i` para `.msi`), com recibo
+`dispatched`: se a instalação terminou é com o instalador. **Nada é baixado** e nada é verificado sozinho.
+A verificação Ed25519 é código puro (RFC 8032, conferido com os vetores do RFC), sem dependência nova.
+
+**Pendente com você:** o programa ainda **não tem chave fixada** (`update_keys.json` vazio), então toda
+atualização é recusada até você gerar um par de chaves fora do repositório, publicar só a pública nesse
+arquivo e assinar os manifestos com a privada. Instalar só funciona no Windows.
+
+## Instalador de modelos (12c)
+
+Em **Sistema → Instalador de modelos**, uma lista única (`GET /v1/models/catalog`, sem rede) mostra:
+
+- os arquivos de voz com **origem e SHA-256 fixos no código** (whisper.cpp base, Piper e a voz pt-BR, Silero
+  VAD), se já estão configurados, e **Revisar download**, que mostra arquivo, servidor e hash esperado antes de
+  **Confirmar download**; o arquivo é conferido pelo hash e nunca executado (Windows x64);
+- como instalar o resto pelos fluxos revisados que já existem: GGUF (importar arquivo local), Ollama (pull
+  revisado em cada painel), Vosk/faster-whisper (caminho manual) e palavra de ativação.
+
+## O que não foi validado
+
+Testes: `test_plugin_sandbox.py`, `test_app_update.py`, `test_model_catalog.py`, `panelWindow.test.mjs` e
+`cargo check`. Não validados: janelas e telas reais na GUI Tauri, Job Object, `PrintWindow` e instaladores no
+Windows, e downloads reais (Fase 14).
