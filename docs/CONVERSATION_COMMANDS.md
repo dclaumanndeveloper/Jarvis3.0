@@ -32,6 +32,7 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `rodar rotina manhã`, depois `próximo passo` | Mostra o plano e prepara um passo por vez, cada um com sua revisão ([rotinas](ROUTINES_AND_HISTORY.md#1-rotinas-de-comandos-planos-com-vários-comandos)) |
 | `quando chegar lembrete com "água" sugira minhas tarefas`, `minhas regras` | Proposta de [regra que só sugere](ROUTINES_AND_HISTORY.md#2-regras-por-evento-só-sugerem) na caixa de entrada, ou lista |
 | `histórico de execução`, `o que foi executado` | Consulta somente leitura do [histórico único](ROUTINES_AND_HISTORY.md#3-histórico-único-de-execução) |
+| `observabilidade`, `latência do turno`, `estado dos disjuntores`, `registro do jarvis` | Consulta somente leitura da [observabilidade](OBSERVABILITY.md) (só durações e contagens) |
 | `ajuda comandos` | Formatos disponíveis |
 
 Tarefas aceitam nome exato único ou ID/prefixo único de pelo menos seis

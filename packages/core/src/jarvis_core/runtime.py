@@ -10,6 +10,7 @@ from .approvals import ApprovalStore
 from .capabilities import CapabilityRegistry, CapabilityState
 from .conversation import ConversationMessage, ConversationRole, DeterministicResponder
 from .latency import LatencyRecorder
+from .observability import Observability
 from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal, Turn, TurnStatus
 from .storage import InMemoryRuntimeStore, RuntimeStore
@@ -65,6 +66,7 @@ class CoreRuntime:
         self._turns: dict[str, Turn] = {}
         self._executors: dict[str, ActionExecutor] = {}
         self._latency = LatencyRecorder()
+        self.observability = Observability()
 
     def receive(self, text: str) -> Turn:
         turn = Turn(text)
@@ -75,27 +77,40 @@ class CoreRuntime:
     def process_turn(self, text: str, *, context: str = "") -> ConversationResult:
         if not isinstance(context, str) or len(context) > 6_000:
             raise ValueError("Contexto de conversa inválido.")
-        turn = self.receive(text)
-        content, kind = self._responder.reply_with_context(turn.text, context)
+        timer = self.observability.stages.timer()
+        with timer.stage("receive"):
+            turn = self.receive(text)
+        with timer.stage("respond"):
+            content, kind = self._responder.reply_with_context(turn.text, context)
         if context and kind == "local_ai":
             kind = "local_ai_context"
         response = ConversationMessage(turn.id, ConversationRole.ASSISTANT, content, kind)
         messages = (ConversationMessage(turn.id, ConversationRole.USER, turn.text), response)
         responded = Turn(turn.text, TurnStatus.RESPONDED, turn.id)
-        self._store.complete_conversation(responded, messages)
+        with timer.stage("persist"):
+            self._store.complete_conversation(responded, messages)
         self._turns[turn.id] = responded
+        timer.finish(kind)
         return ConversationResult(responded, response)
 
     def recent_messages(self, limit: int = 100) -> tuple[ConversationMessage, ...]:
         return self._store.recent_messages(limit)
 
-    def process_local_reply(self, text: str, content: str, *, kind: str = "deterministic") -> ConversationResult:
-        """Record supplied text without invoking a model or the command router."""
-        turn = self.receive(text)
+    def process_local_reply(self, text: str, content: str, *, kind: str = "deterministic", timer=None) -> ConversationResult:
+        """Record supplied text without invoking a model or the command router.
+
+        ``timer`` carries stages already measured by the caller (recognising the command and
+        preparing its approval); only durations are kept, see ``observability``.
+        """
+        timer = timer or self.observability.stages.timer()
+        with timer.stage("receive"):
+            turn = self.receive(text)
         response = ConversationMessage(turn.id, ConversationRole.ASSISTANT, content, kind)
         responded = Turn(turn.text, TurnStatus.RESPONDED, turn.id)
-        self._store.complete_conversation(responded, (ConversationMessage(turn.id, ConversationRole.USER, turn.text), response))
+        with timer.stage("persist"):
+            self._store.complete_conversation(responded, (ConversationMessage(turn.id, ConversationRole.USER, turn.text), response))
         self._turns[turn.id] = responded
+        timer.finish("command")
         return ConversationResult(responded, response)
 
     def command_feedback(self, turn_id: str, receipt: ExecutionReceipt) -> None:
@@ -157,6 +172,10 @@ class CoreRuntime:
             rows, now, days, zone, state=state, origin=origin, include_skipped=include_skipped, limit=limit
         )
 
+    def observability_report(self) -> dict:
+        """Turn stages, breakers and the program's own event log; read-only, on request, RAM only."""
+        return self.observability.report(self._latency.report())
+
     def set_responder(self, responder) -> None:
         self._responder = responder
 
@@ -182,9 +201,11 @@ class CoreRuntime:
         return ApprovalRequest(turn.id, proposal, approval_id, token)
 
     def confirm_and_execute(self, request: ApprovalRequest) -> ExecutionReceipt:
+        timer = self.observability.stages.timer()
         turn = self._turn(request.turn_id, TurnStatus.AWAITING_APPROVAL)
-        authorized = self._approvals.confirm(request.proposal, request.approval_id, request.token)
-        self._store.consume_approval(authorized.approval_id)
+        with timer.stage("confirm"):
+            authorized = self._approvals.confirm(request.proposal, request.approval_id, request.token)
+            self._store.consume_approval(authorized.approval_id)
         status = self._capabilities.status(authorized.proposal.capability)
         if status.state is not CapabilityState.READY:
             receipt = ExecutionReceipt(
@@ -193,9 +214,12 @@ class CoreRuntime:
                 {"execution_skipped": True, "capability_state": status.state},
             )
         else:
-            receipt = self._dispatch(authorized.proposal)
+            with timer.stage("dispatch"):
+                receipt = self._dispatch(authorized.proposal)
         self._turns[turn.id] = Turn(turn.text, TurnStatus.RESPONDED, turn.id)
-        self._store.complete_turn(self._turns[turn.id], receipt)
+        with timer.stage("persist"):
+            self._store.complete_turn(self._turns[turn.id], receipt)
+        timer.finish("execution")
         return receipt
 
     def turn(self, turn_id: str) -> Turn:
@@ -222,8 +246,10 @@ class CoreRuntime:
         started = time.perf_counter()
         try:
             receipt = executor(proposal)
-        except Exception:
+        except Exception as exc:
             self._latency.record(proposal.capability, proposal.action, time.perf_counter() - started, "uncertain")
+            self.observability.record_receipt(proposal.capability, proposal.action, "uncertain", exception=exc)
+            self.observability.breakers.observe(proposal.capability, False)
             return ExecutionReceipt(
                 EffectState.UNCERTAIN,
                 "Executor interrompido; verifique possíveis efeitos antes de tentar novamente.",
@@ -231,9 +257,16 @@ class CoreRuntime:
         elapsed = time.perf_counter() - started
         if not isinstance(receipt, ExecutionReceipt):
             self._latency.record(proposal.capability, proposal.action, elapsed, "uncertain")
+            self.observability.record_receipt(proposal.capability, proposal.action, "uncertain")
+            self.observability.breakers.observe(proposal.capability, False)
             return ExecutionReceipt(
                 EffectState.UNCERTAIN,
                 "Executor retornou um recibo inválido; verifique possíveis efeitos.",
             )
         self._latency.record(proposal.capability, proposal.action, elapsed, receipt.state)
+        self.observability.record_receipt(proposal.capability, proposal.action, str(receipt.state))
+        if receipt.evidence.get("execution_skipped") is not True:
+            self.observability.breakers.observe(
+                proposal.capability, receipt.state in {EffectState.CONFIRMED, EffectState.DISPATCHED}
+            )
         return receipt

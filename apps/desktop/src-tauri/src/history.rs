@@ -41,6 +41,19 @@ pub async fn undo_entries(state: State<'_, AppState>) -> Result<serde_json::Valu
     read(&client, url).await
 }
 
+/// Observabilidade do próprio Jarvis (somente leitura): estágios do turno, disjuntores e registro de eventos.
+#[tauri::command]
+pub async fn observability(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let client = state
+        .core
+        .lock()
+        .map_err(|_| "Core indisponível.")?
+        .clone()
+        .ok_or("Core ausente.")?;
+    let url = endpoint(&client, "/v1/observability")?;
+    read(&client, url).await
+}
+
 async fn read(client: &crate::CoreClient, url: reqwest::Url) -> Result<serde_json::Value, String> {
     let response = client
         .client

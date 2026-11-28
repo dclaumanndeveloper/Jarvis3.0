@@ -99,9 +99,17 @@ class LocalAIResponder:
 
     _DETERMINISTIC_QUERIES = ("calcule", "quanto é", "status", "capability", "hora", "data", "ajuda")
 
-    def __init__(self, fallback: DeterministicResponder, client: object) -> None:
+    _PAUSED = (
+        "IA local pausada por falhas seguidas; respondo no modo determinístico e tento de novo "
+        "em até {seconds} s, uma vez. "
+    )
+
+    def __init__(self, fallback: DeterministicResponder, client: object, *, breaker=None) -> None:
         self._fallback = fallback
         self._client = client
+        # Optional enforced circuit breaker (see observability): while open, the model is not
+        # called and the reply comes from the deterministic fallback, exactly as on a failure.
+        self._breaker = breaker
 
     def reply_with_kind(self, text: str) -> tuple[str, str]:
         return self.reply_with_context(text, "")
@@ -109,10 +117,18 @@ class LocalAIResponder:
     def reply_with_context(self, text: str, context: str) -> tuple[str, str]:
         if any(token in text.casefold() for token in self._DETERMINISTIC_QUERIES):
             return self._fallback.reply_with_kind(text)
+        if self._breaker is not None and not self._breaker.allow():
+            content, kind = self._fallback.reply_with_kind(text)
+            notice = self._PAUSED.format(seconds=max(1, self._breaker.snapshot()["retry_in_s"]))
+            return (notice + content)[:10_000], kind
         try:
             response = self._client.generate(text, context=context) if context else self._client.generate(text)  # type: ignore[attr-defined]
         except Exception:
+            if self._breaker is not None:
+                self._breaker.failure()
             return self._fallback.reply_with_kind(text)
+        if self._breaker is not None:
+            self._breaker.success()
         return response, "local_ai"
 
     def reply(self, text: str) -> str:
