@@ -48,6 +48,19 @@ corrompido ou de versão desconhecida vale como "nível 1 ligado, nível 2
 desligado". O registro de execuções sozinhas fica em RAM; a auditoria permanente é
 a mesma do histórico de execuções.
 
+## API local
+
+- `GET /v1/autonomy`: chave geral, grupos com teto e uso na última hora, o que
+  sempre pede confirmação e o registro das execuções sozinhas (até 200, em RAM).
+- `POST /v1/autonomy/stop`: desliga na hora, com qualquer corpo ou sem corpo.
+- `POST /v1/autonomy/settings`: `{"enabled": bool, "groups": {"telegram": bool, ...},
+  "caps": {"local": 1-60, ...}}`; campo desconhecido ou valor fora da faixa é recusado
+  sem mudar nada. Só o painel chama esta rota; a Conversa não tem comando para ela.
+
+A decisão (`Autonomy.decide`) recebe capacidade, ação, subação e a origem (`user`
+ou `external`). O teto é reservado no momento da decisão, para que dois pedidos ao
+mesmo tempo não passem juntos de um teto que só tem lugar para um.
+
 ## Entregas
 
 1. Este documento e a mudança do contrato em `AGENTS.md`.
