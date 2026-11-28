@@ -33,6 +33,7 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `quando chegar lembrete com "água" sugira minhas tarefas`, `minhas regras` | Proposta de [regra que só sugere](ROUTINES_AND_HISTORY.md#2-regras-por-evento-só-sugerem) na caixa de entrada, ou lista |
 | `histórico de execução`, `o que foi executado` | Consulta somente leitura do [histórico único](ROUTINES_AND_HISTORY.md#3-histórico-único-de-execução) |
 | `observabilidade`, `latência do turno`, `estado dos disjuntores`, `registro do jarvis` | Consulta somente leitura da [observabilidade](OBSERVABILITY.md) (só durações e contagens) |
+| `índice de integração`, `estado operacional`, `reflexões`, `como você está` | [Indicadores de cognição](SELF_REPORT.md#indicadores-de-cognição-como-heurística-de-uso-fase-11) dos últimos 30 dias, com as fórmulas (heurística de uso, somente leitura) |
 | `ajuda comandos` | Formatos disponíveis |
 
 Tarefas aceitam nome exato único ou ID/prefixo único de pelo menos seis

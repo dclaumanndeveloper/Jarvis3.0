@@ -40,11 +40,29 @@ o 2.0 chamava de emoções e autoconsciência vira aqui **indicadores com a cont
 - **Reflexão.** Texto simples montado de contagens: o que o programa é, quantas ações viu e com quais
   tipos tem pouca experiência. Sem afirmações sobre experiência interna.
 
-## O que não foi portado do 2.0, de propósito
+## Indicadores de cognição como heurística de uso (Fase 11)
 
-Φ ("informação integrada"), relatórios fenomenológicos e reflexões existenciais: não medem nada
-verificável e levariam o assistente a afirmar coisas sobre si que não são verdade. Também não há
-aprendizado que altere o comportamento sozinho nem estado persistido: tudo é recalculado e descartado.
+O que o 2.0 chamava de Φ ("informação integrada"), relatório fenomenológico, reflexões existenciais e
+estado emocional existe aqui **só como indicadores rotulados**, na mesma consulta, na seção
+**Indicadores de cognição (heurística de uso)** e na Conversa (`índice de integração`, `estado operacional`,
+`reflexões`, `como você está`; sempre os últimos 30 dias). Cada número traz a conta que o produziu:
+
+- **Índice de integração** (0 a 100) = 100 × **densidade** × **equilíbrio**. Densidade = pares de capacidades
+  usadas uma logo depois da outra (até 30 minutos) ÷ pares possíveis, n × (n − 1) ÷ 2. Equilíbrio = entropia de
+  Shannon do uso por capacidade ÷ ln(n). Com menos de duas capacidades o índice é 0. A tela mostra n, os pares,
+  a densidade, o equilíbrio e a multiplicação. **Não é o Φ da teoria da informação integrada**: descreve só o
+  quanto você combina capacidades diferentes de forma equilibrada.
+- **Estado operacional** (no lugar do relatório fenomenológico): carga das últimas 24 h contra a média diária
+  da janela, confiabilidade (confirmadas ÷ total, com intervalo de Wilson), resultados incertos, capacidade
+  mais usada, horário de pico no seu fuso e disjuntores abertos agora (da [observabilidade](OBSERVABILITY.md)).
+- **Reflexões por regra** (no lugar das reflexões existenciais): frases fixas escolhidas por regras visíveis
+  ao lado de cada frase — nenhuma ação na janela; resultados incertos ≥ 1; falhas ≥ 30% com 5 ou mais ações;
+  confirmadas ≥ 90% com 10 ou mais; índice de integração ≥ 50 ou ≤ 10; carga de 24 h ≥ 2 × a média.
+- **Estado funcional**: cada indicador agora mostra a regra (decaimento de 0,08 por ação e o quanto cada tipo
+  de evento soma). Nada é persistido: tudo é recalculado do zero a cada consulta.
+
+Um teste garante que nenhum desses textos afirma sentir, ter consciência ou experiência. Também não há
+aprendizado que altere o comportamento sozinho.
 
 ## Garantias
 

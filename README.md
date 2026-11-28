@@ -233,6 +233,7 @@ documento novo apareça nesta lista.
 - [Rotinas de comandos, regras por evento, histórico de execução e desfazer nos painéis (Fase 8)](docs/ROUTINES_AND_HISTORY.md)
 - [Observabilidade: latência por etapa do turno, disjuntores e registro próprio (Fase 9)](docs/OBSERVABILITY.md)
 - [Visão avançada: contínua com limite de tempo, gestos, janela ativa e rosto local por consentimento (Fase 10)](docs/ADVANCED_VISION.md)
+- [Cognição como indicadores: índice de integração, estado operacional e reflexões por regra (Fase 11)](docs/SELF_REPORT.md#indicadores-de-cognição-como-heurística-de-uso-fase-11)
 - [Arquitetura e fronteiras para desenvolvimento](docs/ARCHITECTURE.md)
 - [Contrato de paridade com Jarvis 2.0](docs/CAPABILITY_PARITY.md)
 - [Comandos locais na conversa](docs/CONVERSATION_COMMANDS.md)
