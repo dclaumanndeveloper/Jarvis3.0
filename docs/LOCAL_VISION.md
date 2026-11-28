@@ -1,8 +1,9 @@
 # Visão local: um quadro revisado
 
 O painel **Visão** oferece uma alternativa à captura e análise de imagens do
-`VisionService` do Jarvis 2.0. Não migra reconhecimento facial, gestos, monitoramento
-contínuo nem seleção automática da janela ativa. No 3.0 não há fallback silencioso
+`VisionService` do Jarvis 2.0. Visão contínua com limite de tempo, gestos, captura
+automática da janela ativa e identificação facial local por consentimento ficam em
+[visão avançada](ADVANCED_VISION.md) (Fase 10). No 3.0 não há fallback silencioso
 da câmera para a tela: escolha explicitamente a origem.
 
 ## Configurar sem variáveis de ambiente

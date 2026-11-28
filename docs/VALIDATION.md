@@ -91,6 +91,11 @@ ambiente de desenvolvimento em nuvem. Veja [EARTH_PANEL.md](EARTH_PANEL.md).
   confirme-o e abra Visão geral → Observabilidade do Jarvis; confira as etapas e que nenhum texto aparece. Com a
   IA local ligada, pare o Ollama, mande três mensagens e confira o disjuntor aberto, a resposta avisando a pausa
   e, depois de 60 s com o Ollama de volta, o disjuntor fechado.
+- **Visão avançada** ([ADVANCED_VISION.md](ADVANCED_VISION.md)): comece a visão contínua pela câmera em modo
+  gestos, confira o indicador, acene e deslize, e pare por Parar agora, por minimizar o Jarvis e pelo fim do
+  tempo, conferindo que a luz da câmera apaga na hora; repita com uma tela compartilhada. Capture a janela
+  ativa com outro aplicativo na frente (e com o Jarvis na frente, que deve ser recusado). Cadastre seu rosto
+  com consentimento, compare, peça para outra pessoa (com consentimento) comparar, e apague tudo.
 
 ### 5. Contas externas (use contas de teste)
 

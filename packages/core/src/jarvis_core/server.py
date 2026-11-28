@@ -50,6 +50,8 @@ from .gguf_models import GGUFModels
 from .llama_server import LlamaServer
 from .screen_time import ScreenTime
 from .identity import IdentityStore
+from .face_identity import FaceIdentity
+from .window_capture import WindowCapture
 from .learning_proposals import LearningProposals
 from .proactive_assistant import ProactiveAssistant
 from .reviewed_agents import ReviewedAgents
@@ -177,6 +179,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     identity = IdentityStore(settings.data_dir)
     capabilities.publish(CapabilityStatus("identity", CapabilityState.READY, "Identidade: só estilo de texto, editada por você; salvar exige revisão e confirmação."))
     runtime.register_executor("identity", identity)
+    face_identity = FaceIdentity(settings.data_dir)
+    capabilities.publish(CapabilityStatus("face_identity", CapabilityState.READY, "Identificação facial local e opcional: nada é cadastrado sem consentimento e confirmação; compara só quando você pede."))
+    runtime.register_executor("face_identity", face_identity)
     gguf = GGUFModels(settings.data_dir)
     capabilities.publish(CapabilityStatus("gguf", CapabilityState.READY, "Modelos GGUF: nada é copiado, baixado ou executado ao iniciar; importar ou apagar exige revisão e confirmação."))
     runtime.register_executor("gguf", gguf)
@@ -280,6 +285,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         agents=agents,
         proactive=proactive,
         learning=learning,
+        face_identity=face_identity,
+        window_capture=WindowCapture(),
         commands=commands,
     )
     server.start()
