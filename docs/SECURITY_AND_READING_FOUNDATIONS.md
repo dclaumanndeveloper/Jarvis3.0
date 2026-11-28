@@ -17,3 +17,16 @@ todos os invariantes do [AGENTS.md](../AGENTS.md) e dos [níveis de autonomia](A
   criptografados (`/Encrypt` ou `/Crypt`), detecta ciclos na árvore `/Pages` e lista sem
   executar ações embutidas (`/JavaScript`, `/JS`, `/OpenAction`, `/AA`, `/Launch`,
   `/EmbeddedFiles`). Toda saída retorna marcada como `untrusted_content: true`.
+
+## 17.2 Scanner determinístico de segredos e PII
+
+- **Módulo:** `packages/core/src/jarvis_core/secret_scanner.py` (`scan_secrets`, `mask_secrets`)
+  e endpoint somente leitura `POST /v1/security/scan-secrets`.
+- **Cobertura:** chaves de API/provedores (`sk-...`, `sk-ant-...`, `ghp_...`, `github_pat_...`,
+  `xox...`, `AIza...`, `AKIA...`), JWTs, blocos `PRIVATE KEY`, tokens `Bearer`, credenciais em URL,
+  atribuições de senha (`password=`/`senha:`) e PII opcional (`include_pii=True`: CPF validado por
+  módulo 11, cartões validados por Luhn e e-mails).
+- **Invariante e fluxos:** `findings` registra apenas tipo, categoria, intervalo e rótulo de
+  substituição — o valor bruto nunca entra nos achados. Integrado no pré-envio e retorno de
+  `ai_worker.infer`, `meeting_worker.execute_request` (preservando JSON válido quando
+  `json_mode=True`), `LocalAIResponder.reply_with_context` e `AIProviders.prepare`.
