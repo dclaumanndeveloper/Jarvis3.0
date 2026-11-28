@@ -3,9 +3,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal, type NoteReceipt } from "./core";
 
 type Profile = { id: string; name: string; provider: string; model: string; url: string };
-type Config = { profiles: Profile[]; default_id: string; project_id: string };
-type JobStatus = { busy: boolean; job: { id: string; action: string; state: string; receipt: NoteReceipt | null } | null };
-type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: string; profile?: Profile | null; endpoint?: string; text?: string; system?: string; effect?: string; key?: string; max_output_tokens?: number } };
+type LastOutput = { id: string; profile_id: string; profile_name: string; profile_label: string; provider: string; model: string; text: string };
+type Config = { profiles: Profile[]; default_id: string; project_id: string; last_output?: LastOutput | null };
+type JobStatus = { busy: boolean; job: { id: string; action: string; state: string; receipt: NoteReceipt | null } | null; last_output?: LastOutput | null };
+type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: string; profile?: Profile | null; endpoint?: string; text?: string; system?: string; effect?: string; key?: string; max_output_tokens?: number; mode?: string; source_label?: string } };
+type RouteHint = { task_kind: string; suggested_profile_id: string; suggested_label: string; provider: string; cloud: boolean; requires_cloud_review: boolean; sensitive_local_only: boolean; reason: string; notice: string };
 const names: Record<string, string> = { ollama: "Ollama", llama_cpp: "llama.cpp", openai: "OpenAI", nvidia: "NVIDIA NIM" };
 const urls: Record<string, string> = { ollama: "http://127.0.0.1:11434", llama_cpp: "http://127.0.0.1:8080", openai: "https://api.openai.com/v1/chat/completions", nvidia: "https://integrate.api.nvidia.com/v1/chat/completions" };
 const cloud = (provider: string) => provider === "openai" || provider === "nvidia";
@@ -101,18 +103,21 @@ function useProviders(projectId: string, onFinished?: (receipt: NoteReceipt, act
     });
   }
   async function cancel() { if (jobRef.current) await work(async () => { await api("cancel", { job_id: jobRef.current }); if (active.current) setNotice("Cancelamento solicitado; isso não desfaz envio ou cobrança já iniciados. Aguarde o recibo final."); }); }
-  return { config, review, approval, busy: busy || !!jobId, requestBusy: busy, jobId, settled, notice, expired: !!review && now >= deadline, prepare, propose, confirm, discard, cancel };
+  return { api, config, review, approval, busy: busy || !!jobId, requestBusy: busy, jobId, settled, notice, expired: !!review && now >= deadline, prepare, propose, confirm, discard, cancel };
 }
 
 function ReviewCard({ flow }: { flow: ReturnType<typeof useProviders> }) {
   const jobControl = flow.jobId && <div role="group" aria-label="Operação de IA em andamento"><p>Operação em andamento; nenhuma confirmação de efeito ainda.</p><button className="secondary" disabled={flow.requestBusy} onClick={() => void flow.cancel()}>Cancelar operação de IA</button></div>;
   if (!flow.review) return <>{jobControl}<p role="status">{flow.notice}</p></>;
   const preview = flow.review.preview;
-  const labels: Record<string, string> = { save: "Salvar perfil", remove: "Remover perfil", default: "Escolher padrão", test: "Testar conexão por geração", chat: "Enviar mensagem" };
+  const labels: Record<string, string> = { save: "Salvar perfil", remove: "Remover perfil", default: "Escolher padrão", test: "Testar conexão por geração", chat: "Enviar mensagem", compose: "Composição (Etapa 2 revisada)" };
+  const isCloudSend = Boolean(preview.profile && cloud(preview.profile.provider) && ["chat", "test", "compose"].includes(preview.action));
   return <aside className="proposal" aria-label="Revisão do provedor de IA"><h3>Confira destino e dados desta operação</h3>
     {jobControl}
+    {isCloudSend && <p role="alert"><strong>Isto envia o texto revisado abaixo para fora do seu computador.</strong></p>}
     <p><strong>{labels[preview.action] ?? "Operação de IA"}</strong> · {preview.profile?.name ?? "Modo local atual"}</p>
     {preview.profile && <p>{names[preview.profile.provider]} · {preview.profile.model}</p>}
+    {preview.source_label && <p>Origem do trecho na composição: {preview.source_label}</p>}
     <p>Destino: {preview.endpoint}</p><p>{preview.effect}</p>
     {preview.key && <p>Chave: {preview.key}</p>}
     {preview.text && <><strong>Texto exato a enviar</strong><pre className="note-content">{preview.text}</pre></>}
@@ -129,7 +134,7 @@ export function AIProviders({ projectId, onBusyChange }: { projectId: string; on
   const [form, setForm] = useState<Profile>(blank), [key, setKey] = useState("");
   const flow = useProviders(projectId, async (_receipt, action) => { if (action === "save") { setForm(blank); setKey(""); } }, onBusyChange);
   const locked = flow.busy || !!flow.review;
-  return <section><h2>Provedores de IA</h2><p>Perfis deste projeto. A seleção padrão só muda a conversa. Pesquisa, reuniões e memória continuam no fluxo local atual.</p>
+  return <section><h2>Provedores de IA</h2><p>Perfis deste projeto. A seleção padrão muda apenas a Conversa; os perfis também podem ser escolhidos em Pesquisa, Reuniões, Visão/Embeddings (somente perfis locais) e Assistente de Planos, sempre com revisão antes do envio.</p>
     <ul className="audit">{flow.config?.profiles.map(p => <li key={p.id}><strong>{p.name} · {names[p.provider]} · {p.model}{flow.config?.default_id === p.id ? " · padrão" : ""}</strong><small>{p.url}</small>
       <div className="row-actions"><button className="secondary" disabled={locked} onClick={() => { setForm(p); setKey(""); }}>Editar perfil {p.name}</button><button className="secondary" disabled={locked} onClick={() => void flow.prepare("test", { profile_id: p.id })}>Revisar teste {p.name}</button><button className="secondary" disabled={locked} onClick={() => void flow.prepare("default", { profile_id: p.id })}>Usar {p.name} como padrão</button><button className="danger" disabled={locked} onClick={() => void flow.prepare("remove", { profile_id: p.id })}>Remover perfil {p.name}</button></div></li>)}</ul>
     {flow.config?.profiles.length === 0 && <p>Nenhum perfil cadastrado. O modo local atual continua disponível.</p>}
@@ -149,8 +154,31 @@ export function AIProviders({ projectId, onBusyChange }: { projectId: string; on
 export function ProviderChat({ projectId, draft, onDraftChange, disabled, children, onFinished, onBusyChange }: { projectId: string; draft: string; onDraftChange: Dispatch<SetStateAction<string>>; disabled: boolean; children: ReactNode; onFinished: () => Promise<void>; onBusyChange: (busy: boolean) => void }) {
   const flow = useProviders(projectId, async (_receipt, action, sent) => { if (action === "chat" && sent !== undefined) onDraftChange(current => current.trim() === sent ? "" : current); await onFinished(); }, onBusyChange);
   const [choice, setSelected] = useState<string | null>(null);
+  const [routeTask, setRouteTask] = useState("chat");
+  const [routeHint, setRouteHint] = useState<RouteHint | null>(null);
+  const [routeError, setRouteError] = useState("");
+  const [composeProfileId, setComposeProfileId] = useState("");
+  const [composeMode, setComposeMode] = useState<"review" | "refine" | "compare">("review");
+  const [composeText, setComposeText] = useState("");
+  const [composeLabel, setComposeLabel] = useState("Etapa 1");
+  const [composeStage1Id, setComposeStage1Id] = useState("");
+  const [composeInstruction, setComposeInstruction] = useState("");
   const selected = choice ?? flow.config?.default_id ?? "";
   const target = flow.config?.profiles.find(p => p.id === selected);
+  const composeTarget = flow.config?.profiles.find(p => p.id === composeProfileId);
+  const lastOutput = flow.config?.last_output ?? null;
+  const locked = disabled || flow.busy || !!flow.review;
+
+  async function suggestRoute() {
+    setRouteError("");
+    try {
+      const hint = await flow.api<RouteHint>("suggest_route", { task_kind: routeTask, text: draft });
+      setRouteHint(hint);
+    } catch {
+      setRouteError("Não foi possível sugerir rota localmente.");
+    }
+  }
+
   async function insertIdentity() {
     try {
       const status = await invoke<{ preface: string }>("identity", { action: "read", parameters: {} });
@@ -164,12 +192,31 @@ export function ProviderChat({ projectId, draft, onDraftChange, disabled, childr
       onDraftChange(current => (text + "\n\n" + current.replace(status.preface, "").replace(/\nDica de tom \(indicador[^\n]*/, "").trimStart()).slice(0, 4000));
     } catch { /* the message is left as it was */ }
   }
-  return <div className="provider-chat"><label>Destino da conversa<select value={selected} disabled={disabled || flow.busy || !!flow.review} onChange={e => setSelected(e.target.value)}><option value="">Modo local atual · comandos e Ollama configurado</option>{flow.config?.profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {names[p.provider]} · {p.model}</option>)}</select></label>
+
+  return <div className="provider-chat"><div className="inline-form">
+    <label>Destino da conversa<select value={selected} disabled={locked} onChange={e => setSelected(e.target.value)}><option value="">Modo local atual · comandos e Ollama configurado</option>{flow.config?.profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {names[p.provider]} · {p.model}</option>)}</select></label>
+    <label>Tarefa para sugestão<select value={routeTask} disabled={locked} onChange={e => setRouteTask(e.target.value)}>
+      <option value="chat">Conversa</option><option value="code">Código</option><option value="research">Pesquisa</option><option value="meeting">Reunião</option><option value="plan">Plano MCP</option><option value="vision">Visão (somente local)</option><option value="embeddings">Embeddings (somente local)</option>
+    </select></label>
+    <button type="button" className="secondary" disabled={locked} onClick={() => void suggestRoute()}>Sugerir perfil (não envia)</button>
+  </div>
+    {routeError && <p role="alert">{routeError}</p>}
+    {routeHint && <div className="proposal" aria-label="Sugestão de roteamento"><p><strong>Sugestão: {routeHint.suggested_label}</strong>{routeHint.requires_cloud_review ? " · nuvem (requer revisão)" : routeHint.sensitive_local_only ? " · somente local" : ""}</p><p>{routeHint.reason}</p><small>{routeHint.notice}</small>{routeHint.provider !== "none" && <button type="button" className="secondary" disabled={locked} onClick={() => setSelected(routeHint.suggested_profile_id)}>Aplicar sugestão ao seletor</button>}</div>}
     {target ? <form className="composer" onSubmit={e => { e.preventDefault(); if (!disabled) void flow.prepare("chat", { profile_id: target.id, text: draft.trim() }); }}>
       <p>{cloud(target.provider) ? "Cloud: a mensagem sairá deste computador somente após revisão e confirmação. Pode gerar cobrança." : "Perfil local explícito: revisão antes de cada geração, sem fallback."} Neste modo não são enviados histórico, contexto de memória, anexos ou ferramentas; comandos são tratados apenas como texto.</p>
-      <textarea aria-label="Mensagem para o provedor selecionado" maxLength={4000} value={draft} disabled={disabled || flow.busy || !!flow.review} onChange={e => onDraftChange(e.target.value)} placeholder="Escreva a mensagem que deseja revisar" />
-      <button type="button" className="secondary" disabled={disabled || flow.busy || !!flow.review} onClick={() => void insertIdentity()}>Inserir identidade no início da mensagem</button>
-      <button disabled={disabled || flow.busy || !!flow.review || !draft.trim()}>Revisar envio ao modelo</button>
-    </form> : children}<ReviewCard flow={flow} />
+      <textarea aria-label="Mensagem para o provedor selecionado" maxLength={4000} value={draft} disabled={locked} onChange={e => onDraftChange(e.target.value)} placeholder="Escreva a mensagem que deseja revisar" />
+      <button type="button" className="secondary" disabled={locked} onClick={() => void insertIdentity()}>Inserir identidade no início da mensagem</button>
+      <button disabled={locked || !draft.trim()}>Revisar envio ao modelo</button>
+    </form> : children}
+    {!!flow.config?.profiles.length && <details><summary>Compor com outro perfil (Etapa 2 revisada)</summary>
+      <p>Use o resultado da Etapa 1 (ou cole um trecho) como dado não confiável para revisão, refinamento ou comparação por outro perfil escolhido por você. Nenhuma segunda etapa é disparada sozinha.</p>
+      {lastOutput && <button type="button" className="secondary" disabled={locked} onClick={() => { setComposeText(lastOutput.text); setComposeLabel(lastOutput.profile_label); setComposeStage1Id(lastOutput.id); }}>Usar última resposta confirmada ({lastOutput.profile_label})</button>}
+      <label>Perfil da Etapa 2<select value={composeTarget?.id ?? ""} disabled={locked} onChange={e => setComposeProfileId(e.target.value)}><option value="">Selecione um perfil…</option>{flow.config.profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {names[p.provider]} · {p.model}{cloud(p.provider) ? " — nuvem" : ""}</option>)}</select></label>
+      <label>Modo da Etapa 2<select value={composeMode} disabled={locked} onChange={e => setComposeMode(e.target.value as "review" | "refine" | "compare")}><option value="review">Revisão crítica</option><option value="refine">Refinamento e clareza</option><option value="compare">Comparação e pontos cegos</option></select></label>
+      <label>Texto de entrada para Etapa 2 (dado não confiável)<textarea maxLength={4000} value={composeText} disabled={locked} onChange={e => setComposeText(e.target.value)} placeholder="Cole a saída da Etapa 1 ou clique em Usar última resposta confirmada" /></label>
+      <label>Instrução para Etapa 2 (opcional)<input maxLength={1000} value={composeInstruction} disabled={locked} onChange={e => setComposeInstruction(e.target.value)} placeholder="Ex.: aponte riscos e omissões" /></label>
+      <button type="button" disabled={locked || !composeTarget || !composeText.trim()} onClick={() => void flow.prepare("compose", { profile_id: composeTarget!.id, mode: composeMode, source_text: composeText, source_label: composeLabel, instruction: composeInstruction, stage1_id: composeStage1Id })}>Revisar Etapa 2 (composição)</button>
+    </details>}
+    <ReviewCard flow={flow} />
   </div>;
 }

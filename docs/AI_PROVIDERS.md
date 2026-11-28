@@ -127,11 +127,24 @@ O arquivo de perfis ficará inativo na versão antiga; as chaves continuam no
 cofre até remoção explícita. ZIPs desta entrega incluem campos que o restaurador
 antigo não reconhece: mantenha-os para restauração em uma versão que os suporte.
 
-Pesquisa, visão, reuniões, embeddings e planos continuam usando seus adaptadores
-locais atuais. Não há paridade completa de provedores/cognição do 2.0.
-Testes usam HTTP/cofre/modelos fictícios e IPC simulado no navegador. Cofre
-nativo, credenciais, cobrança e inferência reais não foram validados nesta
-entrega e não são acionados pelos testes.
+Pesquisa, reuniões, visão (somente perfis locais), embeddings (somente perfis
+locais) e o assistente de planos também aceitam a escolha explícita de perfis do
+projeto com revisão antes de cada envio. Além disso, a **Conversa** oferece:
+
+- **Sugestão de roteamento** (`suggest_route`, somente leitura e determinística):
+  analisa o tipo de tarefa e o rascunho atual sem consultar modelos ou rede,
+  **recusando sugerir nuvem** em visão, embeddings ou textos com termos sensíveis,
+  e aplica a escolha apenas no seletor ao clicar;
+- **Composição revisada em 2 etapas** (`compose`): permite reutilizar a última
+  resposta confirmada (ou um trecho colado) como dado não confiável delimitado
+  para revisão, refinamento ou comparação por outro perfil escolhido manualmente,
+  abrindo uma nova revisão/confirmação de uso único e sem encadeamento ou
+  fallback automático.
+
+Testes offline (`test_ai_providers.py` e `test_ai_routing_and_composition.py`)
+usam HTTP/cofre/modelos fictícios e IPC simulado no navegador. Cofre nativo,
+credenciais, cobrança e inferência reais não foram validados nesta entrega e não
+são acionados pelos testes.
 
 Referências oficiais consultadas:
 [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/),

@@ -3,6 +3,20 @@ use reqwest::Url;
 use std::process::{Command, Stdio};
 use tauri::State;
 
+fn reconcile_query(parameters: &serde_json::Value) -> Result<(&str, &str), String> {
+    let provider = parameters
+        .get("provider")
+        .and_then(|v| v.as_str())
+        .filter(|v| *v == "google" || *v == "outlook")
+        .ok_or("Provedor de calendário inválido.")?;
+    let snapshot_id = parameters
+        .get("snapshot_id")
+        .and_then(|v| v.as_str())
+        .filter(|v| !v.is_empty() && v.len() <= 128 && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .ok_or("Consulta de calendário ausente.")?;
+    Ok((provider, snapshot_id))
+}
+
 #[tauri::command]
 pub async fn external_calendars(
     state: State<'_, AppState>,
@@ -19,6 +33,11 @@ pub async fn external_calendars(
     let client = state.core.lock().map_err(|_| "Core indisponível.")?.clone().ok_or("Core ausente.")?;
     let request = match action.as_str() {
         "read" => client.client.get(endpoint(&client, "/v1/calendars")?).query(&[("project_id", project_id)]),
+        "reconcile" => {
+            let (provider, snapshot_id) = reconcile_query(&parameters)?;
+            client.client.get(endpoint(&client, "/v1/calendars/reconcile")?)
+                .query(&[("project_id", project_id), ("provider", provider), ("snapshot_id", snapshot_id)])
+        }
         "preview" => client.client.post(endpoint(&client, "/v1/calendars/preview")?).json(&parameters),
         "discard" => client.client.post(endpoint(&client, "/v1/calendars/discard")?).json(&parameters),
         "open" => client.client.post(endpoint(&client, "/v1/calendars/auth-url")?).json(&parameters),
@@ -59,4 +78,18 @@ pub async fn external_calendars(
         return Ok(serde_json::json!({"message":"Login aberto no navegador do sistema. Retorne ao Jarvis após autorizar."}));
     }
     Ok(payload)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reconcile_query;
+
+    #[test]
+    fn reconcile_query_validates_provider_and_snapshot_id() {
+        let valid = serde_json::json!({ "provider": "google", "snapshot_id": "abc123" });
+        assert_eq!(reconcile_query(&valid), Ok(("google", "abc123")));
+        assert!(reconcile_query(&serde_json::json!({ "provider": "yahoo", "snapshot_id": "abc" })).is_err());
+        assert!(reconcile_query(&serde_json::json!({ "provider": "outlook", "snapshot_id": "../bad" })).is_err());
+        assert!(reconcile_query(&serde_json::json!({ "provider": "outlook", "snapshot_id": "" })).is_err());
+    }
 }

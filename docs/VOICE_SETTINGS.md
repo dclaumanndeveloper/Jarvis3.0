@@ -1,10 +1,20 @@
 # Preferências persistentes de voz
 
-Em **Sistema → Voz local · Whisper.cpp e Piper**, informe caminhos absolutos:
+Em **Sistema → Voz local · Whisper.cpp, Vosk, faster-whisper e Piper**, escolha o
+motor de transcrição (`whisper_cpp`, `vosk` ou `faster_whisper`) e informe
+caminhos absolutos:
 
-- executável `whisper-cli.exe` e modelo local, como `ggml-base.bin`;
-- executável `piper.exe` e arquivo de voz `.onnx`. Preserve os arquivos auxiliares
+- **Whisper.cpp (`whisper_cpp`, padrão):** executável `whisper-cli.exe` e modelo local, como `ggml-base.bin`.
+- **Vosk offline (`vosk`):** pasta absoluta de um modelo Kaldi/Vosk local já extraído e, opcionalmente, o executável Python onde o pacote `vosk` está instalado (se vazio, usa a `.venv` do core).
+- **faster-whisper offline (`faster_whisper`):** pasta absoluta de um modelo CTranslate2 local contendo `model.bin` (`local_files_only=True`; nomes de repositórios do Hugging Face são recusados para impedir downloads implícitos) e, opcionalmente, o executável Python com `faster-whisper`.
+- **Piper (fala local):** executável `piper.exe` e arquivo de voz `.onnx`. Preserve os arquivos auxiliares
   exigidos pela distribuição do Piper, incluindo o `.onnx.json` ao lado da voz.
+
+Os três motores de transcrição usam o mesmo contrato (`transcribe_voice` em
+Conversa, F8 global, Reuniões e testes do painel) e são verificados antes de
+executar. **Não há fallback silencioso** entre motores quando o selecionado falha
+ou não está configurado. O **Edge TTS permanece fora do escopo** por enviar texto
+à Microsoft.
 
 Clique em **Validar arquivos** para conferir a existência dos arquivos e em
 **Salvar e aplicar** para persistir a configuração. Campos vazios são permitidos

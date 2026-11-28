@@ -231,14 +231,18 @@ class ServiceTests(OfflineCase):
     def test_choosing_a_listed_calendar_gives_a_read_only_snapshot(self):
         self.perform("calendars", "outlook")
         review = self.service.prepare("outlook", "list", {**form(), "calendar": TEAM})
-        self.assertEqual(review["preview"]["calendar"], {"id": TEAM, "name": "Equipe"})
+        self.assertEqual(
+            review["preview"]["calendar"], {"id": TEAM, "name": "Equipe", "can_edit": False}
+        )
         self.assertIn("Equipe", self.service.summary(review))
         self.assertIn("não principais", self.service.summary(review))
         self.apply(review)
         self.join(self.service)
         snapshot = self.account("outlook")["snapshot"]
-        self.assertEqual(snapshot["calendar"], {"id": TEAM, "name": "Equipe"})
-        self.assertEqual(self.worker.calls[-1]["calendar"], {"id": TEAM, "name": "Equipe"})
+        self.assertEqual(snapshot["calendar"], {"id": TEAM, "name": "Equipe", "can_edit": False})
+        self.assertEqual(
+            self.worker.calls[-1]["calendar"], {"id": TEAM, "name": "Equipe", "can_edit": False}
+        )
         event_id = snapshot["events"][0]["id"]
         self.assertIsNone(snapshot["events"][0]["rsvp"])
         for action, extra in (

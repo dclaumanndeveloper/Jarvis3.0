@@ -1,4 +1,4 @@
-"""Optional local vision: sealed single-frame review, no automatic actions."""
+"""Optional local vision: sealed single-frame review, no cloud, no automatic actions."""
 
 import hashlib
 import json
@@ -10,11 +10,17 @@ from copy import deepcopy
 from pathlib import Path
 from threading import Event, RLock, Thread
 
+from . import ai_protocol, edit_model
 from .capabilities import CapabilityState, CapabilityStatus
 from .local_ai_settings import LocalAISettings
 from .ollama import OllamaClient
 from .receipts import EffectState, ExecutionReceipt
 from .vision_png import validate_png
+
+_CLOUD_REFUSAL = (
+    "Perfis em nuvem são recusados na Visão: imagens da câmera, tela ou arquivos "
+    "não saem deste computador."
+)
 
 
 def digest(value):
@@ -22,12 +28,13 @@ def digest(value):
 
 
 class LocalVision:
-    def __init__(self, workspace: Path, capabilities):
+    def __init__(self, workspace: Path, capabilities, *, profiles=None):
         if not workspace.is_absolute():
             raise ValueError("Projeto deve ser absoluto.")
         self.path = workspace / "vision.json"
         self.project_id = workspace.name
         self.capabilities = capabilities
+        self.profiles = profiles
         self._lock, self._cancel, self._pending, self._receipts = RLock(), Event(), {}, deque()
         self._busy, self._closed, self._thread = False, False, None
         self._model_error = None
@@ -40,6 +47,62 @@ class LocalVision:
             )
         )
         self.publish()
+
+    def _validated_profiles(self) -> list[dict]:
+        if self.profiles is None:
+            return []
+        try:
+            items = self.profiles()
+        except (ValueError, OSError, TypeError, AttributeError):
+            return []
+        result = []
+        for item in items:
+            try:
+                valid = ai_protocol.profile(item)
+            except (ValueError, TypeError):
+                continue
+            result.append(valid)
+        return result
+
+    def ollama_profiles(self) -> list[dict]:
+        """Local loopback Ollama profiles allowed for private vision."""
+        return [
+            item
+            for item in self._validated_profiles()
+            if item["provider"] == "ollama" and "cloud" not in item["model"].casefold()
+        ]
+
+    def llama_profiles(self) -> list[dict]:
+        """Local loopback llama.cpp profiles allowed for private vision."""
+        return [
+            item
+            for item in self._validated_profiles()
+            if item["provider"] == "llama_cpp" and "cloud" not in item["model"].casefold()
+        ]
+
+    def blocked_cloud_count(self) -> int:
+        """Number of cloud profiles in this project intentionally withheld from Vision."""
+        return sum(
+            1
+            for item in self._validated_profiles()
+            if item["provider"] in ai_protocol.CLOUD or "cloud" in item["model"].casefold()
+        )
+
+    def _resolve_profile(self, identifier):
+        if identifier is None or identifier == "":
+            return "settings", None
+        if self.profiles is None or not isinstance(identifier, str):
+            raise ValueError("Perfil visual indisponível.")
+        try:
+            found = self.profiles(identifier)
+        except (ValueError, OSError, TypeError):
+            found = None
+        if not isinstance(found, dict):
+            raise ValueError("Perfil de IA não encontrado neste projeto.")
+        valid = ai_protocol.profile(found)
+        if valid["provider"] in ai_protocol.CLOUD or "cloud" in valid["model"].casefold():
+            raise ValueError(_CLOUD_REFUSAL)
+        return ("llama_cpp" if valid["provider"] == "llama_cpp" else "ollama_profile"), valid
 
     @staticmethod
     def validate_settings(value):
@@ -114,6 +177,16 @@ class LocalVision:
                 "settings": settings,
                 "configuration_error": error,
                 "model_error": self._model_error,
+                "ollama_profiles": [
+                    {"id": item["id"], "name": item["name"], "model": item["model"]}
+                    for item in self.ollama_profiles()
+                ],
+                "llama_profiles": [
+                    {"id": item["id"], "name": item["name"], "model": item["model"]}
+                    for item in self.llama_profiles()
+                ],
+                "cloud_blocked": True,
+                "blocked_cloud_count": self.blocked_cloud_count(),
             }
 
     def _expire(self):
@@ -125,7 +198,8 @@ class LocalVision:
         settings = self.settings()
         return OllamaClient(settings["url"], settings["model"], timeout_s=5).models()
 
-    def preview(self, png, prompt, source):
+    def preview(self, png, prompt, source, profile_id=None):
+        engine, selected = self._resolve_profile(profile_id)
         if (
             not isinstance(prompt, str)
             or not prompt.strip()
@@ -143,10 +217,14 @@ class LocalVision:
             self._expire()
             if len(self._pending) >= 2:
                 raise ValueError("Descarte as prévias anteriores ou aguarde cinco minutos.")
+        target = selected if selected is not None else settings
         try:
-            identity = OllamaClient(
-                settings["url"], settings["model"], timeout_s=5
-            ).vision_identity()
+            if engine == "llama_cpp":
+                identity = edit_model.identity_info(edit_model.llama_identity(selected))
+            else:
+                identity = OllamaClient(
+                    target["url"], target["model"], timeout_s=5
+                ).vision_identity()
         except Exception:
             self._model_error = "Modelo visual indisponível/remoto/sem suporte. Revise nova prévia."
             self.publish()
@@ -156,8 +234,17 @@ class LocalVision:
         with self._lock:
             if self._closed or self._busy or self.settings() != settings:
                 raise ValueError("Configuração mudou; revise novamente.")
+            if selected is not None:
+                resolved_engine, resolved_profile = self._resolve_profile(selected["id"])
+                if resolved_engine != engine or resolved_profile != selected:
+                    raise ValueError("Perfil visual mudou; revise novamente.")
             value = {
                 "settings": settings,
+                "engine": engine,
+                "profile": deepcopy(selected),
+                "target_url": target["url"],
+                "target_model": target["model"],
+                "profile_name": selected["name"] if selected is not None else None,
                 "identity": identity,
                 "image": image,
                 "prompt": prompt,
@@ -181,6 +268,10 @@ class LocalVision:
                 "source": source,
                 "identity": deepcopy(identity),
                 "settings": dict(settings),
+                "engine": engine,
+                "profile_name": selected["name"] if selected is not None else None,
+                "target_url": target["url"],
+                "target_model": target["model"],
             }
 
     def _draft(self, parameters):
@@ -210,8 +301,21 @@ class LocalVision:
             raise ValueError("Ação visual inválida.")
         with self._lock:
             item = self._draft(parameters)
+            dims = f"{item['image']['width']}×{item['image']['height']}"
+            if item.get("engine") == "llama_cpp":
+                return (
+                    f"Enviar o PNG revisado ({dims}) e a pergunta ao perfil llama.cpp local "
+                    f"{item['profile_name']} ({item['target_model']}, {item['target_url']}). "
+                    "Sem nuvem, identificação facial, ferramentas ou gravação da imagem no projeto."
+                )
+            if item.get("engine") == "ollama_profile":
+                return (
+                    f"Enviar o PNG revisado ({dims}) e a pergunta ao perfil Ollama local "
+                    f"{item['profile_name']} ({item['target_model']}, {item['target_url']}). "
+                    "Sem nuvem, identificação facial, ferramentas ou gravação da imagem no projeto."
+                )
             return (
-                f"Enviar o PNG revisado ({item['image']['width']}×{item['image']['height']}) "
+                f"Enviar o PNG revisado ({dims}) "
                 f"e a pergunta ao Ollama local {item['settings']['model']}. "
                 "Sem identificação facial, ferramentas ou gravação da imagem no projeto."
             )
@@ -261,6 +365,10 @@ class LocalVision:
                     and action == "analyze"
                 ):
                     raise ValueError("Preferências mudaram; revise novamente.")
+                if action == "analyze" and item.get("profile") is not None:
+                    resolved_engine, resolved_profile = self._resolve_profile(item["profile"]["id"])
+                    if resolved_engine != item["engine"] or resolved_profile != item["profile"]:
+                        raise ValueError("Perfil visual mudou; revise novamente.")
                 self._busy, self._cancel = True, Event()
                 self._state = {
                     "state": "analyzing" if action == "analyze" else "downloading",
@@ -296,29 +404,68 @@ class LocalVision:
             {},
         )
 
+    def _check_runtime_target(self, item, config):
+        if self.settings() != config:
+            raise ValueError("Configuração mudou.")
+        if item.get("profile") is not None:
+            resolved_engine, resolved_profile = self._resolve_profile(item["profile"]["id"])
+            if resolved_engine != item["engine"] or resolved_profile != item["profile"]:
+                raise ValueError("Perfil visual mudou.")
+
     def _work(self, action, item, cancel):
         attempted = False
         result = None
         try:
             config = item["settings"]
-            metadata = OllamaClient(config["url"], config["model"], timeout_s=5)
-            client = OllamaClient(
-                config["url"], config["model"], timeout_s=90 if action == "analyze" else 600
-            )
-            if cancel.is_set():
-                raise InterruptedError()
-            if action == "analyze" and metadata.vision_identity() != item["identity"]:
-                raise ValueError("Modelo mudou.")
-            if self.settings() != config:
-                raise ValueError("Configuração mudou.")
-            if cancel.is_set():
-                raise InterruptedError()
-            attempted = True
             if action == "pull":
+                metadata = OllamaClient(config["url"], config["model"], timeout_s=5)
+                client = OllamaClient(config["url"], config["model"], timeout_s=600)
+                if cancel.is_set():
+                    raise InterruptedError()
+                self._check_runtime_target(item, config)
+                if cancel.is_set():
+                    raise InterruptedError()
+                attempted = True
                 client.pull()
                 identity = metadata.vision_identity()
                 result = {"kind": "download", "identity": identity}
+            elif item.get("engine") == "llama_cpp":
+                profile = item["profile"]
+                if cancel.is_set():
+                    raise InterruptedError()
+                self._check_runtime_target(item, config)
+                if edit_model.identity_info(edit_model.llama_identity(profile)) != item["identity"]:
+                    raise ValueError("Modelo mudou.")
+                if cancel.is_set():
+                    raise InterruptedError()
+                attempted = True
+                text = edit_model.llama_describe_image(
+                    profile, item["image"]["png"], item["prompt"], timeout=90
+                )
+                if cancel.is_set():
+                    raise InterruptedError()
+                if edit_model.identity_info(edit_model.llama_identity(profile)) != item["identity"]:
+                    raise ValueError("Modelo mudou.")
+                result = {
+                    "kind": "analysis",
+                    "text": text,
+                    "identity": item["identity"],
+                    "sha256": item["image"]["sha256"],
+                    "prompt": item["prompt"],
+                    "source": item["source"],
+                }
             else:
+                target = item.get("profile") or config
+                metadata = OllamaClient(target["url"], target["model"], timeout_s=5)
+                client = OllamaClient(target["url"], target["model"], timeout_s=90)
+                if cancel.is_set():
+                    raise InterruptedError()
+                self._check_runtime_target(item, config)
+                if metadata.vision_identity() != item["identity"]:
+                    raise ValueError("Modelo mudou.")
+                if cancel.is_set():
+                    raise InterruptedError()
+                attempted = True
                 text = client.describe_image(item["image"]["png"], item["prompt"])
                 if cancel.is_set():
                     raise InterruptedError()
@@ -335,17 +482,26 @@ class LocalVision:
             with self._lock:
                 if cancel.is_set() or self._closed:
                     raise InterruptedError()
-                if self.settings() != config:
-                    raise ValueError("Configuração mudou.")
+                self._check_runtime_target(item, config)
+                is_llama = item.get("engine") == "llama_cpp"
+                ready_msg = (
+                    "llama.cpp local retornou texto; não comprova fatos nem autoriza ações."
+                    if is_llama
+                    else "Ollama retornou texto; não comprova fatos nem autoriza ações."
+                )
                 self._state = {
                     "state": "ready",
-                    "message": "Ollama retornou texto; não comprova fatos nem autoriza ações.",
+                    "message": ready_msg,
                     "result": result,
                 }
                 self._model_error = None
                 receipt = ExecutionReceipt(
                     EffectState.CONFIRMED,
-                    "Ollama local retornou texto visual."
+                    (
+                        "llama.cpp local retornou texto visual."
+                        if is_llama
+                        else "Ollama local retornou texto visual."
+                    )
                     if action == "analyze"
                     else "Modelo visual instalado e verificado no Ollama local.",
                     {"state_verified": True},
@@ -388,7 +544,7 @@ class LocalVision:
             self._cancel.set()
             self._state = {
                 "state": "cancelling" if self._busy else "idle",
-                "message": "Resultado descartado; solicitação enviada pode continuar no Ollama.",
+                "message": "Resultado descartado; solicitação enviada pode continuar no servidor local.",
                 "result": None,
             }
 

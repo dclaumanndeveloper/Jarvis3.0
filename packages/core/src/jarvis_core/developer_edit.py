@@ -12,7 +12,28 @@ import os
 import re
 from pathlib import Path
 
-ALLOWED = {".py", ".md", ".toml", ".txt"}
+ALLOWED = frozenset({
+    ".py", ".pyi", ".md", ".markdown", ".rst", ".toml", ".txt",
+    ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx",
+    ".json", ".jsonc", ".yaml", ".yml", ".ini", ".cfg", ".conf",
+    ".html", ".htm", ".css", ".scss", ".less", ".svg", ".xml",
+    ".rs", ".go", ".java", ".kt", ".kts", ".c", ".h", ".cc", ".cpp", ".hpp",
+    ".cs", ".rb", ".php", ".swift",
+    ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd",
+    ".sql", ".graphql", ".gql", ".proto", ".tf", ".hcl", ".nix", ".lua", ".r", ".csv",
+})
+ALLOWED_NAMES = frozenset({
+    "dockerfile", "makefile", "justfile", "procfile",
+    ".gitignore", ".gitattributes", ".editorconfig", ".dockerignore",
+    ".prettierignore", ".eslintignore",
+    "license", "readme", "changelog",
+})
+BLOCKED_DIRS = frozenset({".git", ".ssh", ".aws", ".kube"})
+SECRETISH = re.compile(
+    r"(^|/)(\.env[^/]*|id_rsa[^/]*|id_ed25519[^/]*|id_ecdsa[^/]*|"
+    r"[^/]*\.(pem|key|pfx|p12|kdbx|jks)|credentials[^/]*|\.npmrc|\.netrc|\.pypirc)$",
+    re.IGNORECASE,
+)
 MAX_FILES = 5
 MAX_FILE = 20_000
 MAX_TOTAL = 50_000
@@ -30,18 +51,31 @@ def sha(data: bytes) -> str:
 
 
 def clean_path(value) -> str:
-    if not isinstance(value, str) or not 1 <= len(value) <= 200 or "\0" in value:
+    if (
+        not isinstance(value, str)
+        or not 1 <= len(value) <= 200
+        or "\0" in value
+        or any(ord(c) < 32 for c in value)
+    ):
         raise EditError("Caminho de arquivo inválido.")
     text = value.replace("\\", "/")
     if text.startswith("/") or _DRIVE.match(text):
         raise EditError("Use caminhos relativos à raiz da cópia.")
     parts = text.split("/")
     for part in parts:
-        if part in {"", ".", ".."} or part.casefold() == ".git" or part.casefold().startswith(".env"):
+        cf = part.casefold()
+        if part in {"", ".", ".."} or cf in BLOCKED_DIRS or cf.startswith(".env"):
             raise EditError("Caminho recusado: use apenas arquivos comuns dentro da cópia.")
-    if Path(parts[-1]).suffix.casefold() not in ALLOWED:
-        raise EditError("Só são aceitos arquivos .py, .md, .toml e .txt.")
-    return "/".join(parts)
+    joined = "/".join(parts)
+    if SECRETISH.search(joined):
+        raise EditError("Caminho recusado: arquivos que podem conter segredos não são aceitos.")
+    leaf = parts[-1].casefold()
+    if Path(leaf).suffix not in ALLOWED and leaf not in ALLOWED_NAMES:
+        raise EditError(
+            "Tipo de arquivo não suportado para edição "
+            "(use apenas arquivos de texto/código permitidos)."
+        )
+    return joined
 
 
 def locate(worktree: Path, relative: str) -> Path:

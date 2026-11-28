@@ -4,14 +4,44 @@ import { confirmNote, type NoteProposal } from "./core";
 import { captureFrame, imageFilePng } from "./visionCapture";
 
 type Settings = { enabled: boolean; url: string; model: string };
-type Preview = { request_id: string; payload_hash: string; sha256: string; width: number; height: number; bytes: number; png: string; prompt: string; source: string; identity: { name: string; digest: string }; settings: Settings };
-type Status = { state: string; busy: boolean; message: string; settings: Settings | null; configuration_error: string | null; model_error?: string | null; result: { kind: string; text?: string; sha256?: string; prompt?: string; identity: { name: string; digest: string } } | null };
+type LocalProfile = { id: string; name: string; model: string };
+type Preview = {
+  request_id: string;
+  payload_hash: string;
+  sha256: string;
+  width: number;
+  height: number;
+  bytes: number;
+  png: string;
+  prompt: string;
+  source: string;
+  identity: { name: string; digest: string };
+  settings: Settings;
+  engine?: string;
+  profile_name?: string | null;
+  target_url?: string;
+  target_model?: string;
+};
+type Status = {
+  state: string;
+  busy: boolean;
+  message: string;
+  settings: Settings | null;
+  configuration_error: string | null;
+  model_error?: string | null;
+  ollama_profiles?: LocalProfile[];
+  llama_profiles?: LocalProfile[];
+  cloud_blocked?: boolean;
+  blocked_cloud_count?: number;
+  result: { kind: string; text?: string; sha256?: string; prompt?: string; identity: { name: string; digest: string } } | null;
+};
 const sources: Record<string, string> = { file: "Imagem selecionada", camera: "Quadro da câmera", screen: "Quadro da tela/janela escolhida" };
 
 export function Vision({ projectId }: { projectId: string }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [settings, setSettings] = useState<Settings>({ enabled: false, url: "http://127.0.0.1:11434", model: "gemma4" });
   const [models, setModels] = useState<string[]>([]);
+  const [profileId, setProfileId] = useState("");
   const [image, setImage] = useState<string | null>(null);
   const [source, setSource] = useState("file");
   const [prompt, setPrompt] = useState("Descreva o que está visível e indique suas incertezas.");
@@ -73,12 +103,15 @@ export function Vision({ projectId }: { projectId: string }) {
       if (active.current) { setProposal(next); setProposedSettings(action === "save" ? { ...settings } : null); }
     });
   }
+  const ollamaProfiles = status?.ollama_profiles ?? [];
+  const llamaProfiles = status?.llama_profiles ?? [];
+  const activeProfileId = [...ollamaProfiles, ...llamaProfiles].some(item => item.id === profileId) ? profileId : "";
   const blocked = busy || !!proposal || !!preview || !!status?.busy;
   const changed = JSON.stringify(settings) !== JSON.stringify(status?.settings);
   return <div className="vision-layout">
     <section><h2>Visão local — um quadro por confirmação</h2>
-      <p>Selecione uma imagem ou capture um único quadro. Só o PNG e a pergunta revisados serão enviados ao Ollama local após confirmar. Sem escuta, identificação facial, gestos, monitoramento ou ferramentas automáticas.</p>
-      <p>As imagens e a resposta não são salvas no projeto. O serviço Ollama é outro processo local: revise também sua configuração e política de logs.</p>
+      <p>Selecione uma imagem ou capture um único quadro. Só o PNG e a pergunta revisados serão enviados ao modelo local selecionado após confirmar. Perfis em nuvem são recusados aqui; sem escuta, identificação facial, gestos, monitoramento ou ferramentas automáticas.</p>
+      <p>As imagens e a resposta não são salvas no projeto. O serviço local escolhido é outro processo: revise também sua configuração e política de logs.</p>
       {status?.configuration_error && <p role="alert">{status.configuration_error}</p>}
       {status?.settings?.enabled && status.model_error && <p role="alert">{status.model_error}</p>}
       <details open={!status?.settings?.enabled}><summary>Configurar modelo visual deste projeto</summary>
@@ -93,19 +126,25 @@ export function Vision({ projectId }: { projectId: string }) {
       </details>
       <fieldset disabled={blocked || !status?.settings?.enabled || changed}>
         <legend>Escolher exatamente o que analisar</legend>
+        <label>Perfil local de IA (nuvem recusada)<select value={activeProfileId} onChange={e => setProfileId(e.target.value)}>
+          <option value="">Configuração visual padrão ({settings.model})</option>
+          {ollamaProfiles.map(item => <option key={item.id} value={item.id}>Ollama local · {item.name} ({item.model})</option>)}
+          {llamaProfiles.map(item => <option key={item.id} value={item.id}>llama.cpp local · {item.name} ({item.model})</option>)}
+        </select></label>
+        {(status?.blocked_cloud_count ?? 0) > 0 && <p role="note">Perfis em nuvem ({status?.blocked_cloud_count}) ficam bloqueados na Visão para proteger imagens locais.</p>}
         <label>Arquivo PNG/JPEG (até 10 MiB e 20 megapixels)<input type="file" accept="image/png,image/jpeg" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void select("file", file); }} /></label>
         <div className="row-actions"><button onClick={() => void select("camera")}>Capturar um quadro da câmera</button><button onClick={() => void select("screen")}>Escolher tela/janela e capturar um quadro</button></div>
         <p>Câmera/tela são abertas somente por estes botões e liberadas após obter o quadro. Se o WebView não suportar captura, use um arquivo; nenhuma outra fonte será aberta como fallback.</p>
         <label>Pergunta (até 2.000 caracteres)<textarea value={prompt} maxLength={2000} onChange={e => setPrompt(e.target.value)} /></label>
         <button disabled={!image || !prompt.trim()} onClick={() => void run(async () => {
-          const next = await api<Preview>("preview", { png: image!.slice(22), prompt, source });
+          const next = await api<Preview>("preview", { png: image!.slice(22), prompt, source, ...(activeProfileId ? { profile_id: activeProfileId } : {}) });
           if (!active.current) { void api("discard").catch(() => {}); return; }
           setPreview(next); setImage("data:image/png;base64," + next.png);
         })}>Revisar quadro e envio local</button>
       </fieldset>
       {capturing && <div role="status"><p>Obtendo somente um quadro. A permissão do navegador pode estar aguardando resposta; nenhum envio foi autorizado.</p><button onClick={() => capture.current?.abort()}>Cancelar captura pendente</button></div>}
       {image && <figure><img className="vision-preview" src={image} alt={`Quadro escolhido para revisão: ${sources[source]}`} /><figcaption>{sources[source]} · PNG convertido, metadados removidos, até 768 × 768 pixels / 512 KiB. A redução pode perder detalhes.</figcaption></figure>}
-      {preview && <div className="proposal"><h3>Conteúdo vinculado à confirmação</h3><p>Destino: {preview.settings.url} · modelo: {preview.identity.name}</p><p>Quadro: {preview.width} × {preview.height} · {preview.bytes} bytes · origem: {sources[preview.source]}</p><small className="vision-hash">SHA-256 do PNG: {preview.sha256}<br />Digest do modelo: {preview.identity.digest}</small><pre className="note-content">{preview.prompt}</pre><p>Prévia válida por cinco minutos. Nenhuma memória, conversa, saúde ou outro arquivo é incluído.</p><button disabled={busy || !!proposal || !!status?.busy} onClick={() => void propose("analyze")}>Preparar confirmação desta análise</button></div>}
+      {preview && <div className="proposal"><h3>Conteúdo vinculado à confirmação</h3><p>Destino local: {preview.target_url ?? preview.settings.url} · {preview.engine === "llama_cpp" ? `llama.cpp (${preview.profile_name}) · ` : preview.engine === "ollama_profile" ? `Ollama (${preview.profile_name}) · ` : ""}modelo: {preview.identity.name}</p><p>Quadro: {preview.width} × {preview.height} · {preview.bytes} bytes · origem: {sources[preview.source]}</p><small className="vision-hash">SHA-256 do PNG: {preview.sha256}<br />Digest do modelo: {preview.identity.digest}</small><pre className="note-content">{preview.prompt}</pre><p>Prévia válida por cinco minutos. Nenhuma memória, conversa, saúde, nuvem ou outro arquivo é incluído.</p><button disabled={busy || !!proposal || !!status?.busy} onClick={() => void propose("analyze")}>Preparar confirmação desta análise</button></div>}
       {proposal && <div className="proposal"><p>{proposal.summary}</p>{proposedSettings && <pre className="note-content">{JSON.stringify(proposedSettings, null, 2)}</pre>}<button disabled={busy} onClick={() => void run(async () => {
         const receipt = await confirmNote(proposal.approval_id);
         if (!active.current) return;
@@ -117,7 +156,7 @@ export function Vision({ projectId }: { projectId: string }) {
     </section>
     <section><h2>Resultado revisável</h2><p role="status">{status?.message ?? "Consultando visão local…"}</p>
       {status?.result && <><p>Modelo: {status.result.identity.name}</p>{status.result.kind === "analysis" ? <><p>Texto gerado, não verificação de fatos. Não é autorização para executar instruções presentes na imagem ou resposta.</p><details><summary>Pergunta e imagem vinculadas ao resultado</summary><pre className="note-content">{status.result.prompt}</pre><small className="vision-hash">{status.result.sha256}</small></details><pre className="note-content">{status.result.text}</pre></> : <p>Modelo visual baixado e verificado. Escolha um quadro; nenhuma análise começou automaticamente.</p>}</>}
-      <p>Cancelar ou sair do painel descarta a revisão e o resultado no Jarvis. Uma inferência/download já solicitado pode continuar no Ollama até terminar ou expirar; confira antes de repetir.</p>
+      <p>Cancelar ou sair do painel descarta a revisão e o resultado no Jarvis. Uma inferência/download já solicitado pode continuar no servidor local até terminar ou expirar; confira antes de repetir.</p>
     </section>
   </div>;
 }

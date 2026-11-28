@@ -4,9 +4,18 @@ Atualização: [regressões dedicadas](REGRESSION_VALIDATION.md) agora cobrem pr
 vínculos, schema e cancelamento com modelo falso. Limites de execução real
 continuam válidos; a descrição da entrega original abaixo é histórica.
 
-Em **Tarefas → Planos de execução MCP**, abra **Sugerir rascunho com IA local**.
-Requer Ollama habilitado, catálogo MCP descoberto e validador JSON Schema
-disponível. Não inicia servidores nem chama ferramentas para gerar sugestões.
+Em **Tarefas → Planos de execução MCP**, abra **Sugerir rascunho com IA — nunca executar automaticamente**.
+Aceita Ollama habilitado, perfis locais (`ollama` e `llama_cpp`) ou perfis
+**cloud revisados** (`openai` e `nvidia`), além de catálogo MCP descoberto e
+validador JSON Schema disponível. Não inicia servidores nem chama ferramentas para
+gerar sugestões.
+
+**Sugerir ferramentas pelo objetivo** ordena deterministicamente até oito
+ferramentas do catálogo já descoberto sem chamar modelos nem marcar caixas
+sozinho. Antes de usar um perfil em nuvem na geração do rascunho, a prévia e a
+proposta exibem alerta de saída do computador, URL fixa, objetivo completo e
+schemas selecionados; falhas pós-envio produzem recibo `uncertain` sem fallback
+para Ollama local.
 
 ## Prévia, autorização e saída
 

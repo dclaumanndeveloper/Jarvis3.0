@@ -16,6 +16,7 @@ from threading import Event, RLock, Thread
 from .agenda import wall_stamp
 from .calendar_auth import OAuthCallback, validate_connection
 from .calendar_providers import PROVIDERS, RESPONSES, scopes, valid_calendar_id
+from .calendar_reconcile import reconcile_events
 from .capabilities import CapabilityState, CapabilityStatus
 from .receipts import EffectState, ExecutionReceipt
 from .web_research import digest
@@ -350,6 +351,10 @@ class ExternalCalendars:
                 if action == "create" or (action == "update" and parameters.get("series_id") is None):
                     value["spec"] = event_spec(parameters)
                     value["zone"] = parameters["zone"]
+                if action == "create":
+                    value["calendar"] = self._calendar(
+                        provider, parameters.get("calendar"), for_write=True
+                    )
                 if action == "respond":
                     answer, notify = parameters.get("response"), parameters.get("notify")
                     if answer not in RESPONSES or type(notify) is not bool:
@@ -412,10 +417,16 @@ class ExternalCalendars:
                         "snapshot_id"
                     ):
                         raise ValueError("Consulta expirada; confirme nova consulta.")
-                    if snapshot["public"].get("calendar") is not None:
-                        raise ValueError(
-                            "Evento de calendário não principal: somente consulta nesta versão."
-                        )
+                    cal = snapshot["public"].get("calendar")
+                    if cal is not None:
+                        if action == "respond":
+                            raise ValueError(
+                                "Evento de calendário não principal: somente consulta nesta versão."
+                            )
+                        if cal.get("can_edit") is not True:
+                            raise ValueError(
+                                "Calendário não principal sem permissão de edição."
+                            )
                     original = next(
                         (
                             item
@@ -432,13 +443,19 @@ class ExternalCalendars:
                             raise ValueError("Você já está com essa resposta; nada a enviar.")
                     elif original is None or not (
                         original["editable"]
-                        or (action == "update" and original.get("series_editable") is True)
+                        or (
+                            cal is None
+                            and action == "update"
+                            and original.get("series_editable") is True
+                        )
                     ):
                         raise ValueError(
                             "Evento somente para consulta: série/convite/reunião/sem ETag."
                         )
                     elif action == "update" and not original["editable"]:
                         value["scope"] = "occurrence"  # one occurrence, never the series itself
+                    if cal is not None:
+                        value["calendar"] = deepcopy(cal)
                     value["original"], value["snapshot_id"] = (
                         deepcopy(original),
                         parameters["snapshot_id"],
@@ -451,6 +468,9 @@ class ExternalCalendars:
                 expires = min(expires, self._snapshots[provider]["expires"])
             if "series_id" in value:
                 expires = min(expires, self._series[provider]["expires"])
+            if action == "create" and value.get("calendar") is not None:
+                source = self._catalogs[provider] if provider == "outlook" else self._snapshots[provider]
+                expires = min(expires, source["expires"])
             self._drafts[identifier] = {"value": value, "hash": signature, "expires": expires}
             public = deepcopy(value)
             if "config" in public:
@@ -465,14 +485,23 @@ class ExternalCalendars:
                 "expires_in": max(0, int(expires - time.monotonic())),
             }
 
-    def _calendar(self, provider, selected):
-        """The queried calendar: ``None`` is the principal one; any other is read-only."""
+    def _calendar(self, provider, selected, *, for_write=False):
+        """The queried or target calendar: ``None`` is the principal one."""
         if selected in (None, "", "primary"):
             return None
         if not valid_calendar_id(provider, selected):
             raise ValueError("ID de calendário inválido.")
         if provider == "google":
-            return {"id": selected, "name": selected}
+            if not for_write:
+                return {"id": selected, "name": selected}
+            snapshot = self._snapshots.get("google")
+            cal = snapshot["public"].get("calendar") if snapshot else None
+            if not cal or cal.get("id") != selected or cal.get("can_edit") is not True:
+                raise ValueError(
+                    "Consulte este calendário do Google antes para confirmar permissão de "
+                    "escrita (writer/owner)."
+                )
+            return {"id": selected, "name": selected, "can_edit": True}
         catalog = self._catalogs.get(provider)
         found = next(
             (c for c in (catalog["public"]["calendars"] if catalog else []) if c["id"] == selected),
@@ -480,7 +509,11 @@ class ExternalCalendars:
         )
         if found is None:
             raise ValueError("Escolha um calendário da lista confirmada; liste os calendários antes.")
-        return None if found["default"] else {"id": found["id"], "name": found["name"]}
+        if found["default"]:
+            return None
+        if for_write and found["can_edit"] is not True:
+            raise ValueError("Calendário não principal sem permissão de edição.")
+        return {"id": found["id"], "name": found["name"], "can_edit": bool(found["can_edit"])}
 
     def _draft(self, parameters):
         self._expire()
@@ -552,8 +585,17 @@ class ExternalCalendars:
             if value["action"] == "list" and value.get("calendar"):
                 return (
                     f"Calendário {value['provider']}: consultar eventos do calendário "
-                    f"{value['calendar']['name']!r} (até 50 eventos/31 dias). Só leitura: eventos "
-                    "de calendários não principais não podem ser alterados, excluídos nem respondidos."
+                    f"{value['calendar']['name']!r} (até 50 eventos/31 dias). A consulta é só "
+                    "leitura; escrita em calendários não principais só abre para eventos simples "
+                    "próprios se o provedor confirmar permissão de edição, sempre com revisão."
+                )
+            if value["action"] in {"create", "update", "delete"} and value.get("calendar"):
+                return (
+                    f"Calendário {value['provider']}: {value['action']} no calendário não "
+                    f"principal {value['calendar']['name']!r} (ID: {value['calendar']['id']}). "
+                    "Autoriza renovação OAuth se necessária e somente esta operação sobre evento "
+                    "simples próprio. Inclui releitura prévia/ETag e verificação posterior; "
+                    "erro/timeout é incerto e sem retry."
                 )
             return (
                 f"Calendário {value['provider']}: {value['action']} no calendário principal. "
@@ -734,13 +776,16 @@ class ExternalCalendars:
                 if action == "list":
                     if not isinstance(result.get("events"), list) or len(result["events"]) > 50:
                         raise ValueError("Consulta inválida.")
+                    cal = deepcopy(value.get("calendar"))
+                    if cal is not None:
+                        cal["can_edit"] = result.get("can_edit") is True
                     self._snapshots[provider] = {
                         "expires": time.monotonic() + 300,
                         "public": {
                             "snapshot_id": secrets.token_hex(16),
                             "events": deepcopy(result["events"]),
                             "query": value["query"],
-                            "calendar": deepcopy(value.get("calendar")),
+                            "calendar": cal,
                             "partial": result.get("partial") is True,
                         },
                     }
@@ -773,6 +818,10 @@ class ExternalCalendars:
                 )
         except Exception:
             with self._lock:
+                if action in {"create", "update", "delete", "respond", "disconnect"}:
+                    self._snapshots.pop(provider, None)
+                    if action == "update" and value.get("scope") == "series":
+                        self._series.pop(provider, None)
                 try:
                     data = self.journal()
                     expected = digest(data)
@@ -830,6 +879,41 @@ class ExternalCalendars:
             while self._receipts:
                 callback(*self._receipts[0])
                 self._receipts.popleft()
+
+    def reconcile(self, provider, snapshot_id, local_items, *, clock=time.time):
+        with self._lock:
+            self._expire()
+            if provider not in PROVIDERS:
+                raise ValueError("Provedor inválido.")
+            session = self._sessions.get(provider)
+            snapshot = self._snapshots.get(provider)
+            if (
+                not session
+                or not snapshot
+                or not isinstance(snapshot_id, str)
+                or snapshot["public"]["snapshot_id"] != snapshot_id
+            ):
+                raise ValueError(
+                    "Consulta expirada; confirme nova consulta antes de reconciliar."
+                )
+            if not isinstance(local_items, list):
+                raise ValueError("Agenda local inválida.")
+            public = snapshot["public"]
+            report = reconcile_events(
+                public["events"],
+                local_items,
+                public["query"],
+                now=clock(),
+                writable=session["connection"]["writable"],
+                calendar=public.get("calendar"),
+            )
+            return {
+                **report,
+                "provider": provider,
+                "snapshot_id": snapshot_id,
+                "partial": public["partial"],
+                "read_only": True,
+            }
 
     def close(self):
         self._closed = True
