@@ -29,7 +29,7 @@ Também recebe alertas de comparação de páginas, exclusivamente após autoriz
 de uma [programação limitada](PAGE_MONITORING.md). Eles são persistidos no arquivo
 de programações e exibidos aqui; resolver/adiar usa as mesmas decisões locais.
 Não conclui tarefa nem atualiza referência. Excluir alertas fica em Pesquisa →
-Monitorar páginas, com revisão e confirmação. Não recebe calendários ou Telegram.
+Monitorar páginas, com revisão e confirmação. Não recebe calendários ou Telegram (eles aparecem só no resumo, abaixo).
 O resumo pode ser **enviado** a um chat seu pelo [Telegram](TELEGRAM.md), sob demanda
 e com confirmação a cada mensagem. Uma autorização limitada (por padrão só nesta sessão; de 1 a 7 dias se for
 mantida após reiniciar) pode
@@ -42,3 +42,19 @@ mais até dez pendências visíveis. Atualiza enquanto a tela está aberta, ou
 pelo botão Atualizar. **Ouvir resumo** envia até 2.000 caracteres ao Piper local
 somente após o clique. Não há IA, envio externo, execução ou fala automática.
 O envio agendado ao [Telegram](TELEGRAM.md#resumo-do-dia-agendado) é opcional, uma vez por autorização limitada. Clima, cotações e recorrência diária sem renovação do Jarvis 2.0 permanecem pendentes.
+
+### Fontes externas no resumo e no foco (fase 15.2)
+
+O botão **Incluir fontes externas** acrescenta ao resumo, **somente leitura e sem rede**:
+
+- **Calendários externos:** os eventos de hoje (no fuso do computador) da **última consulta que você já
+  confirmou** em [Calendários externos](EXTERNAL_CALENDARS.md), de cada conta carregada. Essa consulta vale
+  5 minutos na memória; depois disso o resumo pede uma nova. Se a consulta não cobre o dia inteiro, ou veio
+  parcial, o resumo avisa. No máximo 20 eventos por conta.
+- **Telegram:** quantas mensagens você já leu em Produtividade → Telegram nos últimos 30 minutos e as 5 mais
+  recentes, com até 140 caracteres cada. É texto de terceiros: aparece como dado, nunca como instrução.
+- **Foco:** com uma sessão em andamento, o painel avisa quais eventos com horário caem dentro dela. É só um
+  aviso; nada é remarcado, recusado ou pausado.
+
+`GET /v1/productivity/external?zone=<IANA>` (proxy `productivity_hub` com ação `external`) não chama o
+provedor nem o bot e não grava nada. Para dados novos, consulte de novo no painel da fonte e atualize aqui.
