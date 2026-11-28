@@ -42,3 +42,15 @@ todos os invariantes do [AGENTS.md](../AGENTS.md) e dos [níveis de autonomia](A
 - **Invariante e fluxos:** sempre marca a saída com `untrusted_content: true`, nunca decide nem
   altera a tabela de autonomia. Integrado em `pdf_reader.read_pdf` (com banner de alerta no
   painel Desktop), `WebResearchService.preview_synthesis` e `AIProviders.prepare` (`compose`).
+
+## 17.4 Guarda SSRF centralizada
+
+- **Módulo:** `packages/core/src/jarvis_core/ssrf_guard.py`, conectado a `web_fetch.py`,
+  `gguf_download.py`, `browser_forms.py` e `browser_worker.py`.
+- **Restrições:** exige `https://` na porta padrão (443), recusa credenciais na URL, fragmentos,
+  hosts internos (`localhost`, `.local`, `.internal`, `metadata.google.internal` etc.) e literais IP
+  ou formatos numéricos ambíguos (`2130706433`, `0x7f000001`, `0177.0.0.1`, `127.1`).
+- **DNS e redirecionamentos:** valida todas as respostas DNS contra IPv4/IPv6 privados, CGNAT
+  (`100.64.0.0/10`), link-local/metadata de nuvem e túneis (`ipv4_mapped`, 6to4, Teredo, NAT64, ULA),
+  fixa o IP validado preservando SNI para mitigar DNS rebinding e valida cada salto de redirect
+  (até 5 saltos em downloads/formulários; redirects continuam bloqueados na pesquisa web).

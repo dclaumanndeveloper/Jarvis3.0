@@ -162,7 +162,7 @@ mensagem, já que o canal é entrada não confiável.
 | Scanner de segredos e dados pessoais | Detecta e mascara chaves, senhas, cartões e e-mails na entrada e na saída do modelo | Parcial: [secret_scanner.py](../packages/core/src/jarvis_core/secret_scanner.py) conectado à entrada/saída de IA e rota `/v1/security/scan-secrets`; falta cobertura global para plugins/logs externos | P |
 | Scanner de injeção de prompt | Procura padrões maliciosos em conteúdo lido | Parcial: [prompt_injection.py](../packages/core/src/jarvis_core/prompt_injection.py) aplicado em PDFs, síntese web, composição Etapa 2 e `/v1/security/scan-injection` sem conceder autorização | P |
 | Rastreio de contaminação (taint) e guarda de saída | Marca dados sensíveis e bloqueia que saiam do dispositivo | Parcial: revisão do que vai para a nuvem | M |
-| Proteção SSRF | Bloqueia IPs privados e metadados de nuvem | Parcial: leitura só de HTTPS público | P |
+| Proteção SSRF | Bloqueia IPs privados e metadados de nuvem | Parcial: [ssrf_guard.py](../packages/core/src/jarvis_core/ssrf_guard.py) centraliza HTTPS público, bloqueio de IPs privados/CGNAT/metadata/túneis, pinning DNS e validação de redirects em web/GGUF/navegador | P |
 | Sandbox WASM e Docker | Isolamento leve para ferramentas | Parcial: Windows Sandbox para plugins | M |
 | Limite de taxa e políticas por capacidade | Limites por ferramenta e identidade | Parcial: limites fixos por função | P |
 

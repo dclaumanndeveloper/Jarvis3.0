@@ -9,16 +9,15 @@ only in this process's memory.
 
 from __future__ import annotations
 
-import http.client
 import json
 import os
 import socket
-import ssl
 import sys
 from threading import Timer
 from urllib.parse import urlsplit, urlunsplit
 
-from .web_fetch import MAX_BYTES, public_address, public_url
+from .ssrf_guard import create_pinned_https_connection, resolve_public_addresses
+from .web_fetch import MAX_BYTES, public_url
 
 KEPT_HEADERS = {"location", "set-cookie", "content-type"}
 TEXT_TYPES = {"text/html", "text/plain", "application/xhtml+xml"}
@@ -29,15 +28,12 @@ def request(value, mark_sent, *, resolve=socket.getaddrinfo, connect=socket.crea
     if method not in {"GET", "POST"}:
         raise ValueError("Método não permitido.")
     parsed = urlsplit(url)
-    answers = resolve(parsed.hostname, 443, type=socket.SOCK_STREAM)
-    addresses = list(dict.fromkeys(item[4][0] for item in answers))
-    if not addresses or any(not public_address(item) for item in addresses):
-        raise ValueError("Destino DNS não público; acesso bloqueado.")
-    connection = http.client.HTTPSConnection(
-        parsed.hostname, timeout=8, context=ssl.create_default_context()
-    )
-    connection._create_connection = lambda _address, timeout, source_address=None: connect(
-        (addresses[0], 443), timeout, source_address
+    addresses = resolve_public_addresses(parsed.hostname, 443, resolver=resolve)
+    connection = create_pinned_https_connection(
+        parsed.hostname,
+        addresses,
+        timeout=8,
+        connect=connect,
     )
     headers = {
         "User-Agent": "Jarvis3-Browser/1.0",

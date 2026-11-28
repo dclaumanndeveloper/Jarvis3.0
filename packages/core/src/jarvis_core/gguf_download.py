@@ -17,14 +17,18 @@ Rules, all enforced here and not by the caller:
 from __future__ import annotations
 
 import http.client
-import ipaddress
 import re
 import socket
-import ssl
 import time
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import unquote, urlsplit
 
-from .web_fetch import public_address
+from .ssrf_guard import (
+    SSRFError,
+    create_pinned_https_connection,
+    resolve_public_addresses,
+    validate_public_https_url,
+    validate_redirect_target,
+)
 
 MAX_URL = 2048
 MAX_REDIRECTS = 5
@@ -47,35 +51,15 @@ class DownloadError(ValueError):
 
 def parse_url(value):
     """(host, request target, path without query) for an acceptable address, or DownloadError."""
-    if not isinstance(value, str) or not value.strip() or len(value) > MAX_URL:
+    if not isinstance(value, str):
         raise DownloadError("Informe um endereço HTTPS de até 2.048 caracteres.")
-    value = value.strip()
-    if any(ord(c) <= 32 or ord(c) == 127 for c in value):
-        raise DownloadError("O endereço não pode ter espaços nem caracteres de controle.")
-    parts = urlsplit(value)
     try:
-        port = parts.port
-    except ValueError:
-        raise DownloadError("Endereço inválido.") from None
-    if parts.scheme != "https" or not parts.hostname:
-        raise DownloadError("Só endereços https:// são aceitos.")
-    if parts.username is not None or parts.password is not None or "@" in parts.netloc:
-        raise DownloadError("O endereço não pode conter usuário nem senha.")
-    if port not in (None, 443):
-        raise DownloadError("Só a porta padrão do HTTPS (443) é aceita.")
-    if parts.fragment:
-        raise DownloadError("Remova o trecho depois de # do endereço.")
-    host = parts.hostname.lower()
-    if not HOST.fullmatch(host) or len(host) > 253:
-        raise DownloadError("Nome de servidor inválido (use um nome, não um endereço IP).")
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        pass
-    else:
-        raise DownloadError("Use o nome do servidor, não um endereço IP.")
+        canonical = validate_public_https_url(value.strip())
+    except SSRFError as exc:
+        raise DownloadError(str(exc)) from None
+    parts = urlsplit(canonical)
     path = parts.path or "/"
-    return host, path + ("?" + parts.query if parts.query else ""), path
+    return parts.hostname, path + ("?" + parts.query if parts.query else ""), path
 
 
 def file_name(url):
@@ -84,20 +68,13 @@ def file_name(url):
     return unquote(path.rsplit("/", 1)[-1]) if path else ""
 
 
-def _connect(host, address):
-    connection = http.client.HTTPSConnection(
-        host, timeout=CONNECT_TIMEOUT, context=ssl.create_default_context()
+def _connect(host, addresses):
+    return create_pinned_https_connection(
+        host,
+        addresses,
+        timeout=CONNECT_TIMEOUT,
+        read_timeout=READ_TIMEOUT,
     )
-    connection._create_connection = lambda _address, timeout, source_address=None: (
-        _pinned(address, timeout, source_address)
-    )
-    return connection
-
-
-def _pinned(address, timeout, source_address):
-    stream = socket.create_connection((address, 443), timeout, source_address)
-    stream.settimeout(READ_TIMEOUT)
-    return stream
 
 
 def download(
@@ -124,13 +101,10 @@ def download(
     while True:
         host, target, _ = parse_url(current)
         try:
-            answers = resolve(host, 443, type=socket.SOCK_STREAM)
-        except OSError:
-            raise DownloadError("Não foi possível resolver o nome do servidor.") from None
-        addresses = list(dict.fromkeys(item[4][0] for item in answers))
-        if not addresses or any(not public_address(item) for item in addresses):
-            raise DownloadError("O servidor aponta para um endereço não público; acesso bloqueado.")
-        connection = connect(host) if connect else _connect(host, addresses[0])
+            addresses = resolve_public_addresses(host, 443, resolver=resolve)
+        except SSRFError as exc:
+            raise DownloadError(str(exc)) from None
+        connection = connect(host) if connect else _connect(host, addresses)
         try:
             try:
                 connection.request(
@@ -154,7 +128,10 @@ def download(
                         "Redirecionamentos demais ou sem destino; download recusado."
                     )
                 hops += 1
-                current = urljoin(current, location.strip())
+                try:
+                    current = validate_redirect_target(current, location)
+                except SSRFError as exc:
+                    raise DownloadError(str(exc)) from None
                 continue
             if status != 200:
                 hint = (
