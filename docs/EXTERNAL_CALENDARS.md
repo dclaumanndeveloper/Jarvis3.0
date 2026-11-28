@@ -116,7 +116,7 @@ a salva desse provedor; para trocar uma conta já carregada, esqueça antes.
 
 Além do calendário principal, é possível consultar e — quando o provedor confirmar
 permissão de edição — criar, alterar e excluir **eventos simples próprios** em outro
-calendário da conta. Nenhum escopo OAuth novo é pedido.
+calendário da conta. Só a lista do Google pede um escopo novo, somente leitura (abaixo).
 
 - **Outlook:** **Revisar lista de calendários da conta** (`GET /me/calendars`, até 50,
   só nome, ID e `canEdit`). Depois de confirmada, a lista aparece no seletor; o
@@ -126,10 +126,15 @@ calendário da conta. Nenhum escopo OAuth novo é pedido.
   permanece somente consulta. Calendários compartilhados por outras pessoas só
   aparecem se o Graph os devolver com a permissão atual (`Calendars.Read` /
   `Calendars.ReadWrite`).
-- **Google:** a listagem (`calendarList`) exige um escopo que o Jarvis não pede, então
-  não há lista. Informe o **ID do calendário** (por exemplo
-  `equipe@group.calendar.google.com`) no campo da consulta; o escopo
-  `calendar.events` já cobre os calendários a que a conta tem acesso. O ID é validado
+- **Google (fase 15.3):** **Revisar lista de calendários da conta** lê
+  `users/me/calendarList` (até 50, só nome, ID, principal e `accessRole`), com o escopo
+  **`calendar.calendarlist.readonly`**, que só lê a lista e passou a ser pedido ao conectar.
+  Contas conectadas antes desta versão não têm esse escopo: o Google recusa e o Jarvis
+  pede para reconectar (nada mais muda). Com a lista confirmada, o seletor mostra os
+  calendários e `writer`/`owner` libera a escrita revisada. Sem a lista, continua valendo
+  informar o **ID do calendário** (por exemplo `equipe@group.calendar.google.com`) no
+  campo da consulta; o escopo `calendar.events` cobre os calendários a que a conta tem
+  acesso. O ID é validado
   (`[A-Za-z0-9_.@#+-]`, sem `..`, 3–200 caracteres) e vai codificado no caminho. Na
   resposta da consulta, o adaptador verifica `accessRole`: somente `writer` ou
   `owner` (com conta gravável) liberam criação, edição e exclusão revisadas de
@@ -154,9 +159,12 @@ confirmar das alterações simples.
   PATCH vai para o ID da própria ocorrência, com a ETag dela e só com os campos que você
   mudou; o evento-mestre e as demais ocorrências nunca são lidos nem escritos pelo Jarvis.
   Mudar o horário cria, no provedor, uma exceção daquela ocorrência.
-- **Não há** excluir ocorrência ou série, nem mudar a regra de repetição ou os horários da
-  série: o botão de exclusão fica desabilitado e o serviço recusa a revisão. A série inteira
-  só muda em texto, como descrito abaixo.
+- **Excluir só esta ocorrência (fase 15.3):** **Revisar exclusão só desta ocorrência** envia
+  `DELETE` para o ID da ocorrência, com a ETag dela, depois de reler e conferir que ela está
+  igual à revisada. A série e as outras ocorrências continuam; a verificação posterior aceita
+  `404/410` ou, no Google, a instância marcada como cancelada.
+- Mudar a regra de repetição ou os horários da série continua indisponível; a série inteira
+  só muda em texto ou é excluída inteira, como descrito abaixo.
 - Mestres de série, ocorrências de outros organizadores, com convidados/reunião, de dia
   inteiro, cancelados, sem ETag ou de calendários não principais continuam somente consulta.
 - Releitura anterior igual à revisada, releitura posterior comparando os campos enviados e
@@ -184,6 +192,37 @@ no evento-mestre, então são duas etapas revisadas:
 - **Limite do provedor:** ocorrências que já tinham sido alteradas à parte podem manter os seus
   próprios valores; como cada provedor trata essas exceções não foi validado com contas reais.
 - Histórico/auditoria registram só as ações `series` e `update`, o estado e o ID remoto.
+
+### Excluir a série inteira (fase 15.3)
+
+Depois da **leitura da série**, **Revisar exclusão da série inteira** prepara um `DELETE` do
+evento-mestre, preso àquela leitura. A revisão avisa em destaque que **todas as ocorrências,
+passadas e futuras, somem**. Vale para as mesmas séries que podem ser editadas (suas, com
+horário, sem convidados nem reunião, no principal, conta gravável). GET anterior igual ao
+mestre lido, `If-Match` com a ETag e GET posterior (`404/410` ou série cancelada no Google);
+qualquer divergência é recibo incerto, sem reenvio. Não há desfazer.
+
+### Sincronização incremental do calendário principal (fase 15.3)
+
+**Revisar sincronização do principal (incremental)** usa o período do formulário (até 31 dias)
+e é **só leitura** (vale também para contas somente leitura):
+
+- A primeira confirmada faz uma **leitura completa** do período, em até 4 páginas no Google
+  (`events.list` com `singleEvents`) ou 20 no Outlook (`calendarView/delta`), no máximo 500
+  eventos. Ela termina com um token do provedor (`nextSyncToken` ou `$deltatoken`).
+- As seguintes, no **mesmo período e na mesma sessão**, mandam só o token e recebem **só as
+  mudanças** (novos, alterados, cancelados/removidos), aplicadas a uma cópia em memória. A tela
+  mostra quantos eventos entraram, mudaram e saíram.
+- **Nada é persistido:** token e cópia ficam só na memória da sessão, nunca no histórico, no
+  backup ou no JavaScript (a prévia omite o token). Reiniciar o app, trocar o período,
+  desconectar ou escrever no calendário recomeça com uma leitura completa.
+- Token recusado pelo provedor (Google `410`, Outlook `400`) apaga a cópia e avisa; a próxima é
+  completa. Limite de páginas ou de eventos atingido devolve resultado **parcial**, sem token.
+- Dos links do provedor (`nextLink`/`deltaLink`) o Jarvis guarda **só o valor do token**; a URL
+  é sempre montada no próprio host fixo, nunca seguida.
+- O resultado vira a consulta da tela (até 50 eventos, 5 minutos), e serve para editar,
+  comparar com a agenda local e o resumo do dia, como uma consulta comum. Não há sincronização
+  em segundo plano, webhook ou escrita na agenda local.
 
 ### Responder a convites (RSVP)
 
