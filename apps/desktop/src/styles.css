@@ -112,3 +112,4 @@ tr.stale { opacity: 0.6; }
 .timer-countdown { position: fixed; right: 16px; bottom: 16px; z-index: 50; max-width: 320px; padding: 10px 14px; border-radius: 10px; background: var(--panel, #10151d); border: 1px solid var(--accent, #3aa3ff); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); }
 .timer-countdown p { margin: 4px 0; }
 .timer-countdown [role="alert"] { font-weight: 600; }
+.autonomy-badge { background: #3a2a12; border: 1px solid #9e6334; border-radius: 8px; color: #ffd095; font-size: .76rem; padding: 7px 10px; white-space: nowrap; }.autonomy .compact-list label { align-items: center; display: flex; gap: 6px; }.autonomy .metric-warning { color: #ffd095; }

@@ -37,6 +37,7 @@ import { UsageInsights } from "./UsageInsights";
 import { SelfReport } from "./SelfReport";
 import { ExecutionHistory } from "./ExecutionHistory";
 import { Observability } from "./Observability";
+import { Autonomy, AutonomyStop } from "./Autonomy";
 import { OpenInWindow, panelView } from "./PanelWindows";
 import { ModelInstaller } from "./ModelInstaller";
 import { AppUpdatePanel } from "./AppUpdate";
@@ -442,7 +443,7 @@ export function App() {
         <div className="sidebar-status"><span className="status-dot" />Core local<br /><small>{notice.includes("conectado") ? "Disponível" : "Verificando"}</small></div>
       </aside>}
       <div className="workspace">
-        <header className="topbar"><div><p className="eyebrow">PROJETO ATUAL · {projects.find((project) => project.id === activeProjectId)?.name ?? "CARREGANDO"}</p><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div><div className="topbar-actions"><select aria-label="Projeto ativo" value={activeProjectId} onChange={(event) => void onActivateProject(event.target.value)} disabled={switchingProject || providerBusy || busy || projects.length === 0}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}<option value="__create">+ Criar projeto…</option></select><button type="button" className="quiet-button" disabled={providerBusy} onClick={() => void refresh()}>↻ Atualizar</button></div></header>
+        <header className="topbar"><div><p className="eyebrow">PROJETO ATUAL · {projects.find((project) => project.id === activeProjectId)?.name ?? "CARREGANDO"}</p><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div><div className="topbar-actions">{!PANEL && <AutonomyStop />}<select aria-label="Projeto ativo" value={activeProjectId} onChange={(event) => void onActivateProject(event.target.value)} disabled={switchingProject || providerBusy || busy || projects.length === 0}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}<option value="__create">+ Criar projeto…</option></select><button type="button" className="quiet-button" disabled={providerBusy} onClick={() => void refresh()}>↻ Atualizar</button></div></header>
         <p className="notice" role="status">{notice}</p>
         {!PANEL && <ProfileUnlock />}
         {!PANEL && <OpenInWindow view={activeView} />}
@@ -460,6 +461,7 @@ export function App() {
       {activeView === "system" && activeProjectId && <AIProviders key={`providers-${activeProjectId}`} projectId={activeProjectId} onBusyChange={setProviderBusy} />}
       {activeView === "developer" && activeProjectId && <Developer key={activeProjectId} />}
       {activeView === "earth" && <Earth />}
+      {activeView === "system" && <Autonomy />}
       {activeView === "system" && <Profiles />}
       {activeView === "system" && <details><summary>Identidade do Jarvis — nome, tom, valores e limites</summary><IdentityPanel /></details>}
       {activeView === "system" && activeProjectId && <details><summary>Importar do Jarvis 2.0 — fatos, projetos, reuniões, agenda e treinos, com revisão</summary><LegacyImport key={`legacy-${activeProjectId}`} /></details>}
