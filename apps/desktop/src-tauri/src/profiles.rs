@@ -4,6 +4,7 @@
 //! o core atual antes de iniciar o do outro perfil.
 
 use crate::profile_catalog as catalog;
+use crate::profile_vault as vault;
 use std::{
     collections::HashMap,
     env,
@@ -29,6 +30,8 @@ static ACTIVE: Mutex<Option<Result<Running, String>>> = Mutex::new(None);
 /// True once a core runs for the active profile (false while a protected profile waits).
 static SESSION_OPEN: AtomicBool = AtomicBool::new(false);
 static FAILURES: Mutex<Option<HashMap<String, (u32, Instant)>>> = Mutex::new(None);
+/// Data key of the open encrypted profile, kept only while its session runs (Phase 16.6).
+static SESSION_KEY: Mutex<Option<(String, vault::DataKey)>> = Mutex::new(None);
 const MAX_FAILURES: u32 = 5;
 const LOCKOUT: Duration = Duration::from_secs(60);
 
@@ -59,7 +62,76 @@ pub fn data_root() -> Result<PathBuf, String> {
 pub fn startup_lock() -> Result<Option<String>, String> {
     let active = running()?;
     let view = catalog::view(&active.base, &active.id)?;
+    if !view.active.locked && vault::is_encrypted(&active.root) {
+        return Err(lost_lock());
+    }
     Ok(view.active.locked.then_some(view.active.name))
+}
+
+fn lost_lock() -> String {
+    "Os arquivos deste perfil estão criptografados, mas o catálogo perdeu a senha dele. Restaure profiles.json; sem a senha, os dados não abrem.".into()
+}
+
+fn is_open_session(active: &Running, id: &str) -> bool {
+    active.id == id && SESSION_OPEN.load(Ordering::SeqCst)
+}
+
+fn keep_key(id: &str, key: vault::DataKey) -> Result<(), String> {
+    *SESSION_KEY.lock().map_err(|_| "Perfis indisponíveis.".to_string())? = Some((id.to_string(), key));
+    Ok(())
+}
+
+fn forget_key(id: &str) {
+    if let Ok(mut guard) = SESSION_KEY.lock() {
+        if guard.as_ref().is_some_and(|(owner, _)| owner == id) {
+            *guard = None;
+        }
+    }
+}
+
+/// Decrypts the files of an encrypted profile before its core starts (Phase 16.6).
+/// Returns a note for the person, or `None` when the profile is not encrypted.
+pub fn open_files(id: &str, password: Option<&str>) -> Result<Option<String>, String> {
+    let active = running()?;
+    let root = catalog::root_for(&active.base, id);
+    if !vault::is_encrypted(&root) {
+        return Ok(None);
+    }
+    let secret = password.ok_or("Digite a senha do perfil.")?;
+    let key = vault::unlock(&root, secret)?;
+    let opened = vault::unseal(&root, id == catalog::MAIN, &key)?;
+    keep_key(id, key)?;
+    Ok(Some(if opened.resumed {
+        "A sessão anterior deste perfil não foi fechada direito: os arquivos ficaram sem criptografia desde então e serão criptografados de novo ao fechar.".into()
+    } else if opened.used_previous {
+        "A cópia criptografada mais recente estava danificada; abri a anterior, e alterações da última sessão podem faltar. O arquivo danificado ficou guardado no cofre.".into()
+    } else if opened.discarded > 0 {
+        "Arquivos decifrados. Restos sem criptografia de um fechamento interrompido foram descartados.".into()
+    } else {
+        "Arquivos do perfil decifrados para esta sessão.".into()
+    }))
+}
+
+/// Encrypts the files of the profile whose session ends; the caller has already stopped its
+/// core. `except` keeps the key of the profile that is about to open again.
+pub fn close_files(except: Option<&str>) -> Option<String> {
+    let mut guard = SESSION_KEY.lock().ok()?;
+    if guard.as_ref().is_some_and(|(id, _)| Some(id.as_str()) == except) {
+        return None;
+    }
+    let (id, key) = guard.take()?;
+    drop(guard);
+    let root = catalog::root_for(&running().ok()?.base, &id);
+    match vault::seal(&root, id == catalog::MAIN, &key) {
+        Ok(sealed) if sealed.leftovers == 0 => None,
+        Ok(sealed) => Some(format!(
+            "Os arquivos do perfil anterior foram criptografados, mas {} item(ns) não puderam ser apagados e continuam sem criptografia na pasta; eles são descartados na próxima abertura do perfil.",
+            sealed.leftovers
+        )),
+        Err(error) => Some(format!(
+            "Os arquivos do perfil anterior continuam sem criptografia: {error} Eles serão criptografados quando esse perfil for aberto e fechado de novo."
+        )),
+    }
 }
 
 pub fn set_session_open(open: bool) {
@@ -100,6 +172,28 @@ fn answer(message: &str) -> Result<serde_json::Value, String> {
     let view = catalog::view(&active.base, &active.id)?;
     let restart = view.active.id != view.next.id;
     let mut value = serde_json::to_value(view).map_err(|_| "Perfis indisponíveis.".to_string())?;
+    let state = |id: &str| {
+        let root = catalog::root_for(&active.base, id);
+        let encrypted = vault::is_encrypted(&root);
+        let exposed = encrypted && vault::is_unsealed(&root) && !is_open_session(&active, id);
+        (encrypted, exposed)
+    };
+    for slot in ["active", "next"] {
+        if let Some(id) = value[slot]["id"].as_str().map(str::to_string) {
+            let (encrypted, exposed) = state(&id);
+            value[slot]["encrypted"] = serde_json::json!(encrypted);
+            value[slot]["exposed"] = serde_json::json!(exposed);
+        }
+    }
+    if let Some(items) = value["profiles"].as_array_mut() {
+        for item in items {
+            if let Some(id) = item["id"].as_str().map(str::to_string) {
+                let (encrypted, exposed) = state(&id);
+                item["encrypted"] = serde_json::json!(encrypted);
+                item["exposed"] = serde_json::json!(exposed);
+            }
+        }
+    }
     value["restart_required"] = serde_json::json!(restart);
     value["external_core"] = serde_json::json!(env::var_os("JARVIS_CORE_URL").is_some());
     value["message"] = serde_json::json!(message);
@@ -142,6 +236,9 @@ fn hash_password(secret: &str) -> Result<catalog::Lock, String> {
 pub fn verify_password(id: &str, secret: Option<&str>) -> Result<(), String> {
     let active = running()?;
     let Some(lock) = catalog::lock_of(&active.base, id)? else {
+        if vault::is_encrypted(&catalog::root_for(&active.base, id)) {
+            return Err(lost_lock());
+        }
         return Ok(());
     };
     {
@@ -263,14 +360,24 @@ pub async fn profiles(
             let id = parameter(&parameters, "id")?.to_string();
             let new = password(&parameters, "password")?.to_string();
             let current = parameters.get("current").and_then(|value| value.as_str()).map(str::to_string);
-            let (target, _) = catalog::openable(&active.base, &id)?;
+            let (target, root) = catalog::openable(&active.base, &id)?;
+            let encrypted = vault::is_encrypted(&root);
+            let folder = root.clone();
             let lock = tauri::async_runtime::spawn_blocking(move || {
                 verify_password(&id, current.as_deref())?;
+                if encrypted {
+                    // The data key is wrapped again by the new password before the catalog changes.
+                    let key = vault::unlock(&folder, current.as_deref().unwrap_or_default())?;
+                    vault::rewrap_next(&folder, &key, &new, vault::ITERATIONS)?;
+                }
                 hash_password(&new).map(|lock| (id, lock))
             })
             .await
             .map_err(|_| "Operação interrompida.".to_string())??;
             catalog::set_lock(&active.base, &lock.0, Some(lock.1))?;
+            if encrypted {
+                vault::promote_next(&root)?;
+            }
             answer(&format!(
                 "Senha definida para “{}”. Ela será pedida para abrir, trocar, exportar ou excluir esse perfil. O catálogo guarda só um hash com sal, não a senha.",
                 target.name
@@ -279,7 +386,10 @@ pub async fn profiles(
         "remove_password" => {
             let id = parameter(&parameters, "id")?.to_string();
             let current = password(&parameters, "current")?.to_string();
-            let (target, _) = catalog::openable(&active.base, &id)?;
+            let (target, root) = catalog::openable(&active.base, &id)?;
+            if vault::is_encrypted(&root) {
+                return Err("Os arquivos desse perfil estão criptografados com a senha. Desative a criptografia antes de remover a senha.".into());
+            }
             let checked = id.clone();
             tauri::async_runtime::spawn_blocking(move || verify_password(&checked, Some(&current)))
                 .await
@@ -304,6 +414,9 @@ pub async fn profiles(
             let root = catalog::root_for(&active.base, &id);
             if id != catalog::MAIN && !root.is_dir() {
                 return Err("A pasta desse perfil não foi encontrada.".into());
+            }
+            if vault::is_encrypted(&root) && !vault::is_unsealed(&root) {
+                return Err("Os arquivos desse perfil estão criptografados e fechados. Abra o perfil (Trocar agora) para exportar.".into());
             }
             let request = serde_json::json!({
                 "root": root.to_string_lossy(),
@@ -347,7 +460,16 @@ pub async fn profiles(
             }
             let secret = parameters.get("password").and_then(|value| value.as_str()).map(str::to_string);
             let checked = id.clone();
-            tauri::async_runtime::spawn_blocking(move || verify_password(&checked, secret.as_deref()))
+            let folder = catalog::root_for(&active.base, &id);
+            tauri::async_runtime::spawn_blocking(move || {
+                verify_password(&checked, secret.as_deref())?;
+                // The vault cleanup needs the project list, so an encrypted profile opens first.
+                if vault::is_encrypted(&folder) {
+                    let key = vault::unlock(&folder, secret.as_deref().unwrap_or_default())?;
+                    vault::unseal(&folder, false, &key)?;
+                }
+                Ok::<(), String>(())
+            })
                 .await
                 .map_err(|_| "Operação interrompida.".to_string())??;
             let request = serde_json::json!({
@@ -371,6 +493,77 @@ pub async fn profiles(
             catalog::finish_delete(&active.base, &id)?;
             answer(&format!(
                 "Perfil “{}” excluído: {secrets} segredo(s) removido(s) do cofre e a pasta de dados apagada.",
+                target.name
+            ))
+        }
+        "encrypt" => {
+            if env::var_os("JARVIS_CORE_URL").is_some() {
+                return Err("Com um core externo, a criptografia do perfil não protege os dados dele.".into());
+            }
+            let id = parameter(&parameters, "id")?.to_string();
+            let secret = password(&parameters, "password")?.to_string();
+            let (target, root) = catalog::openable(&active.base, &id)?;
+            if catalog::lock_of(&active.base, &id)?.is_none() {
+                return Err("Defina uma senha para o perfil antes de criptografar os arquivos.".into());
+            }
+            if vault::is_encrypted(&root) {
+                return Err("Os arquivos desse perfil já estão criptografados.".into());
+            }
+            let open_now = is_open_session(&active, &id);
+            let main = id == catalog::MAIN;
+            let sealed = tauri::async_runtime::spawn_blocking(move || {
+                verify_password(&id, Some(&secret))?;
+                let key = vault::create_key(&root, &secret, vault::ITERATIONS)?;
+                if open_now {
+                    keep_key(&id, key)?;
+                    return Ok(None);
+                }
+                match vault::seal(&root, main, &key) {
+                    Ok(sealed) => Ok(Some(sealed)),
+                    Err(error) => {
+                        let _ = vault::disable(&root);
+                        Err(format!("{error} A criptografia foi desfeita e a pasta ficou como estava."))
+                    }
+                }
+            })
+            .await
+            .map_err(|_| "Operação interrompida.".to_string())??;
+            answer(&match sealed {
+                None => format!(
+                    "Criptografia ativada para “{}”. Os arquivos serão criptografados quando você trocar de perfil ou fechar o Jarvis; até lá a pasta continua aberta. Sem a senha, os dados não voltam.",
+                    target.name
+                ),
+                Some(sealed) => format!(
+                    "Arquivos de “{}” criptografados ({} arquivo(s)){}. Eles são decifrados ao abrir o perfil com a senha; sem ela, os dados não voltam.",
+                    target.name,
+                    sealed.packed.files,
+                    if sealed.leftovers > 0 { format!("; {} item(ns) não puderam ser apagados e continuam sem criptografia", sealed.leftovers) } else { String::new() }
+                ),
+            })
+        }
+        "decrypt" => {
+            let id = parameter(&parameters, "id")?.to_string();
+            let secret = password(&parameters, "password")?.to_string();
+            let (target, root) = catalog::openable(&active.base, &id)?;
+            if !vault::is_encrypted(&root) {
+                return Err("Os arquivos desse perfil não estão criptografados.".into());
+            }
+            let open_now = is_open_session(&active, &id);
+            let main = id == catalog::MAIN;
+            let owner = id.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                verify_password(&id, Some(&secret))?;
+                let key = vault::unlock(&root, &secret)?;
+                if !open_now {
+                    vault::unseal(&root, main, &key)?;
+                }
+                vault::disable(&root)
+            })
+            .await
+            .map_err(|_| "Operação interrompida.".to_string())??;
+            forget_key(&owner);
+            answer(&format!(
+                "Criptografia desativada para “{}”: os arquivos voltaram para a pasta do perfil sem criptografia, como antes.",
                 target.name
             ))
         }

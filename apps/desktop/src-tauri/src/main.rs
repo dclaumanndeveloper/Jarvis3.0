@@ -29,6 +29,7 @@ mod screen_time;
 mod identity;
 mod global_ptt;
 mod profile_catalog;
+mod profile_vault;
 mod profiles;
 mod ai_providers;
 mod agents;
@@ -1199,7 +1200,8 @@ async fn switch_profile(app: tauri::AppHandle, state: State<'_, AppState>, id: S
         return Err("Esse perfil já está em uso.".into());
     }
     let checked = id.clone();
-    tauri::async_runtime::spawn_blocking(move || profiles::verify_password(&checked, password.as_deref()))
+    let secret = password.clone();
+    tauri::async_runtime::spawn_blocking(move || profiles::verify_password(&checked, secret.as_deref()))
         .await
         .map_err(|_| "Troca interrompida.".to_string())??;
     // The previous person's core and approvals end before anything of the next one starts.
@@ -1211,10 +1213,24 @@ async fn switch_profile(app: tauri::AppHandle, state: State<'_, AppState>, id: S
     state.memory_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.clear();
     drop(old);
     profiles::set_session_open(false);
+    // Phase 16.6: the files of the profile that closed are encrypted again before the next opens.
+    let keep = id.clone();
+    let closed = tauri::async_runtime::spawn_blocking(move || profiles::close_files(Some(&keep))).await.map_err(|_| "Troca interrompida.".to_string())?;
     profiles::set_active(&id, root)?;
     for (label, window) in app.webview_windows() {
         if label.starts_with("panel-") { let _ = window.close(); }
     }
+    let opening = id.clone();
+    let opened = tauri::async_runtime::spawn_blocking(move || profiles::open_files(&opening, password.as_deref())).await.map_err(|_| "Troca interrompida.".to_string())?;
+    let opened = match opened {
+        Ok(note) => note,
+        Err(error) => {
+            let message = format!("Os arquivos do perfil “{}” não foram abertos: {error}", entry.name);
+            *state.startup_error.lock().map_err(|_| "Estado do core indisponível.")? = message.clone();
+            return Err(message);
+        }
+    };
+    let notes: String = [closed, opened].into_iter().flatten().map(|note| format!(" {note}")).collect();
     let launched = tauri::async_runtime::spawn_blocking(launch_core_from_environment).await.map_err(|_| "Troca interrompida.".to_string())?;
     match launched {
         Ok((client, process)) => {
@@ -1222,7 +1238,7 @@ async fn switch_profile(app: tauri::AppHandle, state: State<'_, AppState>, id: S
             *state.process.lock().map_err(|_| "Estado do core indisponível.")? = Some(process);
             *state.startup_error.lock().map_err(|_| "Estado do core indisponível.")? = String::new();
             profiles::set_session_open(true);
-            profiles::answer_now(&format!("Agora você está em “{}”. Pedidos e aprovações do perfil anterior foram descartados.", entry.name))
+            profiles::answer_now(&format!("Agora você está em “{}”. Pedidos e aprovações do perfil anterior foram descartados.{notes}", entry.name))
         }
         Err(error) => {
             *state.startup_error.lock().map_err(|_| "Estado do core indisponível.")? = error.clone();
@@ -1249,6 +1265,16 @@ fn main() {
         .plugin(global_ptt::plugin())
         .manage(AppState { startup_error: Mutex::new(startup_error), core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), command_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
 .invoke_handler(tauri::generate_handler![memory_graph, knowledge_graph, browser_forms, ai_providers::ai_providers, agents::agents, proactive::proactive, learning::learning, external_calendars::external_calendars, telegram::telegram, developer::developer, plugins::plugins, geo::geo, insights::usage_insights, insights::self_report, history::execution_history, history::undo_entries, history::observability, windows::list_monitors, windows::open_panel_window, app_update::app_update, app_update::model_catalog, legacy_import::legacy_import, identity::identity, face_identity::face_identity, gguf::gguf, llama_server::llama_server, screen_time::screen_time, global_ptt::global_ptt, profiles::profiles, switch_profile, page_monitors, web_research, conversation_commands, local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, cancel_voice_transcription, inspect_voice_speakers, transcribe_voice_labeled, bundled_wake_model, test_wake_engine, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
-        .run(tauri::generate_context!())
-        .expect("erro ao iniciar a janela Jarvis");
+        .build(tauri::generate_context!())
+        .expect("erro ao iniciar a janela Jarvis")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                use tauri::Manager;
+                // The core stops first, then the files of an encrypted profile are sealed.
+                if let Some(state) = app.try_state::<AppState>() {
+                    if let Ok(mut process) = state.process.lock() { process.take(); }
+                }
+                if let Some(problem) = profiles::close_files(None) { eprintln!("{problem}"); }
+            }
+        });
 }
