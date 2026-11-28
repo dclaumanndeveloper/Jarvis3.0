@@ -272,6 +272,16 @@ class ServiceTests(OfflineCase):
         self.assertEqual((snapshot["sync"]["added"], snapshot["sync"]["removed"]), (1, 1))
         self.assertNotIn("t2", repr(self.service.status()))
         self.assertIn("incremental verificada", self.service.status()["message"])
+        # Phase 16.2: only an incremental sync feeds event rules, with what it changed.
+        changes = self.service.rule_items()
+        self.assertEqual(
+            sorted((item["id"], item["title"]) for item in changes),
+            [
+                ("calendar:google:a", "Calendário: evento removido"),
+                ("calendar:google:c", "Calendário: evento novo"),
+            ],
+        )
+        self.assertTrue(all(item["kind"] == "calendar_change" for item in changes))
 
     def test_an_expired_token_clears_the_copy_and_the_next_sync_is_full(self):
         self.restore()

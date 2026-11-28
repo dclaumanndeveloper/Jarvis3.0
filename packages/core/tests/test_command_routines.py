@@ -46,8 +46,9 @@ class StorageTests(RoutineCase):
         return self.book(ActionProposal("command_routines", action, parameters, "Rotina."))
 
     def test_executor_saves_validates_and_deletes_only_an_unchanged_definition(self):
-        self.assertEqual(self.call("save_routine", name="manhã", steps=TWO_STEPS).state,
-                         EffectState.CONFIRMED)
+        self.assertEqual(
+            self.call("save_routine", name="manhã", steps=TWO_STEPS).state, EffectState.CONFIRMED
+        )
         routine = self.book.find_routine("MANHÃ")
         self.assertEqual(routine["steps"], TWO_STEPS)
         for name, steps in (
@@ -333,18 +334,28 @@ class RuleTests(RoutineCase):
 
     def test_page_alerts_are_matched_by_kind(self):
         self.save("quando chegar alerta de página sugira minhas notas")
-        alert = {"id": "p1", "kind": "page_monitor", "title": "Mudança de página: preços",
-                 "body": "Texto difere."}
+        alert = {
+            "id": "p1",
+            "kind": "page_monitor",
+            "title": "Mudança de página: preços",
+            "body": "Texto difere.",
+        }
         self.assertEqual(len(self.suggestions(self.hub(page_alerts=lambda: [alert]))), 1)
 
 
 class RecognitionTests(RoutineCase):
     def test_new_phrases_are_recognised_and_documented(self):
         for text in (
-            "crie a rotina manhã: minhas tarefas; minhas notas", "gravar rotina noite",
-            "parar gravação", "rodar rotina manhã", "próximo passo", "parar rotina",
-            "minhas rotinas de comandos", 'quando chegar lembrete com "água" sugira minhas tarefas',
-            "minhas regras", "histórico de execução",
+            "crie a rotina manhã: minhas tarefas; minhas notas",
+            "gravar rotina noite",
+            "parar gravação",
+            "rodar rotina manhã",
+            "próximo passo",
+            "parar rotina",
+            "minhas rotinas de comandos",
+            'quando chegar lembrete com "água" sugira minhas tarefas',
+            "minhas regras",
+            "histórico de execução",
         ):
             with self.subTest(text=text):
                 self.assertTrue(self.commands.recognizes(text))
@@ -353,3 +364,52 @@ class RecognitionTests(RoutineCase):
 
     def test_history_command_needs_the_history_source(self):
         self.assertEqual(self.ask("histórico de execução")["routing"], "clarification")
+
+
+class ExternalRuleTests(RuleTests):
+    """Phase 16.2: Telegram messages already read and calendar changes only feed suggestions."""
+
+    def test_telegram_and_calendar_items_only_produce_text_suggestions(self):
+        self.save('quando chegar mensagem do Telegram com "reunião" sugira minhas tarefas')
+        self.save("quando houver mudança no calendario sugira minhas notas")
+        external = [
+            {
+                "id": "telegram:1",
+                "kind": "telegram_message",
+                "title": "Mensagem do Telegram",
+                "body": "reunião às 15h",
+            },
+            {
+                "id": "telegram:2",
+                "kind": "telegram_message",
+                "title": "Mensagem do Telegram",
+                "body": "oi",
+            },
+            {
+                "id": "calendar:google:e1",
+                "kind": "calendar_change",
+                "title": "Calendário: evento alterado",
+                "body": "Planejamento",
+            },
+        ]
+        hub = self.hub()
+        hub.external = lambda: external
+        found = self.suggestions(hub)
+        self.assertEqual(
+            sorted(item["source_id"] for item in found), ["calendar:google:e1", "telegram:1"]
+        )
+        self.assertTrue(all("Nada foi executado" in item["body"] for item in found))
+        items = hub.snapshot()["items"]
+        self.assertFalse(
+            any(item["kind"] in {"telegram_message", "calendar_change"} for item in items),
+            "sources never enter the inbox",
+        )
+        self.assertEqual(self.notes.list(), ())
+
+    def test_a_broken_source_never_hides_the_inbox(self):
+        self.save("quando chegar mensagem no telegram sugira minhas tarefas")
+        hub = self.hub()
+        hub.external = lambda: (_ for _ in ()).throw(OSError("boom"))
+        self.inbox("Lembrete: algo", "x")
+        self.assertEqual(self.suggestions(hub), [])
+        self.assertTrue(any(item["kind"] == "manual" for item in hub.snapshot()["items"]))

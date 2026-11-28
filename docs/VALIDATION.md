@@ -182,6 +182,9 @@ interface nativa:
 - **16.1 Reuniões com convidados:** com contas de teste, crie uma reunião com um segundo endereço, consulte, altere o
   horário (o convidado deve receber a atualização) e depois cancele (o convidado deve receber o cancelamento), no
   Google e no Outlook.
+- **16.2 Regras com gatilhos externos:** crie `quando chegar mensagem do Telegram com "teste" sugira minhas tarefas`,
+  mande "teste" ao bot, leia as mensagens em Telegram e confira a sugestão em Produtividade; faça o mesmo com
+  `quando houver mudança no calendário sugira minhas notas` após mudar um evento e sincronizar de novo.
 
 ## Limites desta validação
 

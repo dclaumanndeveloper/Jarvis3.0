@@ -18,6 +18,7 @@ class ProductivityHub:
         self.page_alerts = page_alerts
         # ``rules(visible_items) -> derived items``: event-rule suggestions; text only, never actions.
         self.rules = rules
+        self.external = None  # phase 16.2: callable returning rule-only items (no inbox entries)
         if not workspace.is_absolute():
             raise ValueError("Workspace deve ser absoluto.")
         self.path = workspace / "productivity.json"
@@ -60,7 +61,15 @@ class ProductivityHub:
             visible.append({**item, **decision, "visible": decision["state"] == "open" and decision["snoozed_until"] <= now})
         if self.rules is not None:
             try:
-                derived = self.rules([item for item in visible if item["visible"]])
+                # Phase 16.2: messages and calendar changes already read only feed rules; they
+                # never become inbox items themselves.
+                external = []
+                if self.external is not None:
+                    try:
+                        external = [item for item in self.external()[:50] if isinstance(item, dict)]
+                    except (OSError, ValueError, TypeError, KeyError):
+                        external = []
+                derived = self.rules([item for item in visible if item["visible"]] + external)
             except (OSError, ValueError, TypeError, KeyError):
                 derived = []  # a broken rule file never hides the rest of the inbox
             for item in derived:
