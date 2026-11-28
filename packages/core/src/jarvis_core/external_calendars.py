@@ -150,6 +150,7 @@ class ExternalCalendars(CalendarBackgroundMixin):
         self._catalogs = {}  # RAM only: calendars listed by a confirmed query
         self._series = {}  # RAM only: a series master read by a confirmed query
         self._sync = {}  # RAM only (phase 15.3): sync token and mirror of the principal calendar
+        self._changes = {}  # RAM only (phase 16.2): what the last incremental sync changed
         self._sync_message = None
         self._background_init()
         self._receipts, self._thread, self._auth = deque(), None, None
@@ -1039,7 +1040,18 @@ class ExternalCalendars(CalendarBackgroundMixin):
         session_id = self._sessions[provider]["id"]
         if not value.get("incremental") or not state or state["session_id"] != session_id:
             state = {"session_id": session_id, "query": value["query"], "token": None, "events": {}}
+        before = dict(state["events"])
         counts = calendar_sync.apply(state["events"], changes, value["query"])
+        if value.get("incremental"):
+            # Phase 16.2: what an incremental sync changed, as rule inputs only (RAM, untrusted).
+            changed = []
+            for identifier in sorted(set(before) | set(state["events"])):
+                old, new = before.get(identifier), state["events"].get(identifier)
+                if old != new:
+                    item = new or old
+                    kind = "novo" if old is None else "removido" if new is None else "alterado"
+                    changed.append({"id": identifier, "title": str(item.get("title", ""))[:200], "change": kind})
+            self._changes[provider] = changed[:20]
         token = result.get("sync_token")
         state["token"] = token if calendar_sync.valid_token(token) else None
         if result.get("partial") or state["token"] is None:
@@ -1069,6 +1081,21 @@ class ExternalCalendars(CalendarBackgroundMixin):
             f"{counts['updated']} alterado(s), {counts['removed']} removido(s). "
             "Nada foi escrito no provedor."
         )
+
+    def rule_items(self):
+        """Phase 16.2: events the last incremental sync changed, as rule inputs only."""
+        with self._lock:
+            return [
+                {
+                    "id": f"calendar:{provider}:{item['id']}"[:120],
+                    "kind": "calendar_change",
+                    "title": f"Calendário: evento {item['change']}",
+                    "body": item["title"],
+                }
+                for provider, items in self._changes.items()
+                if provider in self._sessions
+                for item in items
+            ]
 
     def briefing_sources(self):
         """RAM only, no network: the last confirmed query of each loaded account (phase 15.2)."""

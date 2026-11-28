@@ -253,6 +253,18 @@ class Telegram:
         """RAM only, no network: the messages already read, still untrusted (phase 15.2)."""
         return self._visible_messages()
 
+    def rule_items(self):
+        """Phase 16.2: messages already read, as rule inputs only (RAM, no network, untrusted)."""
+        return [
+            {
+                "id": "telegram:" + str(item["id"])[:40],
+                "kind": "telegram_message",
+                "title": "Mensagem do Telegram",
+                "body": str(item["text"])[:500],
+            }
+            for item in self._visible_messages()[:20]
+        ]
+
     def clear_messages(self):
         """Forget what was read; removing data needs no confirmation."""
         self._require()

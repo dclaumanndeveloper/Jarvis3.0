@@ -143,3 +143,22 @@ class WorkerTests(TelegramCase):
             sent,
             [("sendMessage", {"chat_id": GROUP, "text": "oi", "disable_web_page_preview": True})],
         )
+
+
+class RuleItemTests(TelegramCase):
+    def test_messages_already_read_become_rule_inputs_only(self):
+        self.assertEqual(self.telegram.rule_items(), [])
+        self.telegram._messages = [
+            {"id": 9, "date": 0, "text": "reunião às 15h", "at": self.telegram._clock()}
+        ]
+        self.assertEqual(
+            self.telegram.rule_items(),
+            [
+                {
+                    "id": "telegram:9",
+                    "kind": "telegram_message",
+                    "title": "Mensagem do Telegram",
+                    "body": "reunião às 15h",
+                }
+            ],
+        )
