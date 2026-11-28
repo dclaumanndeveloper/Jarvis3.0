@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 
 from jarvis_core.backups import LocalBackupService
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
+from jarvis_core.face_identity import FaceIdentity
 from jarvis_core.geo import GeoPanel
 from jarvis_core.gguf_models import GGUFModels
 from jarvis_core.identity import DEFAULT, IdentityStore
@@ -32,6 +33,7 @@ from test_developer import DeveloperCase
 from test_gguf_models import gguf_bytes
 from test_llama_server import FakeProcess
 from test_plugins import GOOD
+from test_face_identity import samples as face_samples
 
 CAPABILITIES = (
     "geo",
@@ -44,6 +46,7 @@ CAPABILITIES = (
     "agents",
     "proactive",
     "learning",
+    "face_identity",
 )
 DISCARDED = {
     "geo": "Revisões do Olho de Deus descartadas. Os dados já consultados continuam na tela.",
@@ -56,6 +59,7 @@ DISCARDED = {
     "agents": "Revisões de agentes descartadas. Sessões já salvas permanecem como estão.",
     "proactive": "Revisões proativas descartadas. Nenhuma sugestão foi executada.",
     "learning": "Revisões de aprendizado e plugins descartadas. Nada foi salvo nem executado.",
+    "face_identity": "Revisões da identificação facial descartadas. Nenhum modelo facial foi alterado.",
 }
 PATHS = {
     "geo": "/v1/geo",
@@ -68,6 +72,7 @@ PATHS = {
     "agents": "/v1/agents",
     "proactive": "/v1/proactive",
     "learning": "/v1/learning",
+    "face_identity": "/v1/face_identity",
 }
 
 
@@ -125,6 +130,7 @@ class ReviewedRoutesTests(DeveloperCase):
             plugins=self.services["plugins"],
         )
         self.addCleanup(self.services["learning"].close)
+        self.services["face_identity"] = FaceIdentity(self.data)
         self.registry = CapabilityRegistry()
         self.runtime = CoreRuntime(
             self.registry, store=SQLiteRuntimeStore(self.root / "runtime.sqlite3")
@@ -216,6 +222,13 @@ class ReviewedRoutesTests(DeveloperCase):
             return {
                 "action": "propose_preference",
                 "name": f"Jarvis {tag or '0'}",
+            }
+        if name == "face_identity":
+            return {
+                "action": "enroll",
+                "label": f"Pessoa {tag or '0'}",
+                "consent": True,
+                "descriptors": face_samples(1 + int(tag or 0)),
             }
         return {"action": "prepare", "repository": str(self.repo)}
 

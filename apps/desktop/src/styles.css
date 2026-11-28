@@ -101,3 +101,6 @@ nav { display: grid; gap: 5px; }.nav-item { background: transparent; border: 1px
 
 .table-scroll { max-height: 24rem; overflow: auto; }
 tr.stale { opacity: 0.6; }
+
+.capture-indicator { position: fixed; top: 12px; right: 12px; z-index: 1000; display: flex; gap: .75rem; align-items: center; padding: .5rem .9rem; border-radius: 8px; background: #8a1414; color: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
+.capture-indicator button { background: #fff; color: #8a1414; }

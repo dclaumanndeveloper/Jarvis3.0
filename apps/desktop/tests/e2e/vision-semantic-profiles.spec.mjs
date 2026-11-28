@@ -26,6 +26,10 @@ function install(page) {
           }
           if (args.action === 'discard') return { message: 'Descartado.' };
         }
+        if (command === 'face_identity') {
+          if (args.action === 'read') return { people: [], problem: '', statement: 'Identificação facial local e opcional.', consent: 'Consinto.', limits: { people: 5, samples: 3, label: 40 }, threshold: 0.92, how: 'LBP.' };
+          if (args.action === 'discard') return { message: 'Descartado.' };
+        }
         if (command === 'semantic_memory') {
           if (args.action === 'read') {
             return {
