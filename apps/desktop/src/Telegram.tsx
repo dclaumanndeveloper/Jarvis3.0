@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { confirmNote, type NoteProposal } from "./core";
+import { confirmNote, type AutonomyDecision, type NoteProposal } from "./core";
+import { autonomyChanged } from "./autonomyView";
+
+// docs/AUTONOMY.md: with the Telegram group on, the core may release a send without the click.
+type PanelProposal = NoteProposal & { autonomy?: AutonomyDecision | null };
 
 type Action = "connect" | "disconnect" | "send_test" | "send_briefing" | "authorize" | "diagnose" | "read_messages" | "send_file" | "add_group" | "send_group" | "send_text" | "delete_sent";
 type Kind = "manual" | "page_monitor" | "task";
@@ -41,6 +45,14 @@ export function Telegram({ projectId, onUseText }: { projectId: string; onUseTex
     try { await task(); }
     catch (error) { if (mounted.current) setNotice(String(error).slice(0, 400)); }
     finally { locked.current = false; if (mounted.current) setBusy(false); }
+  }
+  async function confirmApproval(target: NoteProposal, auto: boolean) {
+    try { const receipt = await confirmNote(target.approval_id); if (!mounted.current) return; setNotice(`${auto ? "Feito sozinho (autonomia) · " : ""}${receipt.state === "confirmed" ? "Confirmado" : receipt.state === "failed" ? "Não concluído" : "Incerto"}: ${receipt.message}`); setReview(receipt.state === "confirmed" && queue.length ? queue[0] : null); setQueue(receipt.state === "confirmed" ? queue.slice(1) : []); setApproval(null); await refresh(); }
+    catch (error) {
+      if (!mounted.current) return;
+      if (autonomyChanged(error)) { setApproval(null); setNotice(String(error)); return; }
+      setUncertain(true); setNotice("Resposta perdida: a operação pode ter sido executada. Confira o chat antes de repetir; essa confirmação não será reenviada.");
+    }
   }
   async function prepare(action: Action, parameters: object = {}) {
     await run(async () => {
@@ -120,11 +132,8 @@ export function Telegram({ projectId, onUseText }: { projectId: string; onUseTex
       {review.preview.kinds && <p>Origens: {review.preview.kinds.map(kind => kindLabels[kind]).join("; ")} · duração {review.preview.hours} h</p>}
       <p>{review.preview.effect}</p>
       <p>{expired ? "Revisão expirada. Descarte e prepare outra." : `Validade aproximada: ${Math.max(0, Math.ceil((deadline - now) / 1000))} segundos.`}</p>
-      {!approval && <button disabled={busy || expired || uncertain} onClick={() => void run(async () => { const next = await api<NoteProposal>("propose", { request_id: review.request_id, payload_hash: review.payload_hash }); if (mounted.current) setApproval(next); })}>Preparar confirmação</button>}
-      {approval && <><p>{approval.summary}</p><button className={review.preview.action === "disconnect" ? "danger" : ""} disabled={busy || expired || uncertain} onClick={() => void run(async () => {
-        try { const receipt = await confirmNote(approval.approval_id); if (!mounted.current) return; setNotice(`${receipt.state === "confirmed" ? "Confirmado" : receipt.state === "failed" ? "Não concluído" : "Incerto"}: ${receipt.message}`); setReview(receipt.state === "confirmed" && queue.length ? queue[0] : null); setQueue(receipt.state === "confirmed" ? queue.slice(1) : []); setApproval(null); await refresh(); }
-        catch { if (mounted.current) { setUncertain(true); setNotice("Resposta perdida: a operação pode ter sido executada. Confira o chat antes de repetir; essa confirmação não será reenviada."); } }
-      })}>Confirmar somente esta operação no Telegram</button></>}
+      {!approval && <button disabled={busy || expired || uncertain} onClick={() => void run(async () => { const next = await api<PanelProposal>("propose", { request_id: review.request_id, payload_hash: review.payload_hash }); if (!mounted.current) return; if (next.autonomy?.auto) await confirmApproval(next, true); else setApproval(next); })}>Preparar confirmação</button>}
+      {approval && <><p>{approval.summary}</p><button className={review.preview.action === "disconnect" ? "danger" : ""} disabled={busy || expired || uncertain} onClick={() => void run(() => confirmApproval(approval, false))}>Confirmar somente esta operação no Telegram</button></>}
     </div>}
     {(pending || uncertain) && <div className="row-actions"><button className="secondary" disabled={busy} onClick={() => void discard()}>Descartar revisão do Telegram</button></div>}
     <p role="status" aria-live="polite">{busy ? "Processando; não repita a confirmação…" : notice}</p>

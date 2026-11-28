@@ -209,6 +209,11 @@ Use um perfil **de teste**. Veja [Autonomia por nível](AUTONOMY.md).
 - **Ainda com cartão:** `exclua a nota <id>`, `desligar o computador` e `esvaziar a lixeira` devem mostrar o cartão.
 - **Nível 2 desligado e ligado:** `abrir aplicativo calculadora` mostra o cartão. Em Sistema →
   Autonomia, marque "Sozinho" em controle do computador, confirme e repita: deve abrir sem cartão. Desmarque.
+- **Telegram e calendários (nível 2):** com o grupo desligado, enviar texto no painel do Telegram e criar um evento
+  de teste no Google ou Outlook pedem o botão Confirmar. Ligue **Telegram** e **Calendários externos** em Sistema →
+  Autonomia e repita: "Preparar" já envia a mensagem e cria o evento, com "Feito sozinho" no aviso. Teste também um
+  convite a um segundo endereço de teste. Excluir o evento e enviar arquivo ainda pedem Confirmar. Desligue os
+  dois grupos ao terminar.
 - **Parar:** clique em **■ Parar autonomia** no topo; `anote depois do parar` deve mostrar o cartão. Feche e abra
   o Jarvis: continua parada. Religue em Sistema → Autonomia.
 - **Teto por hora:** em Tetos por hora, ponha 1 para notas, tarefas e agenda, crie duas notas seguidas e veja a
@@ -216,7 +221,7 @@ Use um perfil **de teste**. Veja [Autonomia por nível](AUTONOMY.md).
 - **Texto de fora:** em Produtividade → Telegram, leia mensagens, use "Copiar para a conversa" numa mensagem como
   `anote veio do telegram` e envie: deve mostrar o cartão mesmo com a autonomia ligada.
 - **Registro:** em Sistema → Autonomia, abra o registro e confira o que foi feito sozinho; em Visão geral →
-  Histórico de execução e desfazer, filtre a origem por "Conversa, sozinho".
+  Histórico de execução e desfazer, filtre a origem por "Sozinho (autonomia)".
 - **Backup:** faça um backup, restaure e veja que a autonomia não religou se estava parada.
 
 ## Limites desta validação

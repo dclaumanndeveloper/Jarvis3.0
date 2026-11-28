@@ -418,3 +418,9 @@ descrição, local, horário) ou excluído. Como o provedor avisa cada convidado
 - Google recebe `sendUpdates=all` só neste caminho; o Outlook avisa os convidados sozinho.
 - Fora: séries, reuniões online (Meet/Teams), calendários não principais e eventos com mais de 20 convidados.
 - Com ETag, releitura antes e depois e recibo incerto sem nova tentativa.
+
+## Autonomia
+
+Com o grupo Calendários externos ligado em Sistema → Autonomia (desligado por padrão), criar, alterar, convidar e
+responder pelo painel acontecem sem o segundo clique, dentro do teto por hora e com registro. Excluir, conectar,
+sincronizar e apagar histórico continuam pedindo confirmação. Veja [Autonomia por nível](AUTONOMY.md).

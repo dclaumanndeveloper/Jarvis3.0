@@ -67,17 +67,17 @@ A rota da Conversa consulta a política para cada comando revisado com origem
 `user`. Quando libera, o core confirma e executa na hora, pelo mesmo
 `confirm_and_execute`, e a resposta traz `autonomy` com a decisão e o recibo; o
 recibo ganha `autonomy_level` e `autonomy_group` na evidência, e o histórico de
-execuções mostra a origem "Conversa, sozinho". Quando não libera, o cartão de
+execuções mostra a origem "Sozinho (autonomia)". Quando não libera, o cartão de
 sempre aparece, e `autonomy.reason` diz por quê (`stopped`, `group_off`,
 `cap_reached`, `level_3`). Para a agenda, a subação é a operação revisada
 (`create`, `cancel`, `remove`...).
 
 ## Texto de fora
 
-- Só a rota da Conversa (`/v1/turns`) consulta a autonomia, e o runtime recusa a
-  marca de autonomia em qualquer proposta que não seja um comando da Conversa.
-  Propostas de painéis, Telegram, monitor de páginas, assistente proativo,
-  aprendizado, agentes e navegador seguem com o clique de sempre.
+- Só a rota da Conversa (`/v1/turns`) e os painéis do Telegram e dos calendários
+  externos consultam a autonomia, e o runtime recusa a marca de autonomia em
+  qualquer outra capacidade. Os demais painéis, monitor de páginas, assistente
+  proativo, aprendizado, agentes e navegador seguem com o clique de sempre.
 - Regras por evento (mensagem do Telegram, mudança no calendário) só sugerem o
   texto; nada chega à Conversa sem você enviar.
 - Uma mensagem do Telegram copiada para a Conversa ("Copiar para a conversa")
@@ -85,6 +85,25 @@ sempre aparece, e `autonomy.reason` diz por quê (`stopped`, `group_off`,
   até a caixa ficar vazia; a voz ou o texto que você digita do zero são `user`.
   O core recebe `origin` no turno, recusa valor desconhecido, e um rascunho
   externo sempre mostra o cartão (`reason: external_origin`).
+
+## Painéis do Telegram e dos calendários (nível 2)
+
+Com o grupo **Telegram** ou **Calendários externos** ligado em Sistema → Autonomia
+(desligados por padrão), o clique em "Preparar" do painel já executa: o core
+decide ao criar a aprovação (`autonomy` na resposta de `/v1/telegram/proposals` e
+`/v1/calendars/proposals`), e o app confirma na mesma hora pela confirmação de
+sempre (`/v1/note-proposals/{id}/confirm`), que grava a marca de autonomia no recibo
+e no registro.
+
+- Telegram: só `send_text` e `send_group` (mensagem que você escreveu no painel).
+  Enviar arquivo, apagar mensagem enviada, resumo do dia, envio automático,
+  conectar e desconectar seguem com o clique.
+- Calendários: criar, alterar, convidar, responder e ler a série. Excluir,
+  conectar contas, sincronizar e apagar histórico seguem com o clique.
+- Se você apertar Parar ou desligar o grupo entre a revisão e a execução, o core
+  recusa (`409 autonomy_changed`), cancela a aprovação e nada é enviado; o painel
+  diz isso e pede para preparar de novo.
+- O teto por hora de cada grupo vale igual ao da Conversa.
 
 ## No app
 
@@ -107,11 +126,11 @@ sempre aparece, e `autonomy.reason` diz por quê (`stopped`, `group_off`,
    desfazer.
 4. Painel Autonomia no app (Tauri + React): Parar sempre visível, grupos do nível 2,
    tetos e registro.
-5. Origem externa marcada nas propostas de Telegram, monitor de páginas,
-   assistente proativo, aprendizado, agentes e navegador.
+5. Texto de fora marcado como `external` na Conversa e guarda no runtime.
+6. Painéis do Telegram e dos calendários seguindo o nível 2.
 
 ## Fora deste recorte
 
-- Painéis continuam com o botão Confirmar: quem clica no painel já está pedindo.
+- Os outros painéis continuam com o botão Confirmar: quem clica no painel já está pedindo.
 - Rotinas agendadas e agentes continuam pedindo confirmação a cada efeito.
 - O modelo de IA nunca escolhe ações; a Conversa reconhece comandos por regras.
