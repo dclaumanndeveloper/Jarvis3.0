@@ -142,6 +142,14 @@ REVIEWED = (
         "Revisão da atualização indisponível ou expirada.",
         default_action="install",
     ),
+    ReviewedRoutes(
+        "legacy_import",
+        "_legacy_import",
+        "Revisões de importação do Jarvis 2.0 descartadas. Nada foi gravado.",
+        "Importação do Jarvis 2.0 revisada",
+        "Revisão da importação do Jarvis 2.0 indisponível ou expirada.",
+        default_action="import",
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 

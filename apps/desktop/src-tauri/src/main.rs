@@ -21,6 +21,7 @@ mod history;
 mod face_identity;
 mod windows;
 mod app_update;
+mod legacy_import;
 mod insights;
 mod gguf;
 mod llama_server;
@@ -71,7 +72,7 @@ impl Drop for CoreProcess {
 }
 
 struct AppState {
-    startup_error: String,
+    startup_error: Mutex<String>,
     core: Mutex<Option<CoreClient>>,
     note_approvals: Mutex<HashMap<String, NoteApproval>>,
     command_approvals: Mutex<HashMap<String, CommandApproval>>,
@@ -404,7 +405,7 @@ async fn local_ai_settings(state: State<'_, AppState>, action: String, parameter
 
 #[tauri::command]
 async fn core_health(state: State<'_, AppState>) -> Result<CoreHealth, String> {
-    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or_else(|| state.startup_error.clone())?;
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or_else(|| state.startup_error.lock().map(|error| error.clone()).unwrap_or_default())?;
     let response = client
         .client
         .get(endpoint(&client, "/v1/health")?)
@@ -1127,8 +1128,65 @@ async fn confirm_task_deletion(state: State<'_, AppState>, approval_id: String) 
 #[tauri::command]
 async fn confirm_task_update(state: State<'_, AppState>, approval_id: String) -> Result<NoteReceipt, String> { confirm_task(state, approval_id.clone(), format!("/v1/task-updates/{approval_id}/confirm")).await }
 
+/// Opens a profile now (Phase 13b): checks its password when it has one, stops the running core,
+/// clears every pending approval of the previous person and starts the core on the new folder.
+/// Also unlocks the profile chosen at opening when it waits for its password.
+#[tauri::command]
+async fn switch_profile(app: tauri::AppHandle, state: State<'_, AppState>, id: String, password: Option<String>) -> Result<serde_json::Value, String> {
+    use tauri::Manager;
+    if env::var_os("JARVIS_CORE_URL").is_some() {
+        return Err("Com um core externo, a troca de perfil não muda os dados dele.".into());
+    }
+    if id.is_empty() || id.len() > 40 || password.as_ref().is_some_and(|value| value.chars().count() > 256) {
+        return Err("Parâmetro de perfil inválido.".into());
+    }
+    let (entry, root) = profiles::openable(&id)?;
+    let running = state.core.lock().map_err(|_| "Estado do core indisponível.")?.is_some();
+    if running && profiles::active_id()? == id {
+        return Err("Esse perfil já está em uso.".into());
+    }
+    let checked = id.clone();
+    tauri::async_runtime::spawn_blocking(move || profiles::verify_password(&checked, password.as_deref()))
+        .await
+        .map_err(|_| "Troca interrompida.".to_string())??;
+    // The previous person's core and approvals end before anything of the next one starts.
+    let old = state.process.lock().map_err(|_| "Estado do core indisponível.")?.take();
+    *state.core.lock().map_err(|_| "Estado do core indisponível.")? = None;
+    state.note_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.clear();
+    state.command_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.clear();
+    state.context_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.clear();
+    state.memory_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?.clear();
+    drop(old);
+    profiles::set_session_open(false);
+    profiles::set_active(&id, root)?;
+    for (label, window) in app.webview_windows() {
+        if label.starts_with("panel-") { let _ = window.close(); }
+    }
+    let launched = tauri::async_runtime::spawn_blocking(launch_core_from_environment).await.map_err(|_| "Troca interrompida.".to_string())?;
+    match launched {
+        Ok((client, process)) => {
+            *state.core.lock().map_err(|_| "Estado do core indisponível.")? = Some(client);
+            *state.process.lock().map_err(|_| "Estado do core indisponível.")? = Some(process);
+            *state.startup_error.lock().map_err(|_| "Estado do core indisponível.")? = String::new();
+            profiles::set_session_open(true);
+            profiles::answer_now(&format!("Agora você está em “{}”. Pedidos e aprovações do perfil anterior foram descartados.", entry.name))
+        }
+        Err(error) => {
+            *state.startup_error.lock().map_err(|_| "Estado do core indisponível.")? = error.clone();
+            Err(format!("O perfil “{}” foi aberto, mas o core não iniciou: {error}", entry.name))
+        }
+    }
+}
+
 fn main() {
-    let automatic = launch_core_from_environment();
+    // A profile with a password keeps the core stopped until it is unlocked in Sistema → Perfis.
+    let locked = profiles::startup_lock();
+    let automatic = match &locked {
+        Ok(Some(name)) => Err(format!("O perfil “{name}” tem senha. Abra Sistema → Perfis e desbloqueie para iniciar.")),
+        Ok(None) => launch_core_from_environment(),
+        Err(error) => Err(error.clone()),
+    };
+    profiles::set_session_open(automatic.is_ok());
     let startup_error = automatic.as_ref().err().cloned().unwrap_or_default();
     let launched = automatic.ok().map(|(client, process)| (client, Some(process)))
         .or_else(|| core_client_from_environment().map(|client| (client, None)));
@@ -1136,8 +1194,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(global_ptt::plugin())
-        .manage(AppState { startup_error, core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), command_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
-.invoke_handler(tauri::generate_handler![memory_graph, ai_providers::ai_providers, agents::agents, proactive::proactive, learning::learning, external_calendars::external_calendars, telegram::telegram, developer::developer, plugins::plugins, geo::geo, insights::usage_insights, insights::self_report, history::execution_history, history::undo_entries, history::observability, windows::list_monitors, windows::open_panel_window, app_update::app_update, app_update::model_catalog, identity::identity, face_identity::face_identity, gguf::gguf, llama_server::llama_server, screen_time::screen_time, global_ptt::global_ptt, profiles::profiles, page_monitors, web_research, conversation_commands, local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, cancel_voice_transcription, inspect_voice_speakers, transcribe_voice_labeled, bundled_wake_model, test_wake_engine, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+        .manage(AppState { startup_error: Mutex::new(startup_error), core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), command_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
+.invoke_handler(tauri::generate_handler![memory_graph, ai_providers::ai_providers, agents::agents, proactive::proactive, learning::learning, external_calendars::external_calendars, telegram::telegram, developer::developer, plugins::plugins, geo::geo, insights::usage_insights, insights::self_report, history::execution_history, history::undo_entries, history::observability, windows::list_monitors, windows::open_panel_window, app_update::app_update, app_update::model_catalog, legacy_import::legacy_import, identity::identity, face_identity::face_identity, gguf::gguf, llama_server::llama_server, screen_time::screen_time, global_ptt::global_ptt, profiles::profiles, switch_profile, page_monitors, web_research, conversation_commands, local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, cancel_voice_transcription, inspect_voice_speakers, transcribe_voice_labeled, bundled_wake_model, test_wake_engine, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }

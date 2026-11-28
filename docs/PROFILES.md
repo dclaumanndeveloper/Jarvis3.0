@@ -3,8 +3,8 @@
 Em **Sistema → Perfis**, cada perfil tem uma pasta de dados própria: projetos, notas,
 tarefas, rotinas, agenda, memória, histórico, preferências do core (como a IA local) e
 as credenciais do cofre ligadas a esses projetos. É o equivalente aos perfis manuais
-do Jarvis 2.0, com as mesmas regras de segurança: a escolha vale **só na próxima
-abertura** e perfis **não autorizam ações** nem identificam quem está usando.
+do Jarvis 2.0, com as mesmas regras de segurança: perfis **não autorizam ações**. Desde a Fase
+13b um perfil pode ter **senha**, e dá para **trocar de perfil sem fechar o Jarvis**.
 
 ## Como funciona
 
@@ -15,10 +15,10 @@ abertura** e perfis **não autorizam ações** nem identificam quem está usando
   Principal nem de outro perfil. O nome tem de 1 a 80 caracteres, sem caracteres de
   controle, único sem distinguir maiúsculas; “Principal” é reservado. Há no máximo 20.
 - **Usar na próxima abertura…** pede uma confirmação e grava a escolha. A sessão em
-  andamento não muda de pasta, de serviços nem de credenciais; feche e abra o Jarvis.
-  Ao abrir, o aplicativo resolve o perfil uma vez e inicia o core já com a pasta dele.
-- O catálogo `profiles.json` fica na pasta de dados do Principal, guarda só IDs, nomes e
-  a escolha da próxima abertura, não tem segredos, tem no máximo 64 KB e não entra em
+  andamento não muda; ao abrir, o aplicativo inicia o core já com a pasta desse perfil.
+- **Trocar agora…** abre outro perfil na hora (veja [Trocar agora](#trocar-agora)).
+- O catálogo `profiles.json` fica na pasta de dados do Principal, guarda só IDs, nomes,
+  a escolha da próxima abertura e, se houver senha, um **hash scrypt com sal** (nunca a senha), tem no máximo 64 KB e não entra em
   backup de projeto. Ele só é lido e gravado ao abrir o painel ou ao criar/escolher.
 
 ## O que é separado e o que é compartilhado
@@ -31,6 +31,40 @@ abertura** e perfis **não autorizam ações** nem identificam quem está usando
 
 As preferências de voz são caminhos para arquivos que pertencem ao computador; mantê-las
 compartilhadas evita baixar centenas de MB de novo a cada perfil.
+
+## Senha
+
+**Definir senha…** protege um perfil (o Principal também). A senha tem de 8 a 256 caracteres e é
+pedida para **abrir** o perfil (na abertura do Jarvis ou ao trocar), **exportar** e **excluir**;
+trocar ou remover a senha pede a atual.
+
+- **Só o hash fica guardado:** o processo local `jarvis_core.profile_auth` calcula um scrypt
+  (N = 32.768, r = 8, p = 1, sal aleatório de 16 bytes) e confere em tempo constante. A senha vai
+  para ele só pela entrada padrão, nunca por linha de comando, arquivo, log ou resposta.
+- **Tentativas:** depois de 5 senhas erradas para um perfil, ele espera um minuto.
+- **Na abertura:** se o perfil escolhido tem senha, o core **não inicia**: nada da pasta é lido até
+  você digitar a senha no aviso que aparece no topo (ou escolher outro perfil).
+- **Limite honesto:** a senha separa pessoas que usam a mesma conta do sistema dentro do Jarvis. Ela
+  **não criptografa** os arquivos, que continuam legíveis para quem usa a conta, e quem edita
+  `profiles.json` à mão pode remover a proteção. Para sigilo de verdade, use contas separadas no
+  sistema ou criptografia de disco.
+- **Esqueceu a senha:** não há recuperação pelo aplicativo. Remover o campo `lock` (ou
+  `main_lock`) de `profiles.json` com o Jarvis fechado tira a proteção; os dados não são afetados.
+
+## Trocar agora
+
+**Trocar agora…** (ou **Desbloquear…**, para o perfil escolhido na abertura) troca de identidade
+sem fechar o aplicativo:
+
+1. confere a senha do perfil de destino, se ele tiver;
+2. **encerra o core** do perfil atual e descarta as revisões e aprovações pendentes dele, inclusive
+   as guardadas pelo aplicativo;
+3. fecha as janelas extras de painéis, que mostravam dados do perfil anterior;
+4. inicia o core com a pasta do novo perfil e recarrega a janela principal.
+
+A escolha da próxima abertura não muda. Se o novo core não iniciar, nenhum perfil fica aberto e o
+erro aparece; tente de novo ou troque para outro. Com um core externo (`JARVIS_CORE_URL`) a troca é
+recusada, porque não mudaria os dados dele.
 
 ## Exportar
 
@@ -96,8 +130,8 @@ leva as credenciais).
   A escolha de um perfil sem pasta é recusada.
 - **Core externo (`JARVIS_CORE_URL`):** o painel avisa que a escolha não muda os dados
   dele, pois ele define a própria pasta.
-- Perfis separam dados dentro da mesma conta do sistema: não há senha, reconhecimento
-  de pessoa nem barreira contra outro processo da mesma conta. A identificação facial
+- Perfis separam dados dentro da mesma conta do sistema: a senha barra o acesso pelo
+  Jarvis, mas não é criptografia nem barreira contra outro processo da mesma conta. A identificação facial
   não escolhe perfil.
 - Remover a pasta de um perfil à mão **não** apaga os segredos dele no cofre do sistema;
   use **Excluir…**.
@@ -110,6 +144,11 @@ estado em exclusão, conclusão repetida, compatibilidade com catálogos antigos
 simbólico), testes Python da limpeza do cofre com cofre falso (nomes de cada família,
 nada de outros perfis, idempotência, cofre recusando ou mentindo, listagem impossível)
 e testes Python da exportação (conteúdo, ausência de segredos, destino proibido, sem sobrescrita, falha sem
-arquivo parcial, perfil só lido, worker) e verificação de compilação do comando. Não foi validada a troca real de pasta com o aplicativo nem o
-cofre do sistema real (Windows Credential Manager, Keychain, Secret Service): a limpeza só
-foi exercitada com um cofre em memória.
+arquivo parcial, perfil só lido, worker) e verificação de compilação do comando. Fase 13b: testes
+Rust da proteção no catálogo (só hash válido aceito, Principal e demais perfis, remoção, catálogo
+antigo sem o campo, hash editado à mão recusado na abertura, perfil que pode ser aberto agora) e
+testes Python do `profile_auth` (sal novo a cada senha, senha errada e variações recusadas, senha
+fraca ou com controles, hash adulterado, formato exato do pedido e processo isolado que nunca
+devolve a senha). Não foi validada a troca real de pasta com o aplicativo, a troca em execução na
+interface nativa nem o cofre do sistema real (Windows Credential Manager, Keychain, Secret
+Service): a limpeza só foi exercitada com um cofre em memória.

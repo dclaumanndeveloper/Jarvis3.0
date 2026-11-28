@@ -99,3 +99,5 @@ export const getSpeechStatus = () => invoke<{ ready: boolean; detail: string }>(
 export const speakText = (text: string) => invoke<void>("speak_text", { text });
 export const setGlobalPushToTalk = (enabled: boolean) => invoke<void>("global_ptt", { enabled });
 export const profiles = <T,>(action: string, parameters: object = {}) => invoke<T>("profiles", { action, parameters });
+/** Opens another profile now (or unlocks the one chosen at opening); the core restarts on its folder. */
+export const switchProfile = <T,>(id: string, password?: string) => invoke<T>("switch_profile", { id, password: password || null });

@@ -10,7 +10,7 @@ import zipfile
 class BackupError(ValueError): pass
 
 class LocalBackupService:
-    _ROOTS = ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines", "project-notebook.json", "meetings", "productivity.json", "memory-snapshots", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "reviewed-agents.json", "semantic.sqlite3", "agenda.json", "vision.json", "web-research.json", "page-monitors.json", "page-monitor-schedules.json", "external-calendars.json", "ai-providers.json", "command-routines.json")
+    _ROOTS = ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines", "project-notebook.json", "meetings", "productivity.json", "memory-snapshots", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "reviewed-agents.json", "semantic.sqlite3", "agenda.json", "vision.json", "web-research.json", "page-monitors.json", "page-monitor-schedules.json", "external-calendars.json", "ai-providers.json", "command-routines.json", "legacy-import.json")
 
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = Path(data_dir)
@@ -44,6 +44,7 @@ class LocalBackupService:
         with zipfile.ZipFile(source) as archive:
             try: manifest = json.loads(archive.read("manifest.json"))
             except (KeyError, json.JSONDecodeError) as exc: raise BackupError("Backup inválido.") from exc
+            if isinstance(manifest, dict) and manifest.get("schema_version") == 1 and "files" in manifest: raise BackupError("Este é um backup do Jarvis 2.0: use Importar do Jarvis 2.0, em Sistema.")
             if not isinstance(manifest, dict) or manifest.get("format") != "jarvis3-backup" or manifest.get("version") != 1: raise BackupError("Formato de backup incompatível.")
             files = [name for name in archive.namelist() if not name.endswith("/")]
             if any(not self._allowed(name) for name in files): raise BackupError("Backup contém caminhos não permitidos.")
@@ -70,7 +71,7 @@ class LocalBackupService:
     def _allowed(name: str) -> bool:
         if name == "ai-providers.json": return True
         parts = Path(name).parts
-        return name in {"manifest.json", "runtime.sqlite3", "memory.sqlite3", "project-notebook.json", "productivity.json", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "reviewed-agents.json", "semantic.sqlite3", "agenda.json", "vision.json", "web-research.json", "page-monitors.json", "page-monitor-schedules.json", "external-calendars.json", "command-routines.json"} or bool(parts and parts[0] in {"notes", "tasks", "routines", "meetings", "memory-snapshots"} and ".." not in parts and not Path(name).is_absolute())
+        return name in {"manifest.json", "runtime.sqlite3", "memory.sqlite3", "project-notebook.json", "productivity.json", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "reviewed-agents.json", "semantic.sqlite3", "agenda.json", "vision.json", "web-research.json", "page-monitors.json", "page-monitor-schedules.json", "external-calendars.json", "command-routines.json", "legacy-import.json"} or bool(parts and parts[0] in {"notes", "tasks", "routines", "meetings", "memory-snapshots"} and ".." not in parts and not Path(name).is_absolute())
 
     @staticmethod
     def _source(source: Path) -> Path:

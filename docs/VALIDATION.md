@@ -106,6 +106,12 @@ ambiente de desenvolvimento em nuvem. Veja [EARTH_PANEL.md](EARTH_PANEL.md).
   trocado); baixe a voz Piper pelo instalador de modelos; aprove um plugin de teste que tenta ler, escrever, abrir
   rede e iniciar programas e confira que tudo é negado e que o resultado lista `job_object`.
 
+- **Dados e perfis** ([LEGACY_IMPORT.md](LEGACY_IMPORT.md), [PROFILES.md](PROFILES.md#senha)): com o Jarvis 2.0
+  fechado, importe `%APPDATA%\Jarvis2.0` num projeto de teste, confira as contagens da revisão contra o 2.0 e
+  repita para ver que nada duplica; importe também um backup ZIP do 2.0; defina senha num perfil de teste,
+  feche e abra o Jarvis e confirme que nada carrega antes da senha; use *Trocar agora* entre dois perfis e
+  confira que as notas de um não aparecem no outro e que uma aprovação pendente some na troca.
+
 ### 5. Contas externas (use contas de teste)
 
 - **Telegram**: crie um bot de teste, cadastre o token e envie a mensagem de teste ([TELEGRAM.md](TELEGRAM.md)).
