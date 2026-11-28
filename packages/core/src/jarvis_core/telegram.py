@@ -36,7 +36,10 @@ ACTIONS = (
     "add_group",
     "send_group",
     "send_text",
+    "delete_sent",
 )
+DELETE_WINDOW = 47 * 3600  # the Bot API lets a bot delete its own messages for 48 h
+MAX_SENT = 20
 MAX_MESSAGES_HELD = 50
 MESSAGE_TTL = 1800.0  # received text is forgotten after 30 minutes
 KIND_LABELS = {
@@ -207,6 +210,7 @@ class Telegram:
         self._diagnosis = None  # RAM only: the last channel check, never persisted
         self._clock = clock
         self._messages, self._offset, self._ignored = [], None, 0  # RAM only, untrusted text
+        self._sent = []  # RAM only (phase 16.3): messages this session sent, to undo within 48 h
         options = {}
         if auto_poll is not None:
             options["poll"] = auto_poll
@@ -241,7 +245,21 @@ class Telegram:
             "diagnosis": deepcopy(self._diagnosis),
             "messages": self._visible_messages(),
             "messages_ignored": self._ignored,
+            "sent": self._sent_listing(),
         }
+
+    def _sent_listing(self):
+        now = self._clock()
+        return [
+            {
+                "key": item["key"],
+                "label": item["label"],
+                "preview": item["preview"],
+                "minutes": int((now - item["at"]) // 60),
+                "can_delete": now - item["at"] < DELETE_WINDOW,
+            }
+            for item in reversed(self._sent)
+        ]
 
     def _visible_messages(self):
         """Received text is untrusted data held for a short time; it is never an instruction."""
@@ -450,6 +468,20 @@ class Telegram:
                 effect="O texto acima sai deste computador para o Telegram e fica no chat "
                 "configurado. Envio único, sem repetição automática.",
             )
+        elif action == "delete_sent":
+            sent = next((item for item in self._sent if item["key"] == payload.get("key")), None)
+            if sent is None:
+                raise ValueError("Mensagem não encontrada entre as enviadas nesta sessão.")
+            if self._clock() - sent["at"] >= DELETE_WINDOW:
+                raise ValueError("Passaram 48 horas; o Telegram não deixa mais o bot apagar esta mensagem.")
+            request.update(action="delete", message_id=sent["message_id"], chat_id=sent["chat_id"])
+            preview.update(
+                text=sent["preview"],
+                target=sent["label"],
+                key=sent["key"],
+                effect=f"ATENÇÃO — APAGA PARA TODOS esta mensagem em {sent['label']}. Quem já leu pode "
+                "ter visto; apagar não desfaz uma notificação já entregue. Uma tentativa, sem repetição.",
+            )
         elif action == "disconnect":
             request.update(action="forget")
             preview.update(effect="Remove token e chat do cofre deste projeto. Não apaga mensagens.")
@@ -477,6 +509,7 @@ class Telegram:
             "request": request,
             "action": action,
             "hash": signature,
+            "preview": preview,
             "expires": time.monotonic() + 300,
             "meta": {
                 key: preview["file"][key] for key in ("size", "sha256")
@@ -554,6 +587,7 @@ class Telegram:
             "add_group": "acrescentar um grupo à lista local de destinos (nada é enviado)",
             "send_group": "ENVIAR A MENSAGEM REVISADA A UM GRUPO (todos os membros veem)",
             "send_text": "enviar a mensagem revisada ao chat configurado",
+            "delete_sent": "APAGAR PARA TODOS uma mensagem que o bot enviou nesta sessão",
         }
         return (
             f"Telegram revisado: {labels[self._draft(parameters)['action']]}. "
@@ -574,11 +608,13 @@ class Telegram:
         """Restore/switch: drop reviews and end any grant that referred to the old data."""
         self.discard()
         self._messages, self._offset, self._ignored, self._diagnosis = [], None, 0, None
+        self._sent = []
         self.auto.stop("dados do projeto restaurados")
 
     def close(self):
         self.discard()
         self._messages, self._offset, self._ignored = [], None, 0
+        self._sent = []
         self.auto.close()
 
     def drain_audit(self, record):
@@ -721,12 +757,23 @@ class Telegram:
                 "Envio automático em andamento; aguarde alguns segundos. Nada foi feito.",
                 skipped,
             )
+        target = item["request"].get("chat_id") if action == "send_group" else None
         try:
             result = self._worker(item["request"])
+            if action == "delete_sent":
+                if result.get("deleted") is not True:
+                    raise TelegramError(True)
+                self._sent = [entry for entry in self._sent if entry["key"] != item["preview"]["key"]]
+                return ExecutionReceipt(
+                    EffectState.CONFIRMED,
+                    f"Mensagem apagada no Telegram ({item['preview']['target']}).",
+                    {"state_verified": True, "kind": action},
+                )
             if action in {"connect", "disconnect"}:
                 self._remember(result)
                 self.auto.stop("conexão do bot alterada")
                 self._messages, self._offset, self._ignored = [], None, 0
+                self._sent = []
                 return ExecutionReceipt(
                     EffectState.CONFIRMED,
                     "Bot validado e conexão guardada no cofre do sistema."
@@ -739,6 +786,12 @@ class Telegram:
                 raise TelegramError(True)
             if action != "send_group":  # a group is not the configured chat
                 self._remember({"connected": True, "chat": result.get("chat")})
+            label = f"grupo “{item['preview'].get('group')}”" if action == "send_group" else "chat configurado"
+            text = item["preview"].get("text") or item["preview"].get("name") or "arquivo"
+            self._sent = (self._sent + [{
+                "key": secrets.token_hex(8), "message_id": identifier, "chat_id": target,
+                "label": label, "preview": " ".join(str(text).split())[:80], "at": self._clock(),
+            }])[-MAX_SENT:]
         except TelegramError as error:
             if not error.applied:
                 return ExecutionReceipt(

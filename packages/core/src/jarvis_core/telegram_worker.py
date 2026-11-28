@@ -82,6 +82,7 @@ def call(token, method, payload, *, opener=None):
         "getChatMember",
         "getWebhookInfo",
         "getUpdates",
+        "deleteMessage",
     }:
         raise ValueError("Método inválido.")
     request = Request(
@@ -109,6 +110,10 @@ def call(token, method, payload, *, opener=None):
     if not isinstance(value, dict) or value.get("ok") is not True:
         raise OSError("Telegram")
     result = value.get("result")
+    if method == "deleteMessage":
+        if result is not True:
+            raise OSError("Telegram")
+        return {"deleted": True}
     if not isinstance(result, list if listing else dict):
         raise OSError("Telegram")
     return result
@@ -367,6 +372,29 @@ def operate(value, *, vault=None, http=call, upload=send_document):
         if type(identifier) is not int or identifier <= 0:
             raise OSError("Telegram")
         return {"ok": True, "message_id": identifier, "chat": mask(chat_id)}
+    if action == "delete" and set(value) == {"workspace", "action", "message_id", "chat_id"}:
+        # Phase 16.3: delete one message the bot sent, in the configured chat or a listed group.
+        number, chat_id = value["message_id"], value["chat_id"]
+        if type(number) is not int or number <= 0:
+            raise ValueError("Pedido inválido.")
+        secret = load(vault or backend(), name)
+        if chat_id is None:
+            chat_id = secret["chat_id"]
+        else:
+            from pathlib import Path
+
+            from .telegram_groups import TelegramGroups
+
+            listed = {item["chat_id"] for item in TelegramGroups(Path(value["workspace"])).read()}
+            if not isinstance(chat_id, str) or chat_id not in listed:
+                raise ValueError("Pedido inválido.")
+        _STATE["applied"] = True
+        try:
+            http(secret["token"], "deleteMessage", {"chat_id": chat_id, "message_id": number})
+        except Refused:
+            _STATE["applied"] = False
+            raise
+        return {"ok": True, "deleted": True}
     if action == "send" and set(value) == {"workspace", "action", "text"}:
         if not valid_text(value["text"]):
             raise ValueError("Pedido inválido.")
