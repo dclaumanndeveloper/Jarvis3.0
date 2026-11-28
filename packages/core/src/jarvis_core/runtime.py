@@ -17,6 +17,10 @@ from .storage import InMemoryRuntimeStore, RuntimeStore
 from .storage import AuditEntry
 
 
+# Proposals the autonomy policy (docs/AUTONOMY.md) may release without a click.
+AUTONOMY_CAPABILITIES = frozenset({"commands", "telegram", "google_calendar", "outlook_calendar"})
+
+
 class ActionExecutor(Protocol):
     """Adaptador de uma capability que pode produzir efeitos externos."""
 
@@ -207,10 +211,10 @@ class CoreRuntime:
         proposal without a click: its level and group join the receipt's evidence, so the
         permanent audit shows which runs happened on their own.
         """
-        if autonomy and request.proposal.capability != "commands":
-            # Only the Conversa route (capability "commands") may run a proposal on its own;
-            # a panel, a schedule or anything built from outside text keeps its click.
-            raise RuntimeError("Autonomia só vale para comandos da Conversa.")
+        if autonomy and request.proposal.capability not in AUTONOMY_CAPABILITIES:
+            # Only Conversa commands and the level 2 panels (Telegram, external calendars) may
+            # run on their own; any other panel, a schedule or outside text keeps its click.
+            raise RuntimeError("Autonomia não vale para esta capacidade.")
         if autonomy:
             level, group = autonomy.get("autonomy_level"), autonomy.get("autonomy_group")
             if level not in (1, 2) or not isinstance(group, str) or not group.isidentifier():

@@ -167,6 +167,8 @@ class LocalApiServer:
         self._app_update = app_update
         self._legacy_import = legacy_import
         self._autonomy = autonomy
+        # Panel approvals the autonomy policy released (level 2 groups): approval id -> decision.
+        self._auto_requests: dict[str, tuple] = {}
         self._window_capture = window_capture
         self._gguf = gguf
         self._llama_server = llama_server
@@ -384,6 +386,20 @@ class LocalApiServer:
             review["capability"], review["action"], sub if isinstance(sub, str) else None,
             origin=origin, undo=review.get("undo") is True,
         )
+
+    def _panel_autonomy(self, request, service):
+        """Telegram and external calendars panels: the level 2 groups may skip the click."""
+        if self._autonomy is None:
+            return None
+        try:
+            sub = service.review_action(request.proposal.parameters)
+        except (ValueError, KeyError, TypeError):
+            return None
+        decision = self._autonomy.decide(request.proposal.capability, request.proposal.action, sub if isinstance(sub, str) else None, origin="user")
+        if decision.auto:
+            self._auto_requests = {key: value for key, value in self._auto_requests.items() if key in self._note_requests}
+            self._auto_requests[request.approval_id] = (decision, sub)
+        return decision.public()
 
     def _autonomous_command(self, request, review, decision, result, routing):
         """Run a review the policy allowed, through the same runtime, receipt and audit."""
@@ -944,7 +960,7 @@ class LocalApiServer:
                     except (OSError, ValueError, TypeError, KeyError, RuntimeError, RecursionError, sqlite3.Error):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_calendar_review", "message": "Revisão indisponível. Confira conta, Client ID desktop, permissões, datas/fuso, limite e validade da consulta. Nenhuma repetição automática."})
                     outer._note_requests[request.approval_id] = request
-                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                    return self._json(HTTPStatus.CREATED, {**self._approval_payload(request), "autonomy": outer._panel_autonomy(request, service)})
                 if route.path in {"/v1/ai-providers/preview", "/v1/ai-providers/proposals", "/v1/ai-providers/discard", "/v1/ai-providers/cancel", "/v1/ai-providers/suggest-route"}:
                     payload = self._body()
                     if payload is None: return
@@ -1027,7 +1043,7 @@ class LocalApiServer:
                         message = str(error)[:300] if isinstance(error, ValueError) and not isinstance(error, (KeyError, RuntimeError)) else ""
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_review", "message": message or "Revisão de Telegram indisponível. Confira token, ID numérico do chat, cofre e validade de cinco minutos."})
                     outer._note_requests[request.approval_id] = request
-                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                    return self._json(HTTPStatus.CREATED, {**self._approval_payload(request), "autonomy": outer._panel_autonomy(request, service)})
                 spec = reviewed_post(route.path)
                 if spec is not None:
                     return self._reviewed(spec, route.path)
@@ -1732,6 +1748,13 @@ class LocalApiServer:
                     return self._json(HTTPStatus.CONFLICT, {"error": "use_conversation_confirmation"})
                 if request is None or not isinstance(token, str) or not compare_digest(token, request.token):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
+                released = outer._auto_requests.pop(approval_id, None)
+                if released is not None and (outer._autonomy is None or not outer._autonomy.still_allows(released[0])):
+                    # Parar or the group was switched off between the review and this run.
+                    outer._note_requests.pop(approval_id, None)
+                    try: outer._runtime.cancel_request(request)
+                    except (ValueError, OSError, sqlite3.Error): pass
+                    return self._json(HTTPStatus.CONFLICT, {"error": "autonomy_changed", "message": "A autonomia mudou antes de executar; nada foi feito. Prepare de novo e confirme."})
                 panel_undo = outer._commands is not None and request.proposal.capability in {"notes", "tasks"}
                 snapshot = self._panel_snapshot(request.proposal) if panel_undo else None
                 panel_change = outer._commands is not None and request.proposal.capability in PANEL_CLEARING
@@ -1739,10 +1762,13 @@ class LocalApiServer:
                 try:
                     if request.proposal.capability == "semantic" and request.proposal.action in {"build", "query"} and outer._memory and outer._notes and outer._tasks:
                         outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
-                    receipt = outer._runtime.confirm_and_execute(request)
+                    mark = None if released is None else {"autonomy_level": released[0].level, "autonomy_group": released[0].group}
+                    receipt = outer._runtime.confirm_and_execute(request, autonomy=mark)
                 except (ValueError, RuntimeError, MemoryError, OSError, sqlite3.Error):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
                 outer._note_requests.pop(approval_id, None)
+                if released is not None:
+                    outer._autonomy.record(released[0], request.proposal.capability, released[1], str(receipt.state), receipt.message)
                 if panel_undo:
                     # The panel action joins the RAM undo list; undoing is a new reviewed proposal in Conversa.
                     try: outer._commands.record_panel_action(request.proposal, receipt, snapshot)

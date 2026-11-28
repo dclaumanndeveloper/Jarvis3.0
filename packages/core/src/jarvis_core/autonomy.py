@@ -298,6 +298,15 @@ class Autonomy:
             self._uses[group].append(now)
             return Decision(True, level, group, "allowed")
 
+    def still_allows(self, decision: Decision) -> bool:
+        """Right before a panel run: Parar, or a group switched off since the decision, wins."""
+        if not decision.auto or decision.group is None:
+            return False
+        with self._lock:
+            if not self._state["enabled"]:
+                return False
+            return decision.level == 1 or self._state["groups"].get(decision.group, False)
+
     # -- escrita --------------------------------------------------------------------
     def record(
         self, decision: Decision, capability: str, action: str, state: str, summary: str

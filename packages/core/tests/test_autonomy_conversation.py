@@ -94,7 +94,7 @@ class ConversationAutonomyTests(OfflineCase):
         status, history = self.request("/v1/history?days=1&zone=UTC&origin=autonomy")
         self.assertEqual(status, 200, history)
         self.assertEqual([item["origin"] for item in history["entries"]], ["autonomy"])
-        self.assertEqual(history["entries"][0]["origin_label"], "Conversa, sozinho")
+        self.assertEqual(history["entries"][0]["origin_label"], "Sozinho (autonomia)")
         ledger = self.autonomy.snapshot()["ledger"]
         self.assertEqual(
             [(item["capability"], item["action"]) for item in ledger], [("notes", "create")]

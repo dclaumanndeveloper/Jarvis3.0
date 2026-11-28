@@ -554,9 +554,20 @@ async fn confirm_note(state: State<'_, AppState>, approval_id: String) -> Result
     let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
     let response = client.client.post(endpoint(&client, &format!("/v1/note-proposals/{approval_id}/confirm"))?)
         .bearer_auth(&client.token).json(&serde_json::json!({ "token": token })).send().await
-        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "Aprovação recusada pelo core.")?;
+        .map_err(|_| "Core local indisponível.")?;
+    if response.status() == reqwest::StatusCode::CONFLICT {
+        // docs/AUTONOMY.md: Parar or a group switched off before a released panel run; nothing ran.
+        let body: serde_json::Value = response.json().await.unwrap_or_default();
+        if body.get("error").and_then(|value| value.as_str()) == Some("autonomy_changed") {
+            return Err(AUTONOMY_CHANGED.into());
+        }
+        return Err("Aprovação recusada pelo core.".into());
+    }
+    let response = response.error_for_status().map_err(|_| "Aprovação recusada pelo core.")?;
     response.json().await.map_err(|_| "Resposta inválida do core local.".into())
 }
+
+const AUTONOMY_CHANGED: &str = "A autonomia mudou antes de executar; nada foi feito. Prepare de novo e confirme.";
 
 #[tauri::command]
 async fn list_notes(state: State<'_, AppState>) -> Result<Vec<NoteListItem>, String> {
@@ -605,6 +616,19 @@ async fn task_proposal(state: State<'_, AppState>, path: &str, body: serde_json:
     state.note_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?
         .insert(wire.approval_id.clone(), NoteApproval { token: wire.token });
     Ok(NoteProposal { approval_id: wire.approval_id, proposal_id: wire.proposal.id, summary: wire.proposal.summary })
+}
+
+/// Like `task_proposal`, plus what the autonomy policy decided (docs/AUTONOMY.md). The token stays here.
+async fn task_proposal_with_autonomy(state: State<'_, AppState>, path: &str, body: serde_json::Value) -> Result<serde_json::Value, String> {
+    let client = state.core.lock().map_err(|_| "Estado do core indisponível.")?.clone().ok_or("Core local não está configurado.")?;
+    let response = client.client.post(endpoint(&client, path)?).bearer_auth(&client.token).json(&body).send().await
+        .map_err(|_| "Core local indisponível.")?.error_for_status().map_err(|_| "O core recusou a tarefa.")?;
+    let mut payload = response.json::<serde_json::Value>().await.map_err(|_| "Resposta inválida do core local.")?;
+    let autonomy = payload.get_mut("autonomy").map(serde_json::Value::take).filter(|value| value.is_object());
+    let wire: NoteApprovalWire = serde_json::from_value(payload).map_err(|_| "Resposta inválida do core local.")?;
+    state.note_approvals.lock().map_err(|_| "Estado de aprovação indisponível.")?
+        .insert(wire.approval_id.clone(), NoteApproval { token: wire.token });
+    Ok(serde_json::json!({"approval_id": wire.approval_id, "proposal_id": wire.proposal.id, "summary": wire.proposal.summary, "autonomy": autonomy}))
 }
 
 #[tauri::command]

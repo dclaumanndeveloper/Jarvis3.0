@@ -574,6 +574,10 @@ class Telegram:
             raise ValueError("Revisão expirada, descartada ou alterada.")
         return item
 
+    def review_action(self, parameters):
+        """The reviewed operation (``send_text``...), for the autonomy policy."""
+        return self._draft(parameters)["action"]
+
     def summary(self, parameters):
         labels = {
             "connect": "validar o bot e guardar a conexão no cofre",

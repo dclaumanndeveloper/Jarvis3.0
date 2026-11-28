@@ -13,7 +13,7 @@ type Report = {
 type Undo = { entries: { label: string; minutes_left: number; origin: string }[]; ttl_minutes: number; depth: number };
 
 const outcomes: [string, string][] = [["all", "Todos"], ["confirmed", "Confirmadas"], ["failed", "Não concluídas"], ["uncertain", "Incertas"], ["dispatched", "Iniciadas"]];
-const origins: [string, string][] = [["all", "Todas"], ["conversation", "Conversa"], ["autonomy", "Conversa, sozinho"], ["panel", "Painéis"], ["automatic", "Automático"]];
+const origins: [string, string][] = [["all", "Todas"], ["conversation", "Conversa"], ["autonomy", "Sozinho (autonomia)"], ["panel", "Painéis"], ["automatic", "Automático"]];
 
 export function ExecutionHistory() {
   const [days, setDays] = useState(7), [outcome, setOutcome] = useState("all"), [origin, setOrigin] = useState("all");

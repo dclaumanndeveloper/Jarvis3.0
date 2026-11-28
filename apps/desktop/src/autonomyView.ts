@@ -57,3 +57,7 @@ export function draftOrigin(current: DraftOrigin, nextText: string, copiedFromOu
   if (copiedFromOutside) return "external";
   return nextText.trim() === "" ? "user" : current;
 }
+
+// Same words as the Tauri layer: a released panel run was stopped before anything happened.
+export const AUTONOMY_CHANGED = "A autonomia mudou antes de executar; nada foi feito. Prepare de novo e confirme.";
+export const autonomyChanged = (error: unknown) => String(error).includes(AUTONOMY_CHANGED);

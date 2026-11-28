@@ -45,3 +45,10 @@ test('a draft copied from outside stays external until the box is emptied', asyn
   assert.equal(draftOrigin('external', '   '), 'user');
   assert.equal(draftOrigin('external', ''), 'user');
 });
+
+test('only the Tauri message for a stopped panel run counts as nothing done', async () => {
+  const { AUTONOMY_CHANGED, autonomyChanged } = await import('../src/autonomyView.ts');
+  assert.equal(autonomyChanged(AUTONOMY_CHANGED), true);
+  assert.equal(autonomyChanged(new Error('Aprovação recusada pelo core.')), false);
+  assert.equal(autonomyChanged('Core local indisponível.'), false);
+});
