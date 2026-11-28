@@ -466,6 +466,9 @@ class WebResearch:
                 "hash": signature,
                 "expires": time.monotonic() + 300,
             }
+            from .prompt_injection import inspect_untrusted_text
+
+            joined_sources = "\n\n".join(str(src.get("text", "")) for src in sources)
             preview = {
                 "request_id": identifier,
                 "payload_hash": signature,
@@ -478,6 +481,7 @@ class WebResearch:
                 "cloud": engine == "cloud",
                 "profile_name": config["name"] if engine != "ollama" else None,
                 "identity": identity,
+                "injection_scan": inspect_untrusted_text(joined_sources, source="web_research"),
                 "expires_in": 300,
             }
             if engine == "cloud":

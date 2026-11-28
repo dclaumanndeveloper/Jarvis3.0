@@ -270,10 +270,16 @@ class AIProviders:
                         "Texto combinado da Etapa 2 excede 4.000 caracteres; "
                         "reduza o trecho ou a instrução."
                     )
+                from .prompt_injection import inspect_untrusted_text
+
                 request["text"] = text(framed)
                 request["mode"] = mode
                 request["source_label"] = source_label
-                preview.update(mode=mode, source_label=source_label)
+                preview.update(
+                    mode=mode,
+                    source_label=source_label,
+                    injection_scan=inspect_untrusted_text(raw_source, source="ai_compose"),
+                )
             else:
                 request["text"] = text(payload.get("text")) if action == "chat" else TEST_TEXT
             from .secret_scanner import mask_secrets, scan_secrets
