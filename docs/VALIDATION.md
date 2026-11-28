@@ -96,6 +96,10 @@ ambiente de desenvolvimento em nuvem. Veja [EARTH_PANEL.md](EARTH_PANEL.md).
   tempo, conferindo que a luz da câmera apaga na hora; repita com uma tela compartilhada. Capture a janela
   ativa com outro aplicativo na frente (e com o Jarvis na frente, que deve ser recusado). Cadastre seu rosto
   com consentimento, compare, peça para outra pessoa (com consentimento) comparar, e apague tudo.
+- **Cognição como indicadores** ([SELF_REPORT.md](SELF_REPORT.md#indicadores-de-cognição-como-heurística-de-uso-fase-11)):
+  depois de usar notas, tarefas e agenda em sequência, consulte Visão geral → Estado e autoconhecimento e
+  confira o índice de integração e a conta mostrada; envie `estado operacional` e `reflexões` na Conversa e
+  confira que cada frase mostra a regra e que nenhuma afirma sentimento.
 
 ### 5. Contas externas (use contas de teste)
 

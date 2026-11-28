@@ -140,7 +140,7 @@ class CoreRuntime:
         days, zone = self_report.window(days), self_report.zone_of(zone_name)
         now = now or datetime.now(timezone.utc)
         rows = self._store.activity_rows((now - timedelta(days=days)).isoformat())
-        result = self_report.report(rows, now, days, zone)
+        result = self_report.report(rows, now, days, zone, self.observability.report())
         result["latency"] = self._latency.report()
         return result
 

@@ -24,6 +24,13 @@ SHOWN = 0.1
 MIN_SAMPLE = 5       # fewer attempts than this is "too early to say"
 GOOD, BAD = 0.7, 0.5  # lower bound to call it reliable, upper bound to call it a problem
 STATES = ("curiosidade", "satisfação", "frustração", "entusiasmo", "preocupação")
+STATE_RULE = {
+    "curiosidade": "+0,20 na primeira vez que um tipo de ação aparece",
+    "satisfação": "+0,15 a cada ação confirmada",
+    "frustração": "+0,25 a cada ação que falhou",
+    "entusiasmo": "+0,20 a cada sucesso a partir do terceiro seguido",
+    "preocupação": "+0,25 a cada resultado incerto",
+}
 STATE_WHY = {
     "curiosidade": "tipos de ação que apareceram pela primeira vez na janela",
     "satisfação": "ações confirmadas com resultado verificado",
@@ -88,7 +95,13 @@ def _functional_state(done):
                 levels["preocupação"] = min(1.0, levels["preocupação"] + 0.25 + DECAY)
                 counts["preocupação"] += 1
     shown = [
-        {"name": name, "level": round(levels[name], 2), "why": f"{counts[name]} ocorrência(s): {STATE_WHY[name]}."}
+        {
+            "name": name, "level": round(levels[name], 2), "why": f"{counts[name]} ocorrência(s): {STATE_WHY[name]}.",
+            "formula": (
+                f"Começa em 0; cada ação recente tira {DECAY:.2f} de todos os indicadores e {STATE_RULE[name]} "
+                "(teto 1,00). Recalculado do zero a cada consulta, nunca guardado."
+            ),
+        }
         for name in sorted(STATES, key=lambda item: (-levels[item], item)) if levels[name] > SHOWN
     ]
     hint = ""
@@ -99,7 +112,7 @@ def _functional_state(done):
     return {"states": shown, "dominant": shown[0]["name"] if shown else "neutro", "tone_hint": hint}
 
 
-def report(rows, now, days, zone):
+def report(rows, now, days, zone, observability=None):
     start = now - timedelta(days=days)
     done = []
     for row in rows:
@@ -146,7 +159,10 @@ def report(rows, now, days, zone):
             "Tenho pouca experiência com " + ", ".join(item["label"] for item in weak[:3]) + ": prefira conferir o resultado dessas ações."
         )
     state = _functional_state(done)
+    from . import cognition
+
     return {
+        "cognition": cognition.report(done, now, zone, days, observability),
         "window": {"days": days, "from": start.isoformat(), "to": now.isoformat(), "zone": str(zone), "confirmed_events": len(done)},
         "statement": STATEMENT,
         "functional_state": {
