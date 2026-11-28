@@ -123,6 +123,18 @@ REVIEWED = (
         extras=(("suggest-plugins", "suggest_plugins", "goal"),),
     ),
 )
+REVIEWED = (
+    *REVIEWED,
+    ReviewedRoutes(
+        "face_identity",
+        "_face_identity",
+        "Revisões da identificação facial descartadas. Nenhum modelo facial foi alterado.",
+        "Operação de identificação facial revisada",
+        "Revisão da identificação facial indisponível ou expirada.",
+        default_action="enroll",
+        extras=(("identify", "identify", "descriptor"),),
+    ),
+)
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 
 

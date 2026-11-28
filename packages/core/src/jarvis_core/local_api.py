@@ -113,7 +113,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, agents=None, proactive=None, learning=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -159,6 +159,8 @@ class LocalApiServer:
         self._plugins = plugins
         self._geo = geo
         self._identity = identity
+        self._face_identity = face_identity
+        self._window_capture = window_capture
         self._gguf = gguf
         self._llama_server = llama_server
         self._screen_time = screen_time
@@ -942,6 +944,16 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_research_action", "message": "Revisão inválida/indisponível. Confira fontes lidas (não trechos de busca), seleção até três, pergunta, perfil ou modelo de IA, HTTPS público e validade de cinco minutos."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path == "/v1/vision/window-capture":
+                    payload = self._body()
+                    if payload is None: return
+                    if outer._window_capture is None or not outer._window_capture.available():
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "window_capture_unavailable", "message": "A captura automática da janela ativa só existe no Windows."})
+                    try:
+                        return self._json(HTTPStatus.OK, outer._window_capture.capture())
+                    except (ValueError, OSError) as error:
+                        message = str(error)[:300] if isinstance(error, ValueError) else ""
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "window_capture_failed", "message": message or "Não foi possível capturar a janela ativa."})
                 if route.path in {"/v1/vision/preview", "/v1/vision/proposals", "/v1/vision/models", "/v1/vision/discard"}:
                     payload = self._body()
                     if payload is None: return

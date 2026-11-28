@@ -204,7 +204,7 @@ class LocalVision:
             not isinstance(prompt, str)
             or not prompt.strip()
             or len(prompt) > 2000
-            or source not in {"file", "camera", "screen"}
+            or source not in {"file", "camera", "screen", "window"}
         ):
             raise ValueError("Escolha a origem e uma pergunta de até 2.000 caracteres.")
         image = validate_png(png)

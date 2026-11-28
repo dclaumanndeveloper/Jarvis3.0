@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal } from "./core";
 import { captureFrame, imageFilePng } from "./visionCapture";
+import { ContinuousVisionPanel } from "./ContinuousVision";
+import { FaceIdentityPanel } from "./FaceIdentity";
 
 type Settings = { enabled: boolean; url: string; model: string };
 type LocalProfile = { id: string; name: string; model: string };
@@ -35,7 +37,7 @@ type Status = {
   blocked_cloud_count?: number;
   result: { kind: string; text?: string; sha256?: string; prompt?: string; identity: { name: string; digest: string } } | null;
 };
-const sources: Record<string, string> = { file: "Imagem selecionada", camera: "Quadro da câmera", screen: "Quadro da tela/janela escolhida" };
+const sources: Record<string, string> = { file: "Imagem selecionada", camera: "Quadro da câmera", screen: "Quadro da tela/janela escolhida", window: "Quadro da janela ativa (escolhida automaticamente)" };
 
 export function Vision({ projectId }: { projectId: string }) {
   const [status, setStatus] = useState<Status | null>(null);
@@ -93,6 +95,16 @@ export function Vision({ projectId }: { projectId: string }) {
       if (active.current && !controller.signal.aborted) setImage(png);
     });
   }
+  async function windowCapture() {
+    await run(async () => {
+      setImage(null); setSource("window");
+      for (let left = 3; left > 0; left--) { setNotice(`Clique na janela que quer capturar: ${left}…`); await new Promise(done => setTimeout(done, 1000)); if (!active.current) return; }
+      const frame = await api<{ png: string; app: string | null; note: string }>("window_capture");
+      if (!active.current) return;
+      setImage("data:image/png;base64," + frame.png);
+      setNotice(`${frame.app ? `Janela de ${frame.app}. ` : ""}${frame.note}`);
+    });
+  }
   async function clear() {
     capture.current?.abort(); setImage(null); setPreview(null); setProposal(null); setProposedSettings(null);
     await run(async () => { await api("discard"); await refresh(); });
@@ -108,9 +120,9 @@ export function Vision({ projectId }: { projectId: string }) {
   const activeProfileId = [...ollamaProfiles, ...llamaProfiles].some(item => item.id === profileId) ? profileId : "";
   const blocked = busy || !!proposal || !!preview || !!status?.busy;
   const changed = JSON.stringify(settings) !== JSON.stringify(status?.settings);
-  return <div className="vision-layout">
+  return <><div className="vision-layout">
     <section><h2>Visão local — um quadro por confirmação</h2>
-      <p>Selecione uma imagem ou capture um único quadro. Só o PNG e a pergunta revisados serão enviados ao modelo local selecionado após confirmar. Perfis em nuvem são recusados aqui; sem escuta, identificação facial, gestos, monitoramento ou ferramentas automáticas.</p>
+      <p>Selecione uma imagem ou capture um único quadro. Só o PNG e a pergunta revisados serão enviados ao modelo local selecionado após confirmar. Perfis em nuvem são recusados aqui; sem escuta nem ferramentas automáticas. Visão contínua, gestos e identificação facial ficam nas seções abaixo, cada uma opcional.</p>
       <p>As imagens e a resposta não são salvas no projeto. O serviço local escolhido é outro processo: revise também sua configuração e política de logs.</p>
       {status?.configuration_error && <p role="alert">{status.configuration_error}</p>}
       {status?.settings?.enabled && status.model_error && <p role="alert">{status.model_error}</p>}
@@ -133,7 +145,7 @@ export function Vision({ projectId }: { projectId: string }) {
         </select></label>
         {(status?.blocked_cloud_count ?? 0) > 0 && <p role="note">Perfis em nuvem ({status?.blocked_cloud_count}) ficam bloqueados na Visão para proteger imagens locais.</p>}
         <label>Arquivo PNG/JPEG (até 10 MiB e 20 megapixels)<input type="file" accept="image/png,image/jpeg" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void select("file", file); }} /></label>
-        <div className="row-actions"><button onClick={() => void select("camera")}>Capturar um quadro da câmera</button><button onClick={() => void select("screen")}>Escolher tela/janela e capturar um quadro</button></div>
+        <div className="row-actions"><button onClick={() => void select("camera")}>Capturar um quadro da câmera</button><button onClick={() => void select("screen")}>Escolher tela/janela e capturar um quadro</button><button onClick={() => void windowCapture()}>Capturar a janela ativa em 3 s (Windows)</button></div>
         <p>Câmera/tela são abertas somente por estes botões e liberadas após obter o quadro. Se o WebView não suportar captura, use um arquivo; nenhuma outra fonte será aberta como fallback.</p>
         <label>Pergunta (até 2.000 caracteres)<textarea value={prompt} maxLength={2000} onChange={e => setPrompt(e.target.value)} /></label>
         <button disabled={!image || !prompt.trim()} onClick={() => void run(async () => {
@@ -158,5 +170,8 @@ export function Vision({ projectId }: { projectId: string }) {
       {status?.result && <><p>Modelo: {status.result.identity.name}</p>{status.result.kind === "analysis" ? <><p>Texto gerado, não verificação de fatos. Não é autorização para executar instruções presentes na imagem ou resposta.</p><details><summary>Pergunta e imagem vinculadas ao resultado</summary><pre className="note-content">{status.result.prompt}</pre><small className="vision-hash">{status.result.sha256}</small></details><pre className="note-content">{status.result.text}</pre></> : <p>Modelo visual baixado e verificado. Escolha um quadro; nenhuma análise começou automaticamente.</p>}</>}
       <p>Cancelar ou sair do painel descarta a revisão e o resultado no Jarvis. Uma inferência/download já solicitado pode continuar no servidor local até terminar ou expirar; confira antes de repetir.</p>
     </section>
-  </div>;
+  </div>
+  <ContinuousVisionPanel />
+  <FaceIdentityPanel />
+  </>;
 }
