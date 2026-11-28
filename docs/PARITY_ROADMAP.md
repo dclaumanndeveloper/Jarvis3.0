@@ -85,10 +85,11 @@ por PR:
 | 16.3 | Telegram: desfazer um envio apagando a mensagem do bot (até 48 h) | Feito no código e nos testes offline; falta bot real |
 | 16.4 | Temporizador com contagem regressiva visível, som e aviso | Feito no código e nos testes offline; falta interface nativa |
 | 16.5 | YouTube: escolher um vídeo da busca e abrir aquele vídeo | Feito no código e nos testes offline; falta Windows |
+| 16.6 | Criptografar os arquivos do perfil com a senha, com conferência antes de apagar e volta atrás | Feito no código e nos testes offline; falta Windows |
 
 Fora por não depender de código: webhooks de calendário (exigem servidor público), Brasil no painel geoespacial (sem API
 oficial), chave de assinatura das atualizações (do dono), Edge TTS (decisão), treino contínuo (sem sensores).
-Aguarda decisão do dono: criptografar os arquivos do perfil com a senha.
+A criptografia dos arquivos do perfil virou o item 16.6, por decisão do dono.
 
 ## O que ainda precisa de decisão ou de você
 

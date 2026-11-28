@@ -191,6 +191,13 @@ interface nativa:
   o aviso "terminou" e os três bipes; desmarque o som e repita; cancele um temporizador e veja que some sem aviso.
 - **16.5 Vídeo do YouTube:** no Windows, escreva `tocar o vídeo` seguido de um link do YouTube com `&t=` ou `&list=`,
   confirme e veja que o navegador abre só aquele vídeo, sem o tempo nem a lista.
+- **16.6 Criptografia do perfil:** antes, exporte o perfil de teste (Exportar…) como garantia. Num perfil **de teste**
+  com senha e alguns projetos e notas, use Criptografar arquivos… com ele fechado e confira que a pasta
+  `profiles\<id>` fica só com `.jarvis-vault` (e `models`, se houver). Troque para ele, confira que tudo voltou,
+  crie uma nota, troque de volta e confira de novo a pasta. Feche o Jarvis com o perfil aberto e veja que ele é
+  criptografado ao sair. Encerre o Jarvis pelo Gerenciador de Tarefas com o perfil aberto e confira o aviso "aberto sem
+  criptografia" e a abertura seguinte. Troque a senha e abra com a nova. Por fim, Desativar criptografia… e confira
+  que a pasta voltou igual. Só depois considere usar no Principal.
 
 ## Limites desta validação
 
