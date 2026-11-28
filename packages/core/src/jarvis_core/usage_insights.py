@@ -35,6 +35,16 @@ LABELS = {
     "developer:edit_generate": "pedir uma edição ao modelo",
     "developer:run_tests": "rodar testes",
     "telegram:send": "enviar ao Telegram",
+    "tasks:progress": "alterar o progresso de uma tarefa",
+    "routines:create": "criar rotina de tarefas",
+    "routines:delete": "excluir rotina de tarefas",
+    "routines:schedule": "agendar rotina de tarefas",
+    "productivity:inbox_resolve": "resolver item da caixa de entrada",
+    "productivity:inbox_add": "adicionar item à caixa de entrada",
+    "command_routines:save_routine": "salvar rotina de comandos",
+    "command_routines:delete_routine": "excluir rotina de comandos",
+    "command_routines:save_rule": "criar regra de sugestão",
+    "command_routines:delete_rule": "excluir regra de sugestão",
 }
 WEEKDAY_HABIT = (
     "às segundas-feiras", "às terças-feiras", "às quartas-feiras", "às quintas-feiras",

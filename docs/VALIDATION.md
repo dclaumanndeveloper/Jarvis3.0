@@ -82,6 +82,12 @@ ambiente de desenvolvimento em nuvem. Veja [EARTH_PANEL.md](EARTH_PANEL.md).
   o monitor operacional de logs em Início (verificando ausência de texto pessoal) e uma sugestão de
   plugin em Sistema → Aprendizado proposto com confirmação separada antes da execução.
 
+- **Rotinas de comandos, regras e histórico** ([ROUTINES_AND_HISTORY.md](ROUTINES_AND_HISTORY.md)): na Conversa,
+  salve uma rotina, rode-a com `próximo passo` (confirme um passo e descarte outro), grave outra com
+  `gravar rotina`, crie uma regra para lembretes e confira a sugestão na caixa de entrada; crie e exclua uma
+  nota pelo painel e use `desfazer`; abra Visão geral → Histórico de execução e confira origem, filtros e que
+  nenhum texto digitado aparece.
+
 ### 5. Contas externas (use contas de teste)
 
 - **Telegram**: crie um bot de teste, cadastre o token e envie a mensagem de teste ([TELEGRAM.md](TELEGRAM.md)).

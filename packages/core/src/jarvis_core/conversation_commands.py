@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .capabilities import CapabilityState
+from .command_routines import RoutineCommandsMixin
 from .desktop import APPS, CLOSABLE, FOLDERS, POWER_DELAYS, SITES, SLEEP_DELAY, site_url
 from .receipts import EffectState, ExecutionReceipt
 from .system_info import format_report
@@ -20,7 +21,7 @@ def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
-class ConversationCommands:
+class ConversationCommands(RoutineCommandsMixin):
     _WRITES = re.compile(
         r"^(?:(?:crie|criar|adicione|adicionar|agende|agendar|defina|definir|novo)\s+"
         r"(?:uma?\s+)?(?:nota|tarefa|compromisso|lembrete)\b|"
@@ -137,8 +138,9 @@ class ConversationCommands:
     UNDO_DEPTH = 5
     _NOTHING_TO_UNDO = (
         "Não há ação recente para desfazer. Só reverto as últimas ações (até 5) confirmadas de nota "
-        "ou tarefa (criada, concluída ou excluída), lembrete, volume ou som feitas por comando "
-        "nesta sessão, em até 15 minutos cada."
+        "ou tarefa (criada, concluída ou excluída, por comando ou pelos painéis Notas e Tarefas), "
+        "lembrete, volume, som ou rotina de comandos/regra criada por comando nesta sessão, "
+        "em até 15 minutos cada."
     )
     _UNDO_LIST = frozenset(
         {
@@ -328,7 +330,14 @@ class ConversationCommands:
         "Desfazer: desfazer a última ação (nota, tarefa, lembrete, volume ou som criados ou "
         "alterados, tarefa concluída, ou nota/tarefa simples excluída, por comando nesta sessão, em até 15 minutos cada; guardo "
         "as últimas 5, da mais recente para a mais antiga), sempre com revisão; "
-        "o que posso desfazer (lista, sem alterar nada). "
+        "o que posso desfazer (lista, sem alterar nada). Ações dos painéis Notas e Tarefas "
+        "(criar, concluir, excluir) também entram nessa lista. "
+        "Rotinas de comandos: crie a rotina manhã: minhas tarefas; minha agenda; gravar rotina nome "
+        "(depois parar gravação); rodar rotina nome e próximo passo (um passo revisado por vez); "
+        "minhas rotinas de comandos; exclua a rotina nome. "
+        "Regras que só sugerem na caixa de entrada: quando chegar lembrete com \"água\" sugira minhas tarefas; "
+        "minhas regras; exclua regra ID. "
+        "Histórico: histórico de execução (somente leitura). "
         "Plugins (aprovados em Sistema → Plugins): listar plugins; comandos do plugin nome; executar plugin nome comando chave=valor (texto com espaços entre aspas) ou por frase falada (executar plugin nome comando cmd com param valor); exige confirmação por clique. "
         "Energia (Windows): desligar o computador (60 s de prazo); reiniciar o computador (60 s); hibernar o computador (3 s, sem cancelar); suspender o computador (3 s, sem cancelar); "
         "cancelar desligamento. "
@@ -356,6 +365,8 @@ class ConversationCommands:
         plugins=None,
         agents=None,
         proactive=None,
+        routines=None,
+        history=None,
     ):
         self.project_id = workspace.name
         self.capabilities, self.notes, self.tasks, self.agenda = capabilities, notes, tasks, agenda
@@ -366,6 +377,7 @@ class ConversationCommands:
         self._undo = None
         self._undo_below = []
         self.clock, self._pending = clock, {}
+        self._routine_init(routines, history)
 
     @staticmethod
     def normalize(text):
@@ -529,6 +541,7 @@ class ConversationCommands:
             or query in self._PLUGIN_READS
             or query in self._AGENT_READS
             or query in self._PROACTIVE_READS
+            or self.is_routine_meta(text)
             or self._PLUGIN_INFO.match(text.strip()) is not None
             or self._PLUGIN_RUN.match(text.strip()) is not None
             or self._match_spoken_plugin(text) is not None
@@ -547,6 +560,7 @@ class ConversationCommands:
             "desktop": self.desktop,
             "system_info": self.system,
             "plugins": self.plugins,
+            "command_routines": self.routines,
         }[capability]
         if (
             service is None
@@ -1086,7 +1100,7 @@ class ConversationCommands:
                     "muted": previous,
                     "label": "silenciar o som de novo" if previous else "reativar o som",
                 }
-        return None
+        return self._routine_inverse(value, receipt)
 
     def _undo_clear(self):
         self._undo, self._undo_below = None, []
@@ -1101,7 +1115,52 @@ class ConversationCommands:
                 self._undo = entry
                 return
 
-    def _record_undo(self, value, receipt, proposal_id, previous):
+    # Panel confirmations that feed the same undo list. Anything else a panel does to notes or tasks
+    # (editing a task, its steps or its assignee) cannot be reversed here and clears the list, so an
+    # older entry is never offered across a change it does not know about.
+    PANEL_UNDOABLE = frozenset({("notes", "create"), ("notes", "delete"), ("tasks", "create"), ("tasks", "complete"), ("tasks", "delete")})
+
+    def record_panel_action(self, proposal, receipt, snapshot=None):
+        """A Notas/Tarefas panel confirmation joins the undo list exactly like a Conversa command.
+
+        ``snapshot`` is what the panel action was about to change, read just before it ran: the
+        note's text for a deletion, or the task as listed. Undoing it is still a new reviewed
+        proposal prepared by ``desfazer`` in Conversa; nothing is reversed here.
+        """
+        if proposal.capability not in {"notes", "tasks"} or not isinstance(receipt, ExecutionReceipt):
+            return
+        if (proposal.capability, proposal.action) not in self.PANEL_UNDOABLE:
+            if receipt.evidence.get("execution_skipped") is not True:
+                self._undo_clear()
+            return
+        display = {}
+        if proposal.capability == "notes" and proposal.action == "delete" and isinstance(snapshot, str):
+            display = {"content": snapshot}
+        elif proposal.capability == "tasks" and proposal.action == "delete" and isinstance(snapshot, dict):
+            display = dict(snapshot)
+        value = {
+            "capability": proposal.capability,
+            "action": proposal.action,
+            "parameters": dict(proposal.parameters),
+            "display": display,
+        }
+        previous, self._undo = self._undo, None
+        self._record_undo(value, receipt, proposal.id, previous, origin="panel")
+
+    def undo_entries(self):
+        """Read-only: what ``desfazer`` can still reverse, newest first, with no identifiers."""
+        now = time.monotonic()
+        entries = [e for e in (self._undo, *reversed(self._undo_below)) if e and e["expires"] > now]
+        return [
+            {
+                "label": entry["label"][:1].upper() + entry["label"][1:],
+                "minutes_left": max(1, -(-int(entry["expires"] - now) // 60)),
+                "origin": entry.get("origin", "conversation"),
+            }
+            for entry in entries
+        ]
+
+    def _record_undo(self, value, receipt, proposal_id, previous, origin="conversation"):
         """The newest reversible command goes on top; an irreversible one clears everything."""
         if receipt.evidence.get("execution_skipped") is True:
             self._undo = previous  # nothing happened: the earlier action is still the last
@@ -1128,6 +1187,7 @@ class ConversationCommands:
             return
         entry["expires"] = time.monotonic() + self.UNDO_TTL
         entry["uid"] = secrets.token_hex(8)
+        entry["origin"] = origin
         if previous is not None and previous["expires"] > time.monotonic():
             self._undo_below.append(previous)
             del self._undo_below[: -(self.UNDO_DEPTH - 1)]
@@ -1141,7 +1201,8 @@ class ConversationCommands:
             return self._NOTHING_TO_UNDO
         items = [
             f"{index}. {entry['label'][:1].upper()}{entry['label'][1:]} "
-            f"({max(1, -(-int(entry['expires'] - now) // 60))} min restantes)"
+            f"({'pelo painel, ' if entry.get('origin') == 'panel' else ''}"
+            f"{max(1, -(-int(entry['expires'] - now) // 60))} min restantes)"
             for index, entry in enumerate(entries, 1)
         ]
         return (
@@ -1228,6 +1289,8 @@ class ConversationCommands:
                 },
                 extra=marker,
             )
+        if kind in {"routine", "rule"}:
+            return self._routine_undo_review(entry, label, marker)
         self._require("media")
         if kind == "volume":
             return self._seal(
@@ -1298,23 +1361,32 @@ class ConversationCommands:
         )
 
     def prepare(self, text, zone=None):
+        self._step_note = None
         try:
             if not isinstance(text, str) or not text.strip() or len(text) > 10_000:
                 raise ValueError("Comando de 1 a 10.000 caracteres.")
             result = self._prepare(self.normalize(text), zone)
             if isinstance(result, str):
-                return {"routing": "query", "message": result}
-            return {
-                "routing": "proposal",
-                "message": "Preparei uma proposta para revisão. Nada foi executado. "
-                "Confirme no cartão da sessão atual; texto como 'sim' não confirma ações.",
-                "review": result,
-            }
+                outcome = {"routing": "query", "message": result}
+            else:
+                outcome = {
+                    "routing": "proposal",
+                    "message": self._step_note
+                    or "Preparei uma proposta para revisão. Nada foi executado. "
+                    "Confirme no cartão da sessão atual; texto como 'sim' não confirma ações.",
+                    "review": result,
+                }
         except (ValueError, TypeError, OSError, KeyError, OverflowError) as exc:
-            return {
+            outcome = {
                 "routing": "clarification",
                 "message": str(exc)[:600] + " Nenhuma ação foi executada ou enviada à IA.",
             }
+        self._step_note = None
+        if isinstance(text, str) and len(text) <= 10_000:
+            note = self._record_step(self.normalize(text), outcome)
+            if note:
+                outcome["message"] += note
+        return outcome
 
     def _plan_text(self, recurrence, clock, inner):
         """A scheduled plan is a recurring agenda reminder naming one recognised command.
@@ -1331,6 +1403,7 @@ class ConversationCommands:
             or inner.casefold() in self._UNDO_LIST
             or re.search(r"\b(?:" + self._RECURRENCE + r")\b", inner, re.I)
             or not self.recognizes(inner)
+            or not self.plan_allows(inner)
         ):
             raise ValueError(
                 "O plano deve conter um único comando local reconhecido, que não seja "
@@ -1428,6 +1501,9 @@ class ConversationCommands:
             return self._undo_listing()
         if query in self._UNDO:
             return self._undo_review(zone)
+        routine = self._routine_command(text, query, zone)
+        if routine is not None:
+            return routine
         if self._MEDIA.match(text):
             return self._media(text)
         if (
@@ -1808,6 +1884,7 @@ class ConversationCommands:
             self._release(item)
         self._pending.clear()
         self._undo_clear()
+        self._routine_reset()
 
     def __call__(self, proposal):
         if proposal.capability != "commands" or proposal.action != "apply":
@@ -1857,4 +1934,16 @@ class ConversationCommands:
             if item:
                 self._release(item)
         self._record_undo(value, receipt, proposal.id, previous)
+        if isinstance(receipt, ExecutionReceipt):
+            # The shared execution history names the reviewed inner action, never the typed text.
+            receipt = ExecutionReceipt(
+                receipt.state,
+                receipt.message,
+                {
+                    **receipt.evidence,
+                    "command_capability": value["capability"],
+                    "command_action": value["action"],
+                },
+                receipt.id,
+            )
         return receipt

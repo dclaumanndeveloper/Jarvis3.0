@@ -31,6 +31,7 @@ import { LocalMCP } from "./LocalMCP";
 import { ExecutionPlans } from "./ExecutionPlans";
 import { UsageInsights } from "./UsageInsights";
 import { SelfReport } from "./SelfReport";
+import { ExecutionHistory } from "./ExecutionHistory";
 import { IdentityPanel } from "./Identity";
 import { GGUFModelsPanel } from "./GGUFModels";
 import { LlamaServerPanel } from "./LlamaServer";
@@ -461,6 +462,7 @@ export function App() {
           <section className="system-pulse"><span className="orb" aria-hidden="true" /><div><small>ESTADO DO ASSISTENTE</small><strong>{notice.includes("conectado") ? "Pronto" : "Verificando"}</strong><p>Processamento e dados locais.</p></div></section>
           {activeProjectId && <UsageInsights key={activeProjectId} />}
           {activeProjectId && <SelfReport key={activeProjectId} />}
+          {activeProjectId && <ExecutionHistory key={`history-${activeProjectId}`} />}
           {activeProjectId && <ProactivePanel key={`proactive-${activeProjectId}`} onChanged={() => { void refresh(); }} />}
           {productivity && <section className="wide"><h2>Resumo de produtividade</h2><div className="metrics"><span><small>Abertas</small>{productivity.open}</span><span><small>Hoje</small>{productivity.due_today}</span><span><small>Próximos 7 dias</small>{productivity.due_next_7_days}</span><span><small>Concluídas</small>{productivity.completed}</span><span className={productivity.overdue ? "metric-warning" : ""}><small>Vencidas</small>{productivity.overdue}</span></div></section>}
           <section className="wide"><div className="section-heading"><div><h2>Alertas</h2><p>O que pede sua atenção agora.</p></div><button type="button" className="text-button" onClick={() => setActiveView("tasks")}>Abrir tarefas →</button></div><ul className="compact-list">{alerts.filter((alert) => !dismissedAlerts.has(alert.id)).length === 0 ? <li>Nenhum alerta ativo.</li> : alerts.filter((alert) => !dismissedAlerts.has(alert.id)).map((alert) => <li key={alert.id}><div><strong>{alert.title}</strong><small>{alert.kind === "overdue" ? "Vencida" : alert.kind === "today" ? "Prazo hoje" : "Próxima"} · {alert.due_date}</small></div><button type="button" className="secondary small" onClick={() => setDismissedAlerts((current) => new Set([...current, alert.id]))}>Dispensar</button></li>)}</ul></section>

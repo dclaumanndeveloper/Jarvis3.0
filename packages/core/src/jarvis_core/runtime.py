@@ -140,6 +140,23 @@ class CoreRuntime:
         rows = self._store.activity_rows((now - timedelta(days=days)).isoformat())
         return usage_insights.report(rows, now, days, zone)
 
+    def execution_history(
+        self, days: int, zone_name: str, *, state: str = "all", origin: str = "all",
+        include_skipped: bool = False, limit: int = 100, now=None,
+    ) -> dict:
+        """One read-only list of every recorded execution attempt; computed on request, never stored."""
+        from datetime import datetime, timedelta, timezone
+
+        from . import execution_history
+
+        execution_history.validate(days, state, origin, include_skipped, limit)
+        zone = execution_history.zone(zone_name)
+        now = now or datetime.now(timezone.utc)
+        rows = self._store.execution_history((now - timedelta(days=days)).isoformat(), 500)
+        return execution_history.report(
+            rows, now, days, zone, state=state, origin=origin, include_skipped=include_skipped, limit=limit
+        )
+
     def set_responder(self, responder) -> None:
         self._responder = responder
 

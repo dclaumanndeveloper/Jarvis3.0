@@ -13,9 +13,11 @@ from .receipts import EffectState, ExecutionReceipt
 class ProductivityHub:
     ACTIONS = {"focus_start", "focus_pause", "focus_resume", "focus_cancel", "inbox_add", "inbox_resolve", "inbox_reopen", "inbox_snooze"}
 
-    def __init__(self, workspace: Path, tasks, *, page_alerts=None):
+    def __init__(self, workspace: Path, tasks, *, page_alerts=None, rules=None):
         self.workspace, self.tasks = workspace, tasks
         self.page_alerts = page_alerts
+        # ``rules(visible_items) -> derived items``: event-rule suggestions; text only, never actions.
+        self.rules = rules
         if not workspace.is_absolute():
             raise ValueError("Workspace deve ser absoluto.")
         self.path = workspace / "productivity.json"
@@ -56,6 +58,14 @@ class ProductivityHub:
         for key, item in items.items():
             decision = data["decisions"].get(key, {"state": "open", "snoozed_until": 0})
             visible.append({**item, **decision, "visible": decision["state"] == "open" and decision["snoozed_until"] <= now})
+        if self.rules is not None:
+            try:
+                derived = self.rules([item for item in visible if item["visible"]])
+            except (OSError, ValueError, TypeError, KeyError):
+                derived = []  # a broken rule file never hides the rest of the inbox
+            for item in derived:
+                decision = data["decisions"].get(item["id"], {"state": "open", "snoozed_until": 0})
+                visible.append({**item, **decision, "visible": decision["state"] == "open" and decision["snoozed_until"] <= now})
         focus = data["focus"]
         if focus:
             remaining = max(0, math.ceil(focus["deadline"] - now)) if focus["state"] == "active" else math.ceil(focus["remaining"])
