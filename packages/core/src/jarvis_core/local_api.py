@@ -374,15 +374,15 @@ class LocalApiServer:
             try: self._telegram.drain_audit(self._runtime.record_scheduled_effect)
             except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
 
-    def _autonomy_decision(self, review):
-        """What the autonomy policy says about a Conversa review typed or spoken by the user."""
+    def _autonomy_decision(self, review, origin="user"):
+        """What the autonomy policy says about a Conversa review; ``external`` always asks."""
         if self._autonomy is None:
             return None
         data = review.get("data") if isinstance(review.get("data"), dict) else {}
         sub = data.get("operation") if review.get("capability") == "agenda" else None
         return self._autonomy.decide(
             review["capability"], review["action"], sub if isinstance(sub, str) else None,
-            origin="user", undo=review.get("undo") is True,
+            origin=origin, undo=review.get("undo") is True,
         )
 
     def _autonomous_command(self, request, review, decision, result, routing):
@@ -1393,12 +1393,17 @@ class LocalApiServer:
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
                 if outer._commands is not None and payload.get("project_id") is not None and payload["project_id"] != outer._commands.project_id:
                     return self._json(HTTPStatus.CONFLICT, {"error": "command_project_changed"})
+                # Text that came from outside (a Telegram message copied into the Conversa) is
+                # "external": the autonomy policy then always asks for the card (docs/AUTONOMY.md).
+                origin = payload.get("origin", "user") if isinstance(payload, dict) else "user"
+                if origin not in ("user", "external"):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_turn"})
                 if outer._commands is not None and outer._commands.recognizes(text):
                     if payload.get("project_id") != outer._commands.project_id:
                         return self._json(HTTPStatus.CONFLICT, {"error": "command_project_changed"})
                     if context_id is not None and context_id not in outer._confirmed_contexts:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
-                    return self._native_turn(text, payload.get("time_zone"))
+                    return self._native_turn(text, payload.get("time_zone"), origin)
                 context = "" if context_id is None else outer._confirmed_contexts.pop(context_id, None)
                 if context is None:
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
@@ -1442,7 +1447,7 @@ class LocalApiServer:
                 outer._note_requests[request.approval_id] = request
                 return self._json(HTTPStatus.CREATED, self._approval_payload(request))
 
-            def _native_turn(self, text, zone):
+            def _native_turn(self, text, zone, origin="user"):
                 if not isinstance(text, str) or not text.strip() or len(text) > 10_000:
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_turn"})
                 outer._expire_commands()
@@ -1456,7 +1461,7 @@ class LocalApiServer:
                             parameters = {"request_id": review["request_id"], "payload_hash": review["payload_hash"]}
                             turn = outer._runtime.receive("Ação local revisada na conversa")
                             request = outer._runtime.request_approval(turn.id, ActionProposal("commands", "apply", parameters, outer._commands.summary(parameters)))
-                            decision = outer._autonomy_decision(review)
+                            decision = outer._autonomy_decision(review, origin)
                     message = outcome["message"]
                     if decision is not None and decision.auto:
                         doing = f"fazendo sozinho (autonomia, nível {decision.level}); o resultado vem logo abaixo e 'desfazer' volta."
