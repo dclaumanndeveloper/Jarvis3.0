@@ -15,7 +15,7 @@
     "test:e2e": "playwright test",
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test tests/runtimeContract.test.mjs tests/meetingAudio.test.mjs tests/meetingFollowUp.test.mjs tests/microphoneCapture.test.mjs tests/systemAudioCapture.test.mjs tests/visionCapture.test.mjs tests/wakeCapture.test.mjs tests/globalPushToTalk.test.mjs tests/globeMath.test.mjs tests/memoryGraphLayout.test.mjs tests/micCalibration.test.mjs tests/voiceDictationAndReminders.test.mjs tests/visionMotion.test.mjs tests/faceTemplate.test.mjs tests/panelWindow.test.mjs",
+    "test": "node --test tests/runtimeContract.test.mjs tests/meetingAudio.test.mjs tests/meetingFollowUp.test.mjs tests/microphoneCapture.test.mjs tests/systemAudioCapture.test.mjs tests/timerCountdown.test.mjs tests/visionCapture.test.mjs tests/wakeCapture.test.mjs tests/globalPushToTalk.test.mjs tests/globeMath.test.mjs tests/memoryGraphLayout.test.mjs tests/micCalibration.test.mjs tests/voiceDictationAndReminders.test.mjs tests/visionMotion.test.mjs tests/faceTemplate.test.mjs tests/panelWindow.test.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
