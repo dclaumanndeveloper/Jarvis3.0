@@ -189,6 +189,8 @@ interface nativa:
   Enviadas nesta sessão e confira no Telegram que sumiram para todos.
 - **16.4 Temporizador visível:** diga ou escreva `timer de 1 minuto`, confirme e confira a contagem no canto da tela,
   o aviso "terminou" e os três bipes; desmarque o som e repita; cancele um temporizador e veja que some sem aviso.
+- **16.5 Vídeo do YouTube:** no Windows, escreva `tocar o vídeo` seguido de um link do YouTube com `&t=` ou `&list=`,
+  confirme e veja que o navegador abre só aquele vídeo, sem o tempo nem a lista.
 
 ## Limites desta validação
 

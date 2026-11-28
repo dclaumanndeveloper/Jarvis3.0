@@ -1,6 +1,7 @@
 """Reviewed system volume, media sessions and keys through one bounded Windows worker."""
 
 import json
+import re
 import subprocess
 import sys
 
@@ -12,6 +13,19 @@ COMMANDS = ("play", "pause", "next", "previous")
 STATES = {"Playing", "Paused", "Stopped", "Closed", "Opened", "Changing"}
 UNSUPPORTED = "Volume e mídia disponíveis somente no Windows nesta entrega."
 
+
+
+VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+_VIDEO_LINK = re.compile(
+    r"https://(?:(?:www\.|m\.)?youtube\.com/(?:watch\?(?:[^\s#]*&)?v=|shorts/)|youtu\.be/)"
+    r"([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])"
+)
+
+
+def youtube_video_id(text):
+    """Phase 16.5: the one video id of a YouTube link typed by the user, or None."""
+    found = {match[1] for match in _VIDEO_LINK.finditer(text or "")}
+    return found.pop() if len(found) == 1 else None
 
 class MediaError(ValueError):
     """Worker failed; ``applied`` tells whether an effect may have happened."""
@@ -165,6 +179,13 @@ class MediaControl:
             and _line(parameters["app_id"], 512)
         ):
             return {"action": action, **parameters}
+        if (
+            action == "open_video"
+            and set(parameters) == {"video_id"}
+            and isinstance(parameters["video_id"], str)
+            and VIDEO_ID.fullmatch(parameters["video_id"])
+        ):
+            return {"action": action, "video_id": parameters["video_id"]}
         if action == "open_search" and set(parameters) == {"query"}:
             if _line(parameters["query"], 200):
                 return {"action": action, "query": parameters["query"]}
@@ -219,6 +240,13 @@ class MediaControl:
                     "Tecla de mídia enviada ao Windows. O efeito no aplicativo de mídia "
                     "não é verificado; confira antes de repetir.",
                     {"state_verified": False, "key": request["key"]},
+                )
+            if request["action"] == "open_video":
+                return ExecutionReceipt(
+                    EffectState.DISPATCHED,
+                    "Vídeo do YouTube entregue ao navegador padrão. A abertura e a reprodução não "
+                    "são verificadas.",
+                    {"state_verified": False, "video_id": request["video_id"]},
                 )
             if request["action"] == "open_search":
                 return ExecutionReceipt(
