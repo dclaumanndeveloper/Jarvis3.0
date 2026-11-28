@@ -209,8 +209,10 @@ coloca o texto no campo da Conversa e abre essa tela; **nada é enviado** até
 você ler, editar se quiser e apertar "Enviar mensagem". Dali em diante vale o
 fluxo normal dos [comandos locais](CONVERSATION_COMMANDS.md): consultas não
 alteram dados e qualquer escrita aparece num cartão de confirmação de uso único
-no app, com recibo e auditoria. Isso mantém a regra de que texto externo nunca
-autoriza nada: o Telegram só *dita*, quem decide é você, no app.
+no app, com recibo e auditoria, mesmo com a [autonomia](AUTONOMY.md) ligada: o
+rascunho copiado vai marcado como texto de fora e sempre cai no nível 3. Isso
+mantém a regra de que texto externo nunca autoriza nada: o Telegram só *dita*,
+quem decide é você, no app.
 
 - Não há caminho novo no núcleo: a mensagem não chega à fila de comandos, a
   modelos, a rotinas nem a ferramentas sem esse gesto seu.

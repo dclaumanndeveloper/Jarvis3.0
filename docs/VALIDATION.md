@@ -199,6 +199,26 @@ interface nativa:
   criptografia" e a abertura seguinte. Troque a senha e abra com a nova. Por fim, Desativar criptografia… e confira
   que a pasta voltou igual. Só depois considere usar no Principal.
 
+## Autonomia por nível: o que validar
+
+Use um perfil **de teste**. Veja [Autonomia por nível](AUTONOMY.md).
+
+- **Nível 1 sozinho:** na Conversa, escreva `anote teste de autonomia`, `crie uma tarefa revisar autonomia` e
+  `timer de 1 minuto`. Nenhum cartão deve aparecer: a resposta diz "Fazendo sozinho" e o resultado vem logo abaixo.
+  Confira a nota, a tarefa e a contagem do timer. Escreva `desfazer` e veja a última ação voltar, também sem cartão.
+- **Ainda com cartão:** `exclua a nota <id>`, `desligar o computador` e `esvaziar a lixeira` devem mostrar o cartão.
+- **Nível 2 desligado e ligado:** `abrir aplicativo calculadora` mostra o cartão. Em Sistema →
+  Autonomia, marque "Sozinho" em controle do computador, confirme e repita: deve abrir sem cartão. Desmarque.
+- **Parar:** clique em **■ Parar autonomia** no topo; `anote depois do parar` deve mostrar o cartão. Feche e abra
+  o Jarvis: continua parada. Religue em Sistema → Autonomia.
+- **Teto por hora:** em Tetos por hora, ponha 1 para notas, tarefas e agenda, crie duas notas seguidas e veja a
+  segunda pedir cartão. Volte o teto para 60.
+- **Texto de fora:** em Produtividade → Telegram, leia mensagens, use "Copiar para a conversa" numa mensagem como
+  `anote veio do telegram` e envie: deve mostrar o cartão mesmo com a autonomia ligada.
+- **Registro:** em Sistema → Autonomia, abra o registro e confira o que foi feito sozinho; em Visão geral →
+  Histórico de execução e desfazer, filtre a origem por "Conversa, sozinho".
+- **Backup:** faça um backup, restaure e veja que a autonomia não religou se estava parada.
+
 ## Limites desta validação
 
 Nada aqui substitui o CI: depois que o runner voltar, o `Agentic gate` precisa ficar verde em Linux e Windows

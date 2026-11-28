@@ -49,3 +49,11 @@ export function localTime(iso: string): string {
   const moment = new Date(iso);
   return Number.isNaN(moment.getTime()) ? "" : moment.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
+
+// Where the Conversa draft came from. Text copied from outside (a Telegram message) stays
+// "external" until the box is emptied: editing it does not make the request yours.
+export type DraftOrigin = "user" | "external";
+export function draftOrigin(current: DraftOrigin, nextText: string, copiedFromOutside = false): DraftOrigin {
+  if (copiedFromOutside) return "external";
+  return nextText.trim() === "" ? "user" : current;
+}

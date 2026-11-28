@@ -72,6 +72,20 @@ sempre aparece, e `autonomy.reason` diz por quê (`stopped`, `group_off`,
 `cap_reached`, `level_3`). Para a agenda, a subação é a operação revisada
 (`create`, `cancel`, `remove`...).
 
+## Texto de fora
+
+- Só a rota da Conversa (`/v1/turns`) consulta a autonomia, e o runtime recusa a
+  marca de autonomia em qualquer proposta que não seja um comando da Conversa.
+  Propostas de painéis, Telegram, monitor de páginas, assistente proativo,
+  aprendizado, agentes e navegador seguem com o clique de sempre.
+- Regras por evento (mensagem do Telegram, mudança no calendário) só sugerem o
+  texto; nada chega à Conversa sem você enviar.
+- Uma mensagem do Telegram copiada para a Conversa ("Copiar para a conversa")
+  marca o rascunho como `external`. Ele continua externo mesmo se você editar,
+  até a caixa ficar vazia; a voz ou o texto que você digita do zero são `user`.
+  O core recebe `origin` no turno, recusa valor desconhecido, e um rascunho
+  externo sempre mostra o cartão (`reason: external_origin`).
+
 ## No app
 
 - **Topo de todas as telas:** o botão **■ Parar autonomia** desliga na hora, sem
