@@ -1,0 +1,190 @@
+# Lacunas em relação ao OpenJarvis
+
+Levantamento, somente leitura, das funções do [OpenJarvis](https://github.com/open-jarvis/OpenJarvis)
+(Stanford Hazy Research / Scaling Intelligence Lab, Apache 2.0) que o Jarvis 3.0 ainda não tem.
+Este documento **não** é decisão de produto nem roteiro: nada aqui foi implementado, e cada
+item precisa passar pelo [roteiro de capacidade nova](NEW_CAPABILITY.md) antes de virar código.
+
+## Base da comparação
+
+- **OpenJarvis:** branch padrão no commit `9c03f6c` (28/11/2026). Lidos o README, `docs/user-guide`,
+  `docs/architecture` e a árvore `src/openjarvis` (módulos, docstrings, registros de motores, canais,
+  conectores, ferramentas e agentes). Projetos homônimos menores no GitHub são forks ou outros
+  projetos; o pacote `openjarvis` do PyPI aponta para este repositório.
+- **Jarvis 3.0:** `main` no commit `3471468` (Fase 16.5), lido contra
+  [CAPABILITY_PARITY.md](CAPABILITY_PARITY.md), `packages/core/src/jarvis_core` e os documentos de `docs/`.
+- **Método:** busca textual e leitura dos módulos. Uma função conta como "parecida no 3.0" quando há
+  código e documento correspondentes, mesmo que em recorte menor. A busca é triagem: não prova
+  equivalência nem que o código do OpenJarvis funciona como documentado.
+
+## Diferença de filosofia que pesa em quase todos os itens
+
+O OpenJarvis é um framework de agentes autônomos: ferramentas escolhidas e executadas pelo modelo,
+agentes agendados e contínuos, e `jarvis ask` aprova chamadas de ferramenta automaticamente.
+O Jarvis 3.0 tem como invariante (veja [AGENTS.md](../AGENTS.md)) que nada é executado sem proposta,
+confirmação de uso único, recibo e auditoria. Por isso, para vários itens abaixo, o esforço estimado
+já considera uma **versão revisada** (proposta e confirmação por efeito), e não a cópia do
+comportamento autônomo. Itens que só fazem sentido sem revisão estão marcados como tal.
+
+Legenda de esforço: **P** pequeno (dias, um módulo e um painel), **M** médio (uma fase, novo
+armazenamento ou integração externa), **G** grande (várias fases ou mudança de arquitetura).
+
+## As 5 lacunas mais valiosas
+
+1. **Memória de documentos com busca híbrida e pesquisa profunda com citações.** Indexar pastas e
+   arquivos (PDF, Markdown, código, Office) em trechos, buscar por BM25 e embeddings fundidos (RRF) e
+   responder perguntas em vários saltos citando o trecho. O 3.0 só indexa notas, tarefas, conversas e
+   projetos. **M/G.**
+2. **Conectores de dados pessoais somente leitura** (Gmail/IMAP, Google Drive, Contatos, Google Tasks,
+   Outlook e-mail). O 3.0 já tem OAuth desktop PKCE e cofre para os calendários, que podem ser
+   reaproveitados. **M por conector.**
+3. **Conversar com o Jarvis por WhatsApp** (e depois Discord/Slack). Hoje só o Telegram existe, com
+   envio revisado e leitura revisada de mensagens. **M/G.**
+4. **Briefing matinal agendado com áudio**, juntando e-mail, agenda, clima, notícias e saúde. O 3.0 tem
+   o resumo do dia sob consulta e envio ao Telegram, mas não agrega fontes externas nem gera áudio
+   agendado. **M** (depende do item 2).
+5. **Ciclo de aprendizado a partir de traces até o ajuste fino LoRA/QLoRA** de um modelo local, que é o
+   caminho para o modelo em português do Brasil. O 3.0 só tem propostas revisadas de estilo e padrões
+   de uso. **G.**
+
+## Lista completa por área
+
+As áreas estão em ordem de prioridade; dentro de cada uma, as linhas também.
+
+### 1. Memória e conhecimento
+
+| Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
+| --- | --- | --- | --- |
+| Ingestão de pastas e arquivos | `jarvis memory index <pasta>`: lê arquivos de texto, código e PDF, divide em trechos (512 tokens, sobreposição 64) e pula binários e segredos | Não. O índice aceita só `note`, `task`, `conversation` e `project` | M |
+| Busca híbrida BM25 + densa (RRF) | Backends SQLite FTS5, BM25, FAISS, ColBERTv2 e fusão por Reciprocal Rank Fusion com pesos | Parcial: índice textual e [embeddings locais opt-in](SEMANTIC_MEMORY.md), sem fusão nem BM25 | P/M |
+| Pesquisa profunda com citações | Agente `deep_research`: busca em vários saltos nos documentos indexados e na web e devolve relatório citado | Parcial: [pesquisa web](WEB_RESEARCH.md) com síntese e comparação de páginas lidas, sem documentos locais nem vários saltos | M |
+| Injeção automática de contexto | Busca os trechos mais relevantes e coloca no prompt a cada turno, com limite de tokens | Não, por desenho: o 3.0 usa contexto revisado de uso único. Seria "sugestão de contexto" revisada | P |
+| Extração automática de fatos | LLM extrai fatos duráveis de cada turno para a memória | Parcial: [aprendizado proposto](REVIEWED_AGENTS.md) sugere estilo para revisão. Fatos gerais não | M |
+| Perfil persistente do usuário | Ferramenta que lê e edita `USER.md` | Parcial: [Identidade](IDENTITY.md) editável | P |
+| Consulta SQL e "grep semântico" | SQL somente leitura sobre a base de conhecimento e varredura de trechos por LLM | Não | P |
+| Compressão de sessão | Resume conversas longas para caber no contexto | Não | P |
+
+### 2. Fontes de dados pessoais (conectores)
+
+| Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
+| --- | --- | --- | --- |
+| Gmail / IMAP | Indexa e-mails (OAuth ou senha de app) para busca e resumo | Não (só um atalho que abre o Gmail no navegador) | M |
+| Outlook / Microsoft 365 e-mail | Indexa e-mails do Outlook | Não. OAuth do Outlook existe só para calendário | M |
+| Google Drive | Indexa documentos do Drive | Não | M |
+| Google Contatos e Google Tasks | Lê contatos e tarefas; um único OAuth cobre Gmail, Agenda, Tasks, Contatos e Drive | Não; o OAuth do 3.0 cobre só calendário | P/M |
+| Motor de sincronização incremental | Retoma sincronizações com checkpoint, deduplica e anexa arquivos | Não | M |
+| Notion, Obsidian, Apple Notes | Indexa páginas e cofres de notas | Não. Há [importação do 2.0](LEGACY_IMPORT.md), não desses apps | P cada (Obsidian é pasta local) |
+| WhatsApp, iMessage, Slack (leitura) | Indexa conversas para busca | Não | M |
+| Granola, Dropbox, notificações do GitHub | Notas de reunião, arquivos e notificações | Não | P cada |
+| Clima, notícias RSS, Hacker News | Dados para o briefing; feeds configuráveis | Não. O painel geoespacial usa outras fontes | P |
+| Spotify / Apple Music | Histórico e "tocando agora" | Parcial: controle de mídia do Windows, sem dados da conta | P |
+| Oura, Strava | Sono, prontidão e treinos | Parcial: [Apple Saúde](APPLE_HEALTH.md) e [treinos](WORKOUTS.md) por importação de arquivo | P cada |
+
+### 3. Canais de mensagem (falar com o Jarvis de fora do computador)
+
+| Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
+| --- | --- | --- | --- |
+| WhatsApp | Canal via Baileys ou API oficial; o usuário conversa com o agente | Não | M/G |
+| Discord, Slack, Signal, Matrix, Teams | Canais de conversa com o agente (há cerca de 30 canais no total, incluindo SMS, e-mail, IRC, Mastodon, Zulip, LINE, Feishu) | Não | M cada |
+| Webchat e webhook | Conversa pelo navegador e entrada por HTTP | Não | P/M |
+| Sessões entre canais | A mesma conversa continua de um canal para outro | Não | M |
+| Telegram como canal de conversa | Bot responde às mensagens | Parcial: [Telegram](TELEGRAM.md) envia sob confirmação, lê mensagens recebidas sob revisão e transforma em comandos locais revisados; não há resposta contínua | P/M |
+
+Requisito comum: um processo sempre ativo (veja a área 8) e confirmação dos efeitos pedidos por
+mensagem, já que o canal é entrada não confiável.
+
+### 4. Agentes e automação
+
+| Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
+| --- | --- | --- | --- |
+| Briefing matinal com áudio | Agente agendado (cron) que junta e-mail, agenda, saúde e notícias, gera texto e MP3 com TTS e tem rotas de histórico | Parcial: briefing determinístico sob consulta, fala explícita e envio ao Telegram | M |
+| Agendador genérico | Tarefas `once`, `interval` ou `cron` que mandam um prompt a um agente, com pausa, retomada e log | Parcial: [rotinas](ROUTINES_AND_HISTORY.md) semanais/mensais e sequências limitadas à sessão (até 24 h) | M |
+| Orquestrador com escolha de ferramentas | Agente que escolhe e chama ferramentas sozinho em vários turnos | Parcial: [agentes revisados](REVIEWED_AGENTS.md) com plano visível e confirmação por passo | M (versão revisada) |
+| ReAct e CodeAct | Laço pensamento-ação-observação; agente que escreve e roda Python | Parcial: Modo Desenvolvedor roda comandos revisados numa cópia Git | M |
+| Agente proativo e monitor contínuo | Roda de madrugada ou continuamente e age com base no comportamento aprendido | Parcial: política proativa que só propõe | Só sem revisão; adaptar como "propostas agendadas" (M) |
+| Operadores autônomos | Manifestos TOML prontos: resumo de notícias, monitor do sistema, curador de conhecimento, pesquisador | Não | M |
+| Modelos de agentes | Perfis prontos: triagem de caixa de entrada, preparação de reunião, revisor de código, checador de fatos, analista de dados | Não | P cada |
+| Workflows em grafo | Motor de DAG que encadeia agentes e ferramentas | Parcial: rotinas de 2 a 8 comandos e planos MCP lineares | M |
+| Agentes híbridos local + nuvem | Minions, Conductor, Advisors: modelo local faz o grosso e a nuvem só ajuda | Parcial: composição revisada em 2 etapas e sugestão de rota | M |
+| Delegar a agentes de código | Ponte para Claude Agent SDK, OpenCode e OpenHands | Não | M |
+| Protocolo A2A | Expõe agentes em `/.well-known/agent.json` para outros agentes | Não | M |
+
+### 5. Aprendizado e ajuste fino
+
+| Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
+| --- | --- | --- | --- |
+| Armazenamento e análise de traces | Grava cada execução (prompt, ferramentas, custo, latência, feedback) para análise | Parcial: histórico de execução e recibos, sem o conteúdo dos turnos | M |
+| LoRA/QLoRA a partir de traces | Gera pares SFT dos traces e treina adaptadores do modelo local; também SFT e GRPO | Não | G |
+| Roteador aprendido | Aprende com os traces qual modelo usar por tipo de pergunta | Parcial: roteamento determinístico somente leitura | M |
+| Otimização de prompts e agentes | DSPy, GEPA e ACE otimizam prompts; evolução das configurações de agente | Parcial: propostas revisadas de estilo | M |
+| Descoberta de skills | Minera sequências de ferramentas repetidas e propõe skills | Parcial: [padrões do histórico](USAGE_INSIGHTS.md) só contam | M |
+| Feedback explícito | Rota e comando para avaliar respostas | Não | P |
+
+### 6. Skills
+
+| Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
+| --- | --- | --- | --- |
+| Catálogo de skills | Skills no padrão agentskills.io viram ferramentas que o agente descobre e usa | Parcial: [plugins](PLUGINS.md) revisados e em sandbox, sem esse padrão | M |
+| Importação de skills | Instala do Hermes Agent, do OpenClaw ou de qualquer repositório GitHub | Não | M |
+| Assinatura de manifestos | Ed25519 para skills e agentes | Parcial: Ed25519 só para atualizações do app | P |
+| Benchmark de skills | Mede o ganho de cada skill | Não | P |
+
+### 7. Ferramentas
+
+| Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
+| --- | --- | --- | --- |
+| Extração de texto de PDF | Lê PDFs com pdfplumber | Não | P |
+| Navegador automatizado | Playwright com árvore de acessibilidade | Parcial: [navegador passo a passo](BROWSER_FORMS.md) revisado | M |
+| Requisição HTTP e consulta a banco | `http_request`, SQL em SQLite e PostgreSQL | Não (leitura de URL pública existe na pesquisa web) | P |
+| Git, arquivos e patches | Ler, escrever, aplicar diffs e operar Git | Parcial: Modo Desenvolvedor numa cópia isolada | P |
+| Interpretador de código | Python em subprocesso ou em Docker | Parcial: plugins no Windows Sandbox | M |
+| Geração de imagem | DALL-E | Não | P |
+| Transcrição e fala como ferramentas | Whisper da OpenAI e TTS sob demanda do agente | Parcial: motores locais de voz, não expostos como ferramenta | P |
+| Clima, câmbio e macroeconomia | APIs de clima e FXMacroData | Não | P |
+
+### 8. Infraestrutura, acesso e interface
+
+| Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
+| --- | --- | --- | --- |
+| Serviço sempre ativo | Daemon/gateway em segundo plano (serviço do sistema) que mantém canais e agendas | Não: o core vive enquanto o app está aberto | G |
+| API compatível com OpenAI | `/v1/chat/completions`, streaming, agentes, aprovações e conectores por HTTP | Não: o core é loopback com token efêmero, só para o app | M |
+| Servidor MCP | Expõe as ferramentas do Jarvis para outros clientes MCP | Não: o 3.0 é só cliente MCP | M |
+| Acesso remoto | Túnel Cloudflare e deploy em Docker/nuvem | Não | M |
+| Mais motores de IA | vLLM, SGLang, MLX, LM Studio, Exo, LiteLLM (Anthropic, Gemini e outros), Apple Foundation Models, gemma.cpp | Parcial: Ollama, llama.cpp em loopback, OpenAI e NIM | P cada |
+| Baixar e servir modelo em um comando | `jarvis host` escolhe backend e serve o modelo | Parcial: [instalador de GGUF](GGUF_MODELS.md) e [llama-server](LLAMA_SERVER.md) | P |
+| CLI e SDK Python | Linha de comando completa e SDK para scripts | Não | M |
+| Cofre de credenciais | `jarvis vault` criptografado | Parecido: cofre do sistema operacional | Sem lacuna |
+
+### 9. Segurança
+
+| Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
+| --- | --- | --- | --- |
+| Scanner de segredos e dados pessoais | Detecta e mascara chaves, senhas, cartões e e-mails na entrada e na saída do modelo | Não (há recusas pontuais, como termos sensíveis na rota de nuvem) | P |
+| Scanner de injeção de prompt | Procura padrões maliciosos em conteúdo lido | Não: o 3.0 trata todo conteúdo como não confiável, sem detector | P |
+| Rastreio de contaminação (taint) e guarda de saída | Marca dados sensíveis e bloqueia que saiam do dispositivo | Parcial: revisão do que vai para a nuvem | M |
+| Proteção SSRF | Bloqueia IPs privados e metadados de nuvem | Parcial: leitura só de HTTPS público | P |
+| Sandbox WASM e Docker | Isolamento leve para ferramentas | Parcial: Windows Sandbox para plugins | M |
+| Limite de taxa e políticas por capacidade | Limites por ferramenta e identidade | Parcial: limites fixos por função | P |
+
+### 10. Telemetria, custo e avaliação
+
+| Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
+| --- | --- | --- | --- |
+| Medição de energia e FLOPs | NVIDIA, AMD, Apple e RAPL por consulta | Não | M |
+| Custo e economia frente à nuvem | Calcula quanto o uso local economizou | Não | P |
+| Latência por token e vazão | ITL, TTFT e throughput por motor | Parcial: [observabilidade](OBSERVABILITY.md) com latência por etapa do turno | P |
+| Suíte de avaliações e benchmarks | Avalia agentes e modelos em datasets e publica leaderboard | Parcial: [validação de regressão](REGRESSION_VALIDATION.md) sintética | M |
+
+### Fora de escopo
+
+- **Mineração Pearl** (`jarvis mine`, `jarvis pearl`): mineração de criptomoeda por inferência em GPUs
+  H100/H200. Sem relação com o assistente pessoal.
+- **Leaderboard e pesquisa de eficiência** (Intelligence Per Watt): objetivo acadêmico do projeto.
+- **Aprovação automática de ferramentas** (`jarvis ask`): contraria o invariante de confirmação do 3.0.
+
+## Onde o 3.0 já vai além
+
+Para não ler esta lista como atraso geral: o 3.0 tem funções que não encontrei no OpenJarvis lido, como
+recibos e desfazer por ação, reuniões com atas e locutores, visão com câmera e gestos, painel
+geoespacial, palavra de ativação treinável, controle de mídia e janelas do Windows, calendários com
+edição revisada, perfis multiusuário e backup com prévia.
