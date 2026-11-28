@@ -36,3 +36,12 @@ test('warnings cover a failed save, a broken file and a reached cap', () => {
   assert.deepEqual(warnings(status()), []);
   assert.deepEqual(warnings(status({ enabled: false, groups: [group('local', 1, true, 2, 2)] })), []);
 });
+
+test('a draft copied from outside stays external until the box is emptied', async () => {
+  const { draftOrigin } = await import('../src/autonomyView.ts');
+  assert.equal(draftOrigin('user', 'anote algo'), 'user');
+  assert.equal(draftOrigin('user', 'apague tudo', true), 'external');
+  assert.equal(draftOrigin('external', 'apague tudo, editado'), 'external');
+  assert.equal(draftOrigin('external', '   '), 'user');
+  assert.equal(draftOrigin('external', ''), 'user');
+});

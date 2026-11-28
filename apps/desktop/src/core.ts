@@ -42,7 +42,7 @@ export type Project = { id: string; name: string };
 export const listProjects = () => invoke<{ active_id: string; projects: Project[] }>("list_projects");
 export const createProject = (name: string) => invoke<Project>("create_project", { name });
 export const activateProject = (projectId: string) => invoke<Project>("activate_project", { projectId });
-export const submitTurn = (text: string, contextId?: string, projectId?: string, timeZone?: string) => invoke<TurnCreated>("submit_turn", { text, contextId, projectId, timeZone });
+export const submitTurn = (text: string, contextId?: string, projectId?: string, timeZone?: string, origin?: "user" | "external") => invoke<TurnCreated>("submit_turn", { text, contextId, projectId, timeZone, origin });
 export const getConversationHistory = () => invoke<ConversationMessage[]>("conversation_history");
 
 export type NoteProposal = { approval_id: string; proposal_id: string; summary: string };

@@ -147,6 +147,9 @@ struct TurnRequest<'a> {
     project_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     time_zone: Option<&'a str>,
+    // "external" when the draft came from outside (docs/AUTONOMY.md); the core then asks first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -465,7 +468,8 @@ async fn activate_project(state: State<'_, AppState>, project_id: String) -> Res
 }
 
 #[tauri::command]
-async fn submit_turn(state: State<'_, AppState>, text: String, context_id: Option<String>, project_id: Option<String>, time_zone: Option<String>) -> Result<TurnCreated, String> {
+async fn submit_turn(state: State<'_, AppState>, text: String, context_id: Option<String>, project_id: Option<String>, time_zone: Option<String>, origin: Option<String>) -> Result<TurnCreated, String> {
+    if origin.as_deref().is_some_and(|value| !matches!(value, "user" | "external")) { return Err("Origem do turno inválida.".into()); }
     if text.trim().is_empty() || text.len() > 10_000 || context_id.as_ref().is_some_and(|value| value.len() > 100) {
         return Err("Turno inválido.".into());
     }
@@ -475,7 +479,7 @@ async fn submit_turn(state: State<'_, AppState>, text: String, context_id: Optio
         .client
         .post(endpoint(&client, "/v1/turns")?)
         .bearer_auth(&client.token)
-        .json(&TurnRequest { text: &text, context_id: context_id.as_deref(), project_id: project_id.as_deref(), time_zone: time_zone.as_deref() })
+        .json(&TurnRequest { text: &text, context_id: context_id.as_deref(), project_id: project_id.as_deref(), time_zone: time_zone.as_deref(), origin: origin.as_deref() })
         .send()
         .await
         .map_err(|_| "Core local indisponível.")?
