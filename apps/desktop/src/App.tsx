@@ -12,7 +12,7 @@ import { ProjectNotebook } from "./ProjectNotebook";
 import { LocalAISettings } from "./LocalAISettings";
 import { AIProviders, ProviderChat } from "./AIProviders";
 import { VoiceSettings } from "./VoiceSettings";
-import { MicCalibrationPanel } from "./MicCalibration";
+import { MicCalibrationPanel } from "./MicCalibrationPanel";
 import { WakeListener } from "./WakeListener";
 import { GlobalPushToTalk } from "./GlobalPushToTalk";
 import { Profiles } from "./Profiles";
