@@ -342,6 +342,31 @@ def operate(value, *, vault=None, http=call, upload=send_document):
         if type(identifier) is not int or identifier <= 0 or not isinstance(result.get("document"), dict):
             raise OSError("Telegram")
         return {"ok": True, "message_id": identifier, "chat": mask(secret["chat_id"])}
+    if action == "send_to" and set(value) == {"workspace", "action", "chat_id", "text"}:
+        # Phase 15.7: only a group the user added to this project's list, read again here.
+        from pathlib import Path
+
+        from .telegram_groups import TelegramGroups
+
+        chat_id = value["chat_id"]
+        listed = {item["chat_id"] for item in TelegramGroups(Path(value["workspace"])).read()}
+        if not valid_text(value["text"]) or not isinstance(chat_id, str) or chat_id not in listed:
+            raise ValueError("Pedido inválido.")
+        secret = load(vault or backend(), name)
+        _STATE["applied"] = True
+        try:
+            result = http(
+                secret["token"],
+                "sendMessage",
+                {"chat_id": chat_id, "text": value["text"], "disable_web_page_preview": True},
+            )
+        except Refused:
+            _STATE["applied"] = False
+            raise
+        identifier = result.get("message_id")
+        if type(identifier) is not int or identifier <= 0:
+            raise OSError("Telegram")
+        return {"ok": True, "message_id": identifier, "chat": mask(chat_id)}
     if action == "send" and set(value) == {"workspace", "action", "text"}:
         if not valid_text(value["text"]):
             raise ValueError("Pedido inválido.")

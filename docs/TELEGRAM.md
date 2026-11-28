@@ -239,6 +239,27 @@ procurado, listado nem enviado em lote.
 - **Auditoria:** recibo `confirmed` com identificador da mensagem, tamanho e os
   12 primeiros caracteres do hash; **nunca** caminho, nome ou conteúdo.
 
+## Grupos e envio em lote (fase 15.7)
+
+Em **Grupos e envio em lote**:
+
+- **Acrescentar grupo:** informe um nome seu (1 a 60 caracteres) e o ID numérico negativo do grupo
+  (por exemplo `-1001234567890`). É uma revisão confirmada que só grava a lista local
+  `telegram-groups.json` (até 20 grupos, sem token nem texto); **nada é enviado** e o título do grupo
+  no Telegram nunca é lido. O bot precisa ter sido adicionado ao grupo para conseguir enviar.
+- **Enviar a um grupo pelo nome:** cada mensagem tem a sua revisão, que abre com **"ATENÇÃO — VAI PARA
+  UM GRUPO"** e o nome do grupo; todos os membros veem o texto e daqui não dá para apagar. O ID completo
+  fica no core; a interface vê só os 4 últimos dígitos. O worker relê a lista e recusa qualquer chat
+  que não esteja nela.
+- **Lote:** até 5 mensagens (uma por linha) para o chat configurado ou para um grupo da lista. O lote
+  cria **uma revisão por mensagem**, mostradas e confirmadas **uma a uma** ("mensagem 2 de 3"); uma
+  mensagem inválida cancela o lote inteiro antes de qualquer envio, e descartar descarta todas.
+  Não há envio de várias mensagens com uma confirmação.
+- **Remover da lista** não pede confirmação (é tirar um destino) e descarta revisões abertas para ele.
+- **Persistência:** `telegram-groups.json` fica no projeto, **fora do backup**, como `telegram-auto.json`:
+  só faz sentido junto do bot guardado no cofre deste computador. Arquivo inválido é preservado e
+  bloqueia só os envios a grupos.
+
 ## Limitações
 
 - O envio automático cobre só pendências novas da caixa de entrada e só com o
@@ -247,8 +268,9 @@ procurado, listado nem enviado em lote.
   autorização comum e diariamente numa persistente, no fuso do computador, e não
   inclui clima, cotações nem outras fontes externas.
 - Alertas de conexão ou erro do próprio Jarvis não são encaminhados.
-- Um bot e um chat por projeto; sem grupos por nome, formatação ou mensagens
-  livres digitadas. Anexos só como um arquivo por vez, nos limites acima.
+- Um bot e um chat configurado por projeto, mais até 20 grupos da lista local; sem formatação.
+  Mensagens digitadas só pelo lote, uma revisão por mensagem. Anexos só como um arquivo por vez,
+  e só ao chat configurado.
 - O diagnóstico do canal e a leitura de mensagens são só leitura (ver acima); fora
   deles, a recusa informa as causas prováveis, mas o Jarvis não repassa a
   resposta bruta do Telegram. Comandos pelo bot são ditados e confirmados no app (copiar para a conversa); não há execução nem resposta automática.
