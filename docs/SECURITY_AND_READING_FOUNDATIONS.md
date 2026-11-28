@@ -66,3 +66,15 @@ todos os invariantes do [AGENTS.md](../AGENTS.md) e dos [níveis de autonomia](A
   execução e persiste recibo `FAILED` com `rate_limited: true`).
 - **Interface e rotas:** `GET /v1/rate-limits`, `POST /v1/rate-limits/settings`, ações Tauri em
   `autonomy` e seção recolhível em **Sistema → Autonomia**.
+
+## 17.6 Feedback explícito por resposta (👍 / 👎)
+
+- **Módulo:** `packages/core/src/jarvis_core/response_feedback.py`, rotas `GET /v1/feedback` e
+  `POST /v1/feedback`, comando Tauri `response_feedback` e botões `👍 Útil` / `👎 Não útil` com
+  `aria-pressed` e motivo opcional (até 280 caracteres) nas mensagens do assistente em **Conversa**.
+- **Persistência e isolamento:** gravado em `response-feedback.json` na pasta do projeto ativo
+  (limite de 500 registros, escrita atômica, incluído em `LocalBackupService`), validando que o
+  `message_id` pertence a uma resposta `assistant` desse projeto e mascarando segredos/PII no
+  motivo via `secret_scanner.mask_secrets(..., include_pii=True)`.
+- **Invariante:** avaliações nunca são injetadas em prompts, contexto de memória ou histórico de
+  turnos.

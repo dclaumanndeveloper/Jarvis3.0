@@ -206,6 +206,7 @@ interface nativa:
 - **17.3 Detector de injeção de prompt:** leia em **Memória → Leitor passivo de PDF** um PDF com trecho de teste de injeção e confirme o banner `role="alert"` indicando dado não confiável; confirme também um texto técnico comum sem falsos alarmes.
 - **17.4 Guarda SSRF centralizada:** tente informar endereços internos (`http://127.0.0.1`, `https://169.254.169.254`, `https://0x7f000001`) em **Pesquisa na Web**, **Modelos GGUF** ou **Navegador** e confirme que são bloqueados antes da conexão.
 - **17.5 Limite de taxa por capacidade:** em **Sistema → Autonomia → Limites por capacidade**, ajuste temporariamente para `1/min` e dispare duas ações seguidas; confirme o bloqueio da segunda com recibo de falha e retorno ao normal após salvar um teto maior.
+- **17.6 Feedback explícito por resposta:** na **Conversa**, envie uma mensagem ao Jarvis, clique em `👍 Útil` e depois em `👎 Não útil` (preenchendo um motivo opcional curto e salvando); faça backup local ZIP, restaure ou reinicie e confira que a avaliação permanece salva sem aparecer nas próximas mensagens enviadas ao modelo.
 
 ## Autonomia por nível: o que validar
 

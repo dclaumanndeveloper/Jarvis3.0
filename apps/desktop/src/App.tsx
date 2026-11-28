@@ -55,7 +55,7 @@ import { appendDictationDraft } from "./voiceDictation";
 import { selectRemindersToSpeak, type ReminderCandidate } from "./voiceReminders";
 import { invoke } from "@tauri-apps/api/core";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { AlertItem, AuditEntry, Capability, ContextProposal, ConversationMessage, MemoryEntry, MemoryExclusionProposal, NoteListItem, NoteProposal, Productivity, Project, RoutineItem, TaskItem, activateProject, confirmMemoryContext, confirmMemoryExclusion, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, createProject, discardMemoryContext, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getMemorySettings, getProductivity, getSpeechStatus, getVoiceStatus, listMemory, listNotes, listProjects, listRoutines, listTasks, previewBackup, proposeMemoryContext, proposeMemoryExclusion, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, restoreBackup, searchLocal, searchMemory, setMemoryRetention, speakText, submitTurn, transcribeVoice } from "./core";
+import { AlertItem, AuditEntry, Capability, ContextProposal, ConversationMessage, FeedbackEntry, MemoryEntry, MemoryExclusionProposal, NoteListItem, NoteProposal, Productivity, Project, RoutineItem, TaskItem, activateProject, confirmMemoryContext, confirmMemoryExclusion, confirmNote, confirmNoteDeletion, confirmRoutineCreation, confirmRoutineTask, confirmTaskCompletion, confirmTaskCreation, confirmTaskDeletion, confirmTaskUpdate, createBackup, createProject, discardMemoryContext, getAuditLog, getConversationHistory, getCoreHealth, getLocalAlerts, getMemorySettings, getProductivity, getResponseFeedback, getSpeechStatus, getVoiceStatus, listMemory, listNotes, listProjects, listRoutines, listTasks, previewBackup, proposeMemoryContext, proposeMemoryExclusion, proposeNote, proposeNoteDeletion, proposeRoutine, proposeRoutineTask, proposeTask, proposeTaskCompletion, proposeTaskDeletion, proposeTaskUpdate, readNote, recordResponseFeedback, restoreBackup, searchLocal, searchMemory, setMemoryRetention, speakText, submitTurn, transcribeVoice } from "./core";
 
 const stateLabel: Record<Capability["state"], string> = {
   ready: "Pronta",
@@ -102,6 +102,9 @@ export function App() {
   const [notice, setNotice] = useState("Conectando ao core local…");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const [feedbackByMessage, setFeedbackByMessage] = useState<Record<string, FeedbackEntry>>({});
+  const [downReasonDraft, setDownReasonDraft] = useState<Record<string, string>>({});
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [note, setNote] = useState("");
   const [proposal, setProposal] = useState<NoteProposal | null>(null);
   const [notes, setNotes] = useState<NoteListItem[]>([]);
@@ -217,6 +220,8 @@ export function App() {
       setSelectedMemory(new Set());
       setMemoryEntries(null);
       setManagedMemory([]);
+      setFeedbackByMessage({});
+      setDownReasonDraft({});
       setActiveProjectId(project.id);
       setCommand(null);
       setText(""); setTextOrigin("user");
@@ -329,6 +334,41 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, []);
+
+  useEffect(() => {
+    if (activeView !== "conversation" || !activeProjectId) return;
+    let active = true;
+    getResponseFeedback()
+      .then((snap) => {
+        if (!active) return;
+        setFeedbackByMessage(snap.by_message ?? {});
+        setDownReasonDraft(
+          Object.fromEntries(
+            Object.entries(snap.by_message ?? {}).map(([id, item]) => [id, item.reason ?? ""]),
+          ),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeView, activeProjectId]);
+
+  async function onFeedback(messageId: string, verdict: "up" | "down", reason = "") {
+    if (feedbackBusy) return;
+    setFeedbackBusy(true);
+    try {
+      const snap = await recordResponseFeedback(messageId, verdict, reason);
+      setFeedbackByMessage(snap.by_message ?? {});
+      if (verdict === "down") {
+        setDownReasonDraft((current) => ({ ...current, [messageId]: snap.by_message?.[messageId]?.reason ?? reason }));
+      }
+    } catch (failure) {
+      setNotice(`Não foi possível registrar feedback: ${String(failure)}`);
+    } finally {
+      setFeedbackBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!notificationsEnabled) return;
@@ -502,7 +542,10 @@ export function App() {
           <section className="wide"><h2>Busca rápida</h2><form className="inline-form" onSubmit={onSearch}><input value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Buscar notas e tarefas" maxLength={200} /><button type="submit">Buscar</button></form>{searchResult && <div className="search-results"><p><strong>Notas</strong> {searchResult.notes.map((item) => item.preview).join(" · ") || "nenhuma"}</p><p><strong>Tarefas</strong> {searchResult.tasks.map((item) => item.title).join(" · ") || "nenhuma"}</p></div>}</section>
         </div>}
 
-{activeView === "conversation" && <div className="conversation-layout"><section className="conversation-panel"><div className="section-heading"><div><h2>Conversa</h2><p>Revise antes de enviar. Nenhuma ação externa é automática.</p></div><span className="live-chip"><i /> JARVIS</span></div><div className="conversation" aria-live="polite">{messages.length === 0 ? <p>Nenhuma conversa anterior nesta sessão.</p> : messages.map((message) => <article key={message.id} className={`message message-${message.role}`}><strong>{message.role === "user" ? "Você" : "Jarvis"}</strong>{message.role === "assistant" && <small>{message.kind === "local_ai_context" ? "IA local · contexto confirmado utilizado" : message.kind === "cloud_ai" ? "IA cloud · envio revisado" : message.kind === "local_ai" ? "IA local" : "Resposta local"}</small>}<p>{message.content}</p>{message.role === "assistant" && <button type="button" className="secondary small" onClick={() => void onSpeak(message.content)} disabled={speaking}>{speaking ? "Reproduzindo…" : "Ouvir"}</button>}</article>)}</div>{command && <ConversationCommandReview key={command.approval.approval_id} command={command} disabled={busy || switchingProject} expiresAt={command.expires_at} onFinished={receipt => onCommandFinished(receipt, command.origin_epoch)} />}<details><summary>Comandos locais por texto ou voz transcrita</summary><p>Ex.: “crie uma tarefa para estudar Rust amanhã”, “anote minha ideia”, “minha agenda”, “lembre-me de beber água em 20 minutos”. Consultas não alteram dados; escritas exigem o cartão de confirmação. Digite “ajuda comandos” para outros formatos. Contexto de memória não é usado por comandos locais.</p></details><ProviderChat key={`provider-chat-${activeProjectId}`} projectId={activeProjectId} draft={text} onDraftChange={setText} disabled={busy || switchingProject || !!command} onFinished={refresh} onBusyChange={setProviderBusy}><form className="composer" onSubmit={onSubmit}><label className="command-zone">Fuso IANA para datas e horários dos comandos<input value={commandZone} maxLength={100} disabled={busy || !!command || switchingProject} onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} onChange={event => setCommandZone(event.target.value)} /></label><textarea disabled={busy || !!command || switchingProject} aria-label="Mensagem para Jarvis" value={text} onChange={(event) => { setText(event.target.value); setTextOrigin(current => draftOrigin(current, event.target.value)); }} placeholder="O que você deseja fazer?" maxLength={10_000} /><div><button type="submit" disabled={busy || !!command || switchingProject || !activeProjectId || !text.trim()}>{busy ? "Enviando…" : "Enviar mensagem"}</button></div></form></ProviderChat></section>
+{activeView === "conversation" && <div className="conversation-layout"><section className="conversation-panel"><div className="section-heading"><div><h2>Conversa</h2><p>Revise antes de enviar. Nenhuma ação externa é automática.</p></div><span className="live-chip"><i /> JARVIS</span></div><div className="conversation" aria-live="polite">{messages.length === 0 ? <p>Nenhuma conversa anterior nesta sessão.</p> : messages.map((message) => {
+          const fb = feedbackByMessage[message.id];
+          return <article key={message.id} className={`message message-${message.role}`}><strong>{message.role === "user" ? "Você" : "Jarvis"}</strong>{message.role === "assistant" && <small>{message.kind === "local_ai_context" ? "IA local · contexto confirmado utilizado" : message.kind === "cloud_ai" ? "IA cloud · envio revisado" : message.kind === "local_ai" ? "IA local" : "Resposta local"}</small>}<p>{message.content}</p>{message.role === "assistant" && <div className="row-actions"><button type="button" className="secondary small" onClick={() => void onSpeak(message.content)} disabled={speaking}>{speaking ? "Reproduzindo…" : "Ouvir"}</button><button type="button" className="secondary small" aria-pressed={fb?.verdict === "up"} disabled={feedbackBusy} onClick={() => void onFeedback(message.id, "up")}>👍 Útil</button><button type="button" className="secondary small" aria-pressed={fb?.verdict === "down"} disabled={feedbackBusy} onClick={() => void onFeedback(message.id, "down", downReasonDraft[message.id] ?? fb?.reason ?? "")}>👎 Não útil</button></div>}{message.role === "assistant" && fb?.verdict === "down" && <div className="inline-form"><input aria-label="Motivo opcional do feedback negativo" maxLength={280} placeholder="Motivo opcional (até 280 caracteres)" value={downReasonDraft[message.id] ?? ""} disabled={feedbackBusy} onChange={(event) => setDownReasonDraft((current) => ({ ...current, [message.id]: event.target.value }))} /><button type="button" className="secondary small" disabled={feedbackBusy} onClick={() => void onFeedback(message.id, "down", downReasonDraft[message.id] ?? "")}>Salvar motivo</button></div>}</article>;
+        })}</div>{command && <ConversationCommandReview key={command.approval.approval_id} command={command} disabled={busy || switchingProject} expiresAt={command.expires_at} onFinished={receipt => onCommandFinished(receipt, command.origin_epoch)} />}<details><summary>Comandos locais por texto ou voz transcrita</summary><p>Ex.: “crie uma tarefa para estudar Rust amanhã”, “anote minha ideia”, “minha agenda”, “lembre-me de beber água em 20 minutos”. Consultas não alteram dados; escritas exigem o cartão de confirmação. Digite “ajuda comandos” para outros formatos. Contexto de memória não é usado por comandos locais.</p></details><ProviderChat key={`provider-chat-${activeProjectId}`} projectId={activeProjectId} draft={text} onDraftChange={setText} disabled={busy || switchingProject || !!command} onFinished={refresh} onBusyChange={setProviderBusy}><form className="composer" onSubmit={onSubmit}><label className="command-zone">Fuso IANA para datas e horários dos comandos<input value={commandZone} maxLength={100} disabled={busy || !!command || switchingProject} onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} onChange={event => setCommandZone(event.target.value)} /></label><textarea disabled={busy || !!command || switchingProject} aria-label="Mensagem para Jarvis" value={text} onChange={(event) => { setText(event.target.value); setTextOrigin(current => draftOrigin(current, event.target.value)); }} placeholder="O que você deseja fazer?" maxLength={10_000} /><div><button type="submit" disabled={busy || !!command || switchingProject || !activeProjectId || !text.trim()}>{busy ? "Enviando…" : "Enviar mensagem"}</button></div></form></ProviderChat></section>
           <aside className="context-dock"><h2>Voz e contexto</h2><p>{voiceDetail}</p><label className="toggle"><input type="checkbox" checked={voiceEnabled} onChange={(event) => void onVoiceEnabled(event.target.checked)} /> Microfone local</label><button type="button" disabled={!voiceEnabled || wakeBusy} onPointerDown={() => void startRecording()} onPointerUp={stopRecording} onPointerLeave={stopRecording}>{recording ? "Gravando… solte" : "Segure para falar"}</button><GlobalPushToTalk available={voiceEnabled} onPress={() => void startRecording()} onRelease={stopRecording} /><WakeListener key={activeProjectId} disabled={!voiceEnabled || recording || speaking || busy || switchingProject || !!command || !activeProjectId} onBusy={setWakeBusy} onDraft={draft => setText(current => (current ? `${current}\n${draft}` : draft).slice(0, 10_000))} /><details><summary>Ditado de texto local — transcrever e revisar antes de inserir</summary><VoiceDictation targetLabel="a conversa" disabled={busy || !!command || switchingProject} wavFromBlob={wavFromBlob} onInsert={addition => setText(current => appendDictationDraft(current, addition))} /></details><hr /><p>{speechDetail}</p><small>Use “Ouvir” em uma resposta. Nada é reproduzido automaticamente.</small>{confirmedContextId && <div className="proposal"><strong>Contexto pronto</strong><p>Será usado somente na próxima mensagem.</p><button type="button" className="secondary small" onClick={() => void onDiscardContext()}>Remover</button></div>}</aside></div>}
 
         {activeView === "notes" && <div className="split-view"><section><h2>Nova nota</h2><form onSubmit={onProposeNote}><textarea id="note" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Registre algo para consultar depois…" maxLength={10_000} /><button type="submit" disabled={busy || !note.trim() || proposal !== null}>Preparar nota</button></form><details><summary>Ditado de texto local — transcrever e revisar antes de inserir</summary><VoiceDictation targetLabel="a nota" disabled={busy || proposal !== null} wavFromBlob={wavFromBlob} onInsert={addition => setNote(current => appendDictationDraft(current, addition))} /></details>{proposal && <div className="proposal"><p>{proposal.summary}</p><button type="button" onClick={() => void onConfirmNote()} disabled={busy}>Confirmar e salvar</button></div>}</section><section><h2>Notas salvas</h2><ul className="saved-notes">{notes.length === 0 ? <li>Nenhuma nota salva.</li> : notes.map((saved) => <li key={saved.id}><button type="button" onClick={() => void onOpenNote(saved.id)}>{saved.preview || "Nota sem texto"}</button><button type="button" className="danger small" onClick={() => void onProposeDeletion(saved.id)} disabled={busy || deleteProposal !== null}>Excluir</button></li>)}</ul>{openedNote && <pre className="note-content">{openedNote}</pre>}{deleteProposal && <div className="proposal"><p>{deleteProposal.summary}</p><button type="button" className="danger" onClick={() => void onConfirmDeletion()} disabled={busy}>Confirmar exclusão</button></div>}</section></div>}
