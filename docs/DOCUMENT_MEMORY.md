@@ -1,0 +1,22 @@
+# Memória de documentos e conhecimento (Fase 18)
+
+Este documento descreve a indexação local de pastas, busca híbrida, pesquisa profunda com citações,
+sugestões de contexto, extração revisada de fatos, perfil editável do usuário, SQL somente leitura
+e resumo de sessões longas, preservando todos os invariantes do [AGENTS.md](../AGENTS.md).
+
+## 18.1 Ingestão de pastas e arquivos (`documents`)
+
+- **Módulo:** `packages/core/src/jarvis_core/document_index.py`, banco local `documents.sqlite3`
+  (incluído em `LocalBackupService`), rota revisada `/v1/documents` (`api_reviewed.REVIEWED`),
+  comando Tauri `documents` e painel recolhível em **Memória → Memória de documentos**.
+- **Formatos e limites:** texto, Markdown, código, `.pdf` (via `pdf_reader.py`) e OOXML
+  (`.docx`, `.pptx`, `.xlsx` com biblioteca padrão e teto descomprimido de 16 MiB). Limites:
+  até 20 pastas, 500 arquivos por pasta, 20 MiB por arquivo e até 400 trechos por arquivo.
+- **Chunking e segurança:** trechos de ~512 tokens com sobreposição de 64 tokens; symlinks,
+  `.git`/`node_modules`/`.venv`/`.jarvis-vault`, binários e nomes de arquivos secretos
+  (`.env*`, `*.pem`, `*.key`, `*secret*`, `*credential*`) são ignorados automaticamente.
+  Segredos encontrados no texto são mascarados e cada trecho é analisado por `prompt_injection.py`
+  e marcado como `untrusted_content: true`.
+- **Reindexação incremental e remoção:** compara SHA-256 por arquivo (pula inalterados, reindexa
+  modificados, remove ausentes). Remover uma pasta apaga apenas registros e trechos do índice
+  (`doc_folders`, `doc_files`, `doc_chunks` e `doc_chunks_fts`), sem tocar os arquivos originais.

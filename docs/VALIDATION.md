@@ -208,6 +208,10 @@ interface nativa:
 - **17.5 Limite de taxa por capacidade:** em **Sistema → Autonomia → Limites por capacidade**, ajuste temporariamente para `1/min` e dispare duas ações seguidas; confirme o bloqueio da segunda com recibo de falha e retorno ao normal após salvar um teto maior.
 - **17.6 Feedback explícito por resposta:** na **Conversa**, envie uma mensagem ao Jarvis, clique em `👍 Útil` e depois em `👎 Não útil` (preenchendo um motivo opcional curto e salvando); faça backup local ZIP, restaure ou reinicie e confira que a avaliação permanece salva sem aparecer nas próximas mensagens enviadas ao modelo.
 
+## Fase 18: o que validar
+
+- **18.1 Memória de documentos (ingestão de pastas):** abra **Memória → Memória de documentos**, informe uma pasta local real com Markdown/código/PDF/DOCX, revise a prévia (conferindo que `.env`/binários foram pulados) e confirme; altere um arquivo, use **Reindexar por hash** e depois teste **Remover** confirmando que os arquivos no disco permanecem intactos.
+
 ## Autonomia por nível: o que validar
 
 Use um perfil **de teste**. Veja [Autonomia por nível](AUTONOMY.md).
