@@ -205,6 +205,7 @@ interface nativa:
 - **17.2 Scanner de segredos e PII:** na prévia de envio para provedor cloud (**Sistema → Provedores de IA**), informe um CPF ou chave fictícia no texto de revisão e confirme que o texto enviado e a prévia mascaram o valor antes do envio sem expor o valor bruto nos detalhes.
 - **17.3 Detector de injeção de prompt:** leia em **Memória → Leitor passivo de PDF** um PDF com trecho de teste de injeção e confirme o banner `role="alert"` indicando dado não confiável; confirme também um texto técnico comum sem falsos alarmes.
 - **17.4 Guarda SSRF centralizada:** tente informar endereços internos (`http://127.0.0.1`, `https://169.254.169.254`, `https://0x7f000001`) em **Pesquisa na Web**, **Modelos GGUF** ou **Navegador** e confirme que são bloqueados antes da conexão.
+- **17.5 Limite de taxa por capacidade:** em **Sistema → Autonomia → Limites por capacidade**, ajuste temporariamente para `1/min` e dispare duas ações seguidas; confirme o bloqueio da segunda com recibo de falha e retorno ao normal após salvar um teto maior.
 
 ## Autonomia por nível: o que validar
 

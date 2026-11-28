@@ -58,12 +58,13 @@ class CoreRuntime:
 
     def __init__(
         self, capabilities: CapabilityRegistry, approvals: ApprovalStore | None = None, store: RuntimeStore | None = None,
-        responder: DeterministicResponder | None = None,
+        responder: DeterministicResponder | None = None, *, rate_limits=None,
     ) -> None:
         self._capabilities = capabilities
         self._approvals = approvals or ApprovalStore()
         self._store = store or InMemoryRuntimeStore()
         self._responder = responder or DeterministicResponder(capabilities)
+        self._rate_limits = rate_limits
         # Tokens are intentionally memory-only. A restarted runtime must not
         # revive prior consent even if its audit history remains available.
         self._store.invalidate_pending_approvals()
@@ -204,7 +205,9 @@ class CoreRuntime:
         self._store.record_approval(approval_id, turn.id, proposal)
         return ApprovalRequest(turn.id, proposal, approval_id, token)
 
-    def confirm_and_execute(self, request: ApprovalRequest, *, autonomy=None) -> ExecutionReceipt:
+    def confirm_and_execute(
+        self, request: ApprovalRequest, *, autonomy=None, origin: str = "user"
+    ) -> ExecutionReceipt:
         """Consume the approval and dispatch once.
 
         ``autonomy`` is set only when the autonomy policy (docs/AUTONOMY.md) released the
@@ -230,6 +233,30 @@ class CoreRuntime:
                 EffectState.FAILED,
                 "Capability indisponível antes do despacho.",
                 {"execution_skipped": True, "capability_state": status.state},
+            )
+        elif self._rate_limits is not None and not (
+            rate := self._rate_limits.consume(
+                authorized.proposal.capability,
+                authorized.proposal.action,
+                origin=origin,
+            )
+        ).allowed:
+            receipt = ExecutionReceipt(
+                EffectState.FAILED,
+                (
+                    f"Limite de taxa atingido para "
+                    f"{authorized.proposal.capability}/{authorized.proposal.action}; "
+                    f"aguarde {rate.retry_after_s} s."
+                ),
+                {
+                    "execution_skipped": True,
+                    "rate_limited": True,
+                    "blocked_by": rate.blocked_by,
+                    "origin": origin,
+                    "capability": authorized.proposal.capability,
+                    "action": authorized.proposal.action,
+                    "retry_after_s": rate.retry_after_s,
+                },
             )
         else:
             with timer.stage("dispatch"):

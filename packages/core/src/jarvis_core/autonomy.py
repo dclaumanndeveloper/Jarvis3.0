@@ -175,12 +175,20 @@ def _parse(raw) -> dict | None:
 class Autonomy:
     """Estado da autonomia de um perfil; seguro para várias threads."""
 
-    def __init__(self, data_dir: Path | None, *, clock=time.monotonic, wall=None) -> None:
+    def __init__(
+        self,
+        data_dir: Path | None,
+        *,
+        clock=time.monotonic,
+        wall=None,
+        rate_limits=None,
+    ) -> None:
         if data_dir is not None and not Path(data_dir).is_absolute():
             raise ValueError("Pasta da autonomia deve ser absoluta.")
         self._path = None if data_dir is None else Path(data_dir) / FILE_NAME
         self._clock = clock
         self._wall = wall or (lambda: datetime.now(timezone.utc))
+        self._rate_limits = rate_limits
         self._lock = Lock()
         self._uses: dict[str, deque[float]] = {name: deque() for name in GROUPS}
         self._ledger: deque[dict] = deque(maxlen=LEDGER_LIMIT)
@@ -293,6 +301,11 @@ class Autonomy:
             self._trim(now)
             if len(self._uses[group]) >= self._state["caps"][group]:
                 return Decision(False, level, group, "cap_reached")
+            if (
+                self._rate_limits is not None
+                and not self._rate_limits.check(capability, action, origin=origin).allowed
+            ):
+                return Decision(False, level, group, "rate_limited")
             # The slot is claimed at decision time so two concurrent turns cannot both
             # pass a cap that only has room for one.
             self._uses[group].append(now)
