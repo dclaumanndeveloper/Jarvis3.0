@@ -261,6 +261,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     capabilities.publish(CapabilityStatus("command_routines", CapabilityState.READY, "Rotinas de comandos e regras de sugestão: salvar exige revisão; cada passo é preparado quando você pede e as regras só sugerem."))
     runtime.register_executor("command_routines", command_routines)
     productivity.rules = command_routines.rule_suggestions
+    productivity.external = lambda: telegram.rule_items() + calendars.rule_items()
     commands = ConversationCommands(
         workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop, system=SystemInfo(),
         plugins=plugins, agents=agents, proactive=proactive, routines=command_routines,

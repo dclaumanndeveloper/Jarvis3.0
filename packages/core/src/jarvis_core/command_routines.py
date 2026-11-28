@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import unicodedata
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,7 +39,14 @@ MAX_SUGGESTIONS = 50
 FILE_LIMIT = 256 * 1024
 RECORDING_TTL = 900
 RUN_TTL = 1800
-EVENTS = {"reminder": "lembrete", "page_alert": "alerta de página", "task_due": "prazo de tarefa"}
+EVENTS = {
+    "reminder": "lembrete",
+    "page_alert": "alerta de página",
+    "task_due": "prazo de tarefa",
+    # Phase 16.2: external sources, from what you already read; they still only suggest.
+    "telegram_message": "mensagem do Telegram",
+    "calendar_change": "mudança no calendário",
+}
 UNCERTAIN = (
     "Não foi possível confirmar a gravação das rotinas de comandos; confira antes de repetir."
 )
@@ -292,6 +300,8 @@ class CommandRoutines:
             return "task_due"
         if kind == "page_monitor":
             return "page_alert"
+        if kind in {"telegram_message", "calendar_change"}:
+            return kind
         if kind == "manual" and isinstance(title, str) and title.startswith("Lembrete: "):
             return "reminder"
         return None
@@ -370,7 +380,8 @@ class RoutineCommandsMixin:
     )
     _RULE_CREATE = re.compile(
         r"^quando\s+(?:chegar|houver|aparecer|vier|vencer)\s+(?:um\s+|uma\s+|o\s+|a\s+)?"
-        r"(lembrete|alerta de p[áa]gina|prazo de tarefa|tarefa vencendo|tarefa vencida)"
+        r"(lembrete|alerta de p[áa]gina|prazo de tarefa|tarefa vencendo|tarefa vencida|"
+        r"mensagem (?:do|no) telegram|mudan[çc]a no calend[áa]rio|mudan[çc]a na agenda externa)"
         r"(?:\s+com\s+[\"“]([^\"”\n]{1,60})[\"”])?\s*,?\s*(?:me\s+)?(?:sugira|sugerir|sugere)"
         r"\s*:?\s*(.+)$",
         re.I | re.S,
@@ -419,6 +430,12 @@ class RoutineCommandsMixin:
         "prazo de tarefa": "task_due",
         "tarefa vencendo": "task_due",
         "tarefa vencida": "task_due",
+        "mensagem do telegram": "telegram_message",
+        "mensagem no telegram": "telegram_message",
+        "mudança no calendário": "calendar_change",
+        "mudanca no calendario": "calendar_change",
+        "mudança na agenda externa": "calendar_change",
+        "mudanca na agenda externa": "calendar_change",
     }
 
     def _routine_init(self, routines, history):
@@ -569,7 +586,15 @@ class RoutineCommandsMixin:
 
     def _rule_review(self, event_text, keyword, command):
         book = self._routine_book()
-        event = self._EVENT_WORDS[" ".join(event_text.casefold().split())]
+        folded = "".join(
+            c for c in unicodedata.normalize("NFKD", " ".join(event_text.casefold().split()))
+            if not unicodedata.combining(c)
+        )
+        event = next(
+            value
+            for key, value in self._EVENT_WORDS.items()
+            if "".join(c for c in unicodedata.normalize("NFKD", key) if not unicodedata.combining(c)) == folded
+        )
         keyword = clean_keyword(keyword)
         command = self.step_allowed(command)
         if len(book.rules()) >= MAX_RULES:

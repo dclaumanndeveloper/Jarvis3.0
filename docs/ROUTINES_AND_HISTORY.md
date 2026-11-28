@@ -52,6 +52,8 @@ Regras:
 | `quando chegar lembrete com "água" sugira minhas tarefas` | Proposta de regra |
 | `quando aparecer alerta de página sugira minhas notas` | Proposta de regra |
 | `quando houver prazo de tarefa sugira minhas tarefas` | Proposta de regra |
+| `quando chegar mensagem do Telegram com "reunião" sugira minhas tarefas` | Proposta de regra (fase 16.2) |
+| `quando houver mudança no calendário sugira minhas notas` | Proposta de regra (fase 16.2) |
 | `minhas regras` | Lista somente leitura, com o começo do ID |
 | `exclua regra ID` | Proposta para excluir (ID de pelo menos 6 caracteres) |
 
@@ -64,6 +66,18 @@ Regras:
 - A sugestão é calculada **ao ler a caixa de entrada**, sem laço em segundo plano, e pode ser resolvida ou adiada
   como qualquer item. Ela some quando o item de origem é resolvido. No máximo 50 sugestões por leitura.
 - O comando da regra segue as mesmas restrições de um passo de rotina.
+
+### Gatilhos externos (fase 16.2)
+
+Duas fontes de fora também alimentam regras, **só com o que você já leu ou sincronizou**:
+
+- **Mensagem do Telegram:** as mensagens recebidas que você leu por uma leitura revisada (ficam só na memória).
+- **Mudança no calendário:** os eventos que a última sincronização **incremental** do calendário principal trouxe
+  como novos, alterados ou removidos (fica só na memória, enquanto a conta está carregada).
+
+Essas mensagens e eventos **não entram na caixa de entrada** e nunca são lidos de novo sozinhos: a regra só acrescenta
+a sugestão de texto, como as outras. O texto delas é dado não confiável; a palavra-chave é procurada nele, e o comando
+sugerido é sempre o que você escreveu na regra, com a revisão e a confirmação de sempre.
 
 ## 3. Histórico único de execução
 
