@@ -150,6 +150,14 @@ REVIEWED = (
         "Revisão da importação do Jarvis 2.0 indisponível ou expirada.",
         default_action="import",
     ),
+    ReviewedRoutes(
+        "documents",
+        "_documents",
+        "Revisões do índice de documentos descartadas. Nada foi indexado ou removido.",
+        "Indexação local de documentos revisada",
+        "Revisão de documentos indisponível ou expirada.",
+        default_action="add_folder",
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 

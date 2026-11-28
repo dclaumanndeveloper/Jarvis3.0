@@ -62,6 +62,7 @@ from .reviewed_agents import ReviewedAgents
 from .system_info import SystemInfo
 from .autonomy import Autonomy
 from .rate_limits import CapabilityRateLimits
+from .document_index import DocumentIndex
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
 
 
@@ -214,6 +215,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     legacy_import = LegacyImport(workspace, notes=notes, agenda=agenda, workouts=workouts)
     capabilities.publish(CapabilityStatus("legacy_import", CapabilityState.READY, "Importação do Jarvis 2.0: a origem só é lida; notas, agenda e treinos entram no projeto aberto depois de revisão e confirmação."))
     runtime.register_executor("legacy_import", legacy_import)
+    documents = DocumentIndex(workspace)
+    capabilities.publish(CapabilityStatus("documents", CapabilityState.READY, "Memória de documentos: pastas locais indexadas em trechos de ~512 tokens sob revisão e confirmação."))
+    runtime.register_executor("documents", documents)
     gguf = GGUFModels(settings.data_dir)
     capabilities.publish(CapabilityStatus("gguf", CapabilityState.READY, "Modelos GGUF: nada é copiado, baixado ou executado ao iniciar; importar ou apagar exige revisão e confirmação."))
     runtime.register_executor("gguf", gguf)
@@ -326,6 +330,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         window_capture=WindowCapture(),
         app_update=app_update,
         legacy_import=legacy_import,
+        documents=documents,
         autonomy=Autonomy(settings.data_dir, rate_limits=rate_limits),
         rate_limits=rate_limits,
         commands=commands,
