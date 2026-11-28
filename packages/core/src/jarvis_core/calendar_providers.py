@@ -321,6 +321,51 @@ def payload(provider, spec, operation_id=None):
     return body
 
 
+MAX_INVITEES = 20
+INVITEE = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)+")
+
+
+def invitees(raw, own=""):
+    """Phase 15.4: 1–20 distinct e-mail addresses, never the account itself."""
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_INVITEES:
+        raise ValueError(f"Informe de 1 a {MAX_INVITEES} convidados.")
+    found = []
+    for item in raw:
+        address = item.strip() if isinstance(item, str) else ""
+        if len(address) > 254 or not INVITEE.fullmatch(address):
+            raise ValueError("Endereço de e-mail de convidado inválido.")
+        if address.casefold() == (own or "").casefold():
+            raise ValueError("Você já é o organizador; não se inclua como convidado.")
+        if address.casefold() in {value.casefold() for value in found}:
+            raise ValueError("Convidado repetido.")
+        found.append(address)
+    return found
+
+
+def invite_payload(provider, spec, addresses, operation_id):
+    body = payload(provider, spec, operation_id)
+    if provider == "google":
+        body["attendees"] = [{"email": address} for address in addresses]
+    else:
+        body["attendees"] = [
+            {"emailAddress": {"address": address}, "type": "required"} for address in addresses
+        ]
+    return body
+
+
+def attendee_addresses(provider, raw):
+    items = raw.get("attendees") if isinstance(raw, dict) else None
+    if not isinstance(items, list):
+        return []
+    if provider == "google":
+        return sorted(str(item.get("email", "")).casefold() for item in items if isinstance(item, dict))
+    return sorted(
+        str((item.get("emailAddress") or {}).get("address", "")).casefold()
+        for item in items
+        if isinstance(item, dict)
+    )
+
+
 def tokens(provider, config, response):
     access = bounded(response.get("access_token"), 8192)
     refresh = bounded(response.get("refresh_token", config.get("refresh_token", "")), 8192)
@@ -617,7 +662,7 @@ def execute(value, http=request):
             "events": [event(provider, item) for item in items],
             "partial": bool(response.get("nextPageToken") or response.get("@odata.nextLink")),
         }
-    if action not in {"create", "update", "delete", "respond"} or not connection["writable"]:
+    if action not in {"create", "invite", "update", "delete", "respond"} or not connection["writable"]:
         raise ValueError("Alteração não autorizada.")
     calendar = value.get("calendar")
     if calendar is not None:
@@ -628,9 +673,17 @@ def execute(value, http=request):
         target_base = calendar_events_base(provider, calendar)
     else:
         target_base = base
-    if action == "create":
-        body = payload(provider, value["spec"], value["operation_id"])
-        url = target_base + ("?sendUpdates=none" if provider == "google" else "")
+    if action == "invite" and calendar is not None:
+        raise ValueError("Convites só pelo calendário principal.")
+    if action in {"create", "invite"}:
+        if action == "invite":
+            # The only path that e-mails other people: Google is told to notify all of them;
+            # Outlook always sends the invitation when the event has attendees.
+            body = invite_payload(provider, value["spec"], value["attendees"], value["operation_id"])
+            url = target_base + ("?sendUpdates=all" if provider == "google" else "")
+        else:
+            body = payload(provider, value["spec"], value["operation_id"])
+            url = target_base + ("?sendUpdates=none" if provider == "google" else "")
         code, response = http("POST", url, token=token, body=body)
         if code not in {200, 201}:
             raise ValueError("Criação não confirmada. Confira calendário antes de repetir.")
@@ -721,4 +774,8 @@ def execute(value, http=request):
             for key in ("title", "body", "location", "start", "end")
         ):
             raise ValueError("Evento enviado, mas dados relidos divergem; resultado incerto.")
+        if action == "invite" and attendee_addresses(provider, response) != sorted(
+            address.casefold() for address in value["attendees"]
+        ):
+            raise ValueError("Convite enviado, mas a lista relida diverge; resultado incerto.")
     return {"connection": connection, "remote_id": identifier, "verified": True}
