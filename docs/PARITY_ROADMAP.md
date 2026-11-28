@@ -68,7 +68,7 @@ Depois da fase 14, onze lacunas do inventário foram atacadas, uma por PR, na or
 | 15.7 | Telegram: grupo pelo nome e envio em lote, cada mensagem revisada | Feito no código e nos testes offline |
 | 15.8 | Reuniões com áudio do sistema (loopback WASAPI, só Windows) | Feito no código e nos testes offline; falta Windows |
 | 15.9 | Grafo de conhecimento: entidades e relações propostas para revisão | Feito no código e nos testes offline |
-| 15.10 | Navegador com login e formulários, passo a passo revisado, sem guardar senha | Pendente |
+| 15.10 | Navegador com login e formulários, passo a passo revisado, sem guardar senha | Feito no código e nos testes offline; falta site real |
 | 15.11 | Plugins em VM (Windows Sandbox/AppContainer, só Windows) | Pendente |
 
 Fora desta fase: acompanhamento contínuo de treino (não há sensores).

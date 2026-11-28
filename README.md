@@ -263,6 +263,7 @@ documento novo apareça nesta lista.
 - [Chamadas MCP revisadas](docs/MCP_CALLS.md)
 - [Volume e mídia por comando revisado](docs/MEDIA_CONTROL.md)
 - [Reuniões locais](docs/MEETINGS.md)
+- [Navegador passo a passo — login e formulários revisados](docs/BROWSER_FORMS.md)
 - [Manutenção do índice de memória](docs/MEMORY_MAINTENANCE.md)
 - [Roteiro: adicionar uma capacidade nova](docs/NEW_CAPABILITY.md)
 - [Monitoramento de páginas](docs/PAGE_MONITORING.md)
