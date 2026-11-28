@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import plugin_runner
+from . import plugin_runner, plugin_vm
 from .receipts import EffectState, ExecutionReceipt
 
 MAX_SOURCE = 64 * 1024
@@ -182,7 +182,7 @@ def _digest(value):
 class PluginCatalog:
     """Executor for capability ``plugins`` (approve or revoke). Never executes plugin code."""
 
-    def __init__(self, data_dir, *, clock=time.monotonic, now=None, runner=None):
+    def __init__(self, data_dir, *, clock=time.monotonic, now=None, runner=None, vm_runner=None, vm_available=None):
         data_dir = Path(data_dir)
         if not data_dir.is_absolute():
             raise ValueError("Pasta de dados deve ser absoluta.")
@@ -193,6 +193,9 @@ class PluginCatalog:
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._pending = {}
         self._runner = runner
+        # Phase 15.11: optional disposable VM (Windows Sandbox), chosen per call in the review.
+        self._vm_runner = vm_runner
+        self._vm_available = vm_available or plugin_vm.available
         self._results = []
         self._busy = threading.Lock()
 
@@ -304,6 +307,8 @@ class PluginCatalog:
             "permissions": PERMISSIONS,
             "results": list(reversed(self._results)),
             "busy": self._busy.locked(),
+            "vm_available": bool(self._vm_available()),
+            "vm_timeout": plugin_vm.VM_TIMEOUT,
         }
 
     def _drafts_listing(self):
@@ -479,7 +484,8 @@ class PluginCatalog:
         if request["kind"] == "call":
             return (
                 f"Plugins: EXECUTAR o comando {request['command']} do plugin {request['name']} (hash "
-                f"{request['sha256'][:12]}) com os argumentos revisados."
+                f"{request['sha256'][:12]}) com os argumentos revisados"
+                + (", numa máquina virtual descartável do Windows Sandbox." if request.get("isolation") == "vm" else ".")
             )
         if request["kind"] == "draft":
             return f"Plugins: criar o rascunho {request['file']}.py (esqueleto sem lógica; não é carregado nem executado)."
@@ -542,10 +548,38 @@ class PluginCatalog:
             raise PluginError("As permissões do manifesto mudaram depois da aprovação.")
         spec = self._spec(manifest, payload.get("command"))
         arguments = validate_arguments(spec, payload.get("arguments", {}))
+        isolation = payload.get("isolation", "process")
+        if isolation not in {"process", "vm"}:
+            raise PluginError("Isolamento inválido.")
+        if isolation == "vm" and not self._vm_available():
+            raise PluginError(
+                "O Windows Sandbox não está disponível neste computador (exige Windows Pro, Enterprise ou "
+                "Education com o recurso Área Restrita do Windows ativado)."
+            )
         request = {
             "kind": "call", "name": name, "sha256": digest, "command": spec["name"],
-            "arguments": arguments, "permissions": manifest["permissions"],
+            "arguments": arguments, "permissions": manifest["permissions"], "isolation": isolation,
         }
+        if isolation == "vm":
+            network = "com rede, porque o plugin a declarou" if "network" in manifest["permissions"] else "sem rede"
+            effect = (
+                "EXECUTA o código deste plugin (o arquivo aprovado, conferido pelo hash) com estes argumentos exatos "
+                "dentro de uma MÁQUINA VIRTUAL DESCARTÁVEL do Windows Sandbox: ela começa limpa, roda "
+                f"{network}, sem área de transferência, impressora, câmera nem microfone, e só enxerga a "
+                "instalação do Python (somente leitura) e uma pasta com o pedido. Tudo o que o plugin gravar lá "
+                f"some quando a máquina fecha. Prazo total de {plugin_vm.VM_TIMEOUT} s, contando a inicialização "
+                "(costuma levar de 30 s a 1 min). Uma janela do Windows Sandbox aparece durante a execução. "
+                "O resultado é dado não confiável: nunca é enviado à IA nem autoriza nada."
+            )
+        else:
+            effect = (
+                "EXECUTA o código deste plugin (o arquivo aprovado, conferido pelo hash) como o seu usuário, "
+                "com estes argumentos exatos. Ele roda num subprocesso com ambiente mínimo, uma pasta de trabalho "
+                f"temporária e prazo de {CALL_TIMEOUT} s. As permissões declaradas são aplicadas por melhor "
+                "esforço (o que não foi declarado é bloqueado); ler arquivos não é restrito e isto NÃO é uma "
+                "garantia contra código malicioso. O resultado é dado não confiável: nunca é enviado à IA nem "
+                "autoriza nada. O Jarvis não verifica efeitos fora dele."
+            )
         return self._seal(
             request,
             {
@@ -556,15 +590,9 @@ class PluginCatalog:
                 "description": spec["description"],
                 "arguments": arguments,
                 "permission_labels": {p: PERMISSIONS[p] for p in manifest["permissions"]},
-                "timeout": CALL_TIMEOUT,
-                "effect": (
-                    "EXECUTA o código deste plugin (o arquivo aprovado, conferido pelo hash) como o seu usuário, "
-                    "com estes argumentos exatos. Ele roda num subprocesso com ambiente mínimo, uma pasta de trabalho "
-                    f"temporária e prazo de {CALL_TIMEOUT} s. As permissões declaradas são aplicadas por melhor "
-                    "esforço (o que não foi declarado é bloqueado); ler arquivos não é restrito e isto NÃO é uma "
-                    "garantia contra código malicioso. O resultado é dado não confiável: nunca é enviado à IA nem "
-                    "autoriza nada. O Jarvis não verifica efeitos fora dele."
-                ),
+                "timeout": plugin_vm.VM_TIMEOUT if isolation == "vm" else CALL_TIMEOUT,
+                "isolation": isolation,
+                "effect": effect,
             },
         )
 
@@ -587,13 +615,20 @@ class PluginCatalog:
             return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
         if not self._busy.acquire(blocking=False):
             return ExecutionReceipt(EffectState.FAILED, "Já há um plugin em execução; nada foi executado.", skipped)
+        vm = request.get("isolation") == "vm"
+        limit = plugin_vm.VM_TIMEOUT if vm else CALL_TIMEOUT
         try:
-            result = (self._runner or plugin_runner.run_plugin)(
+            if vm and not self._vm_available():
+                raise OSError("Windows Sandbox indisponível.")
+            runner = (self._vm_runner or plugin_vm.run_in_sandbox) if vm else (self._runner or plugin_runner.run_plugin)
+            result = runner(
                 self.folder.parent, request["name"], request["command"], source, request["arguments"],
-                request["permissions"], timeout=CALL_TIMEOUT,
+                request["permissions"], timeout=limit,
             )
-        except OSError:
-            return ExecutionReceipt(EffectState.FAILED, "Não foi possível iniciar o processo do plugin; nada foi executado.", skipped)
+        except OSError as error:
+            where = "a máquina virtual do Windows Sandbox" if vm else "o processo do plugin"
+            detail = f" ({str(error)[:120]})" if vm and str(error) else ""
+            return ExecutionReceipt(EffectState.FAILED, f"Não foi possível iniciar {where}{detail}; nada foi executado.", skipped)
         finally:
             self._busy.release()
         outcome = result.get("outcome")
@@ -604,12 +639,14 @@ class PluginCatalog:
             "isolation": [str(item) for item in result.get("isolation", [])][:6],
         }
         if result.get("timed_out"):
-            entry_log["error"] = f"Excedeu {CALL_TIMEOUT} s e foi encerrado."
+            entry_log["error"] = f"Excedeu {limit} s e foi encerrado."
             self._results = (self._results + [entry_log])[-MAX_RESULTS:]
             return ExecutionReceipt(
                 EffectState.UNCERTAIN,
-                f"O plugin excedeu {CALL_TIMEOUT} s e a árvore de processos foi encerrada. Ele pode ter causado efeitos "
-                "antes disso. Sem nova tentativa automática.",
+                (f"O plugin excedeu {limit} s e a máquina virtual foi fechada. O que ele gravou dentro dela foi apagado; "
+                 "com rede declarada, pode ter tido efeitos fora. Sem nova tentativa automática.") if vm else
+                (f"O plugin excedeu {limit} s e a árvore de processos foi encerrada. Ele pode ter causado efeitos "
+                 "antes disso. Sem nova tentativa automática."),
                 {"timed_out": True},
             )
         if outcome is None:
