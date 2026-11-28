@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from .capabilities import CapabilityState
 from .command_routines import RoutineCommandsMixin
+from .panel_undo import PanelUndoMixin
 from .desktop import APPS, CLOSABLE, FOLDERS, POWER_DELAYS, SITES, SLEEP_DELAY, site_url
 from .receipts import EffectState, ExecutionReceipt
 from .system_info import format_report
@@ -21,7 +22,7 @@ def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
-class ConversationCommands(RoutineCommandsMixin):
+class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
     _WRITES = re.compile(
         r"^(?:(?:crie|criar|adicione|adicionar|agende|agendar|defina|definir|novo)\s+"
         r"(?:uma?\s+)?(?:nota|tarefa|compromisso|lembrete)\b|"
@@ -140,6 +141,7 @@ class ConversationCommands(RoutineCommandsMixin):
         "Não há ação recente para desfazer. Só reverto as últimas ações (até 5) confirmadas de nota "
         "ou tarefa (criada, concluída ou excluída, por comando ou pelos painéis Notas e Tarefas), "
         "lembrete, volume, som ou rotina de comandos/regra criada por comando nesta sessão, "
+        "ou compromisso, rotina, exclusão da memória ou reunião alterados pelos painéis, "
         "em até 15 minutos cada."
     )
     _UNDO_LIST = frozenset(
@@ -344,7 +346,9 @@ class ConversationCommands(RoutineCommandsMixin):
         "alterados, tarefa concluída, ou nota/tarefa simples excluída, por comando nesta sessão, em até 15 minutos cada; guardo "
         "as últimas 5, da mais recente para a mais antiga), sempre com revisão; "
         "o que posso desfazer (lista, sem alterar nada). Ações dos painéis Notas e Tarefas "
-        "(criar, concluir, excluir) também entram nessa lista. "
+        "(criar, concluir, excluir), Agenda (criar, cancelar, reagendar, adiar), Rotinas "
+        "(criar, excluir), Memória (excluir do índice) e Reuniões (salvar, renomear locutores) "
+        "também entram nessa lista. "
         "Rotinas de comandos: crie a rotina manhã: minhas tarefas; minha agenda; gravar rotina nome "
         "(depois parar gravação); rodar rotina nome e próximo passo (um passo revisado por vez); "
         "minhas rotinas de comandos; exclua a rotina nome. "
@@ -384,6 +388,9 @@ class ConversationCommands(RoutineCommandsMixin):
         history=None,
         observability=None,
         cognition=None,
+        panel_routines=None,
+        memory=None,
+        meetings=None,
     ):
         self.project_id = workspace.name
         self.capabilities, self.notes, self.tasks, self.agenda = capabilities, notes, tasks, agenda
@@ -397,6 +404,7 @@ class ConversationCommands(RoutineCommandsMixin):
         self._undo_below = []
         self.clock, self._pending = clock, {}
         self._routine_init(routines, history)
+        self._panel_init(panel_routines, memory, meetings)
 
     @staticmethod
     def normalize(text):
@@ -582,10 +590,14 @@ class ConversationCommands(RoutineCommandsMixin):
             "system_info": self.system,
             "plugins": self.plugins,
             "command_routines": self.routines,
+            "routines": self.panel_routines,
+            "memory_exclusions": self.memory_inclusion,
+            "meetings": self.meetings,
         }[capability]
+        published = {"memory_exclusions": "memory"}.get(capability, capability)
         if (
             service is None
-            or self.capabilities.status(capability).state is not CapabilityState.READY
+            or self.capabilities.status(published).state is not CapabilityState.READY
         ):
             raise ValueError("Recurso local indisponível. Nenhuma ação foi executada.")
         return service
@@ -1039,6 +1051,8 @@ class ConversationCommands(RoutineCommandsMixin):
 
     def _inverse(self, value, receipt, proposal_id):
         """Describe how to reverse one confirmed command, or ``None`` if it cannot be."""
+        if value.get("panel") is not None:
+            return self._panel_inverse(value, receipt, proposal_id)
         capability, action = value["capability"], value["action"]
         evidence = receipt.evidence
         if capability == "notes" and action == "create":
@@ -1312,6 +1326,9 @@ class ConversationCommands(RoutineCommandsMixin):
             )
         if kind in {"routine", "rule"}:
             return self._routine_undo_review(entry, label, marker)
+        panel = self._panel_undo_review(entry, label, marker, zone)
+        if panel is not None:
+            return panel
         self._require("media")
         if kind == "volume":
             return self._seal(

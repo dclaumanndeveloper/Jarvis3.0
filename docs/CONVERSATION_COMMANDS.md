@@ -117,8 +117,9 @@ Regras:
 - Descartar o cartão de desfazer não apaga a entrada: dá para pedir de novo
   dentro dos 15 minutos.
 - Ações confirmadas nos painéis **Notas e Tarefas** (criar, concluir, excluir nota ou tarefa simples) entram na
-  mesma lista; qualquer outra alteração de nota ou tarefa pelo painel a apaga. Ações da Agenda, do Telegram e de
-  outros painéis não entram ([detalhes](ROUTINES_AND_HISTORY.md#4-desfazer-das-ações-dos-painéis)).
+  mesma lista; qualquer outra alteração de nota ou tarefa pelo painel a apaga. Desde a fase 15 também entram ações
+  dos painéis **Agenda, Rotinas, Memória e Reuniões**; ações do Telegram e de outros painéis não entram
+  ([detalhes](ROUTINES_AND_HISTORY.md#4-desfazer-das-ações-dos-painéis)).
 - Salvar uma rotina de comandos ou criar uma regra de sugestão pode ser desfeito (exclusão revisada).
 
 ## Datas e limites

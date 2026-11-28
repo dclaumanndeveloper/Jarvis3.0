@@ -36,6 +36,7 @@ from .projects import ProjectCatalog, ProjectError
 from .project_notebook import ProjectNotebook
 from .ollama import OllamaError
 from .meetings import Meetings
+from .panel_undo import PANEL_CLEARING
 from .productivity import ProductivityHub
 from .memory_maintenance import MemoryMaintenance
 from .workouts import Workouts
@@ -1423,6 +1424,9 @@ class LocalApiServer:
                 approval_id = path.rsplit("/", 1)[0].rsplit("/", 1)[-1]; payload = self._body(); token = payload.get("token") if isinstance(payload, dict) else None
                 request = outer._memory_exclusion_requests.pop(approval_id, None)
                 if outer._memory is None or request is None or not isinstance(token, str) or not compare_digest(token, request.token) or not outer._memory.exclude(request.entry.id): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_memory_entry"})
+                if outer._commands is not None:
+                    try: outer._commands.record_memory_exclusion(request.entry.id)
+                    except (ValueError, OSError, TypeError, KeyError, sqlite3.Error): outer._commands._undo_clear()
                 return self._json(HTTPStatus.OK, {"message": "Item removido apenas do índice de memória."})
 
             def _restore_memory_exclusion(self, path: str) -> None:
@@ -1578,6 +1582,8 @@ class LocalApiServer:
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
                 panel_undo = outer._commands is not None and request.proposal.capability in {"notes", "tasks"}
                 snapshot = self._panel_snapshot(request.proposal) if panel_undo else None
+                panel_change = outer._commands is not None and request.proposal.capability in PANEL_CLEARING
+                change_snapshot = outer._commands.panel_snapshot(request.proposal) if panel_change else None
                 try:
                     if request.proposal.capability == "semantic" and request.proposal.action in {"build", "query"} and outer._memory and outer._notes and outer._tasks:
                         outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
@@ -1588,6 +1594,10 @@ class LocalApiServer:
                 if panel_undo:
                     # The panel action joins the RAM undo list; undoing is a new reviewed proposal in Conversa.
                     try: outer._commands.record_panel_action(request.proposal, receipt, snapshot)
+                    except (ValueError, OSError, TypeError, KeyError): outer._commands._undo_clear()
+                if panel_change:
+                    # Agenda, Rotinas and Reuniões (phase 15): same RAM list, still undone by a reviewed proposal.
+                    try: outer._commands.record_panel_change(request.proposal, receipt, change_snapshot)
                     except (ValueError, OSError, TypeError, KeyError): outer._commands._undo_clear()
                 return self._json(HTTPStatus.OK, {"id": receipt.id, "state": receipt.state, "message": receipt.message, "job_id": receipt.evidence.get("job_id")})
 
