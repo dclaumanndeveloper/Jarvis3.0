@@ -63,13 +63,41 @@ fechamento (`WM_CLOSE`); **nunca encerra o processo à força**. O aplicativo po
 perguntar se você quer salvar, e trabalho não salvo pode ser perdido se você
 descartá-lo ali. No navegador, o pedido vale para todas as janelas e abas.
 
-- **Fora da lista, de propósito:** calculadora, câmera e configurações (aplicativos
-  empacotados que vivem dentro de outro processo do Windows) e o Explorador, que
-  também hospeda a área de trabalho e a barra de tarefas.
+- **Aplicativos da Microsoft Store (fase 15.6):** `fechar aplicativo calculadora`,
+  `câmera`, `configurações` ou `fotos`. As janelas deles pertencem ao
+  `ApplicationFrameHost.exe`; o worker só pede para fechar a moldura que hospeda
+  o processo do próprio app (`CalculatorApp.exe`, `WindowsCamera.exe`,
+  `SystemSettings.exe`, `Microsoft.Photos.exe`), também com `WM_CLOSE`, nunca à força.
+  As molduras de outros apps da Store não são tocadas. O recibo segue as regras abaixo.
+- **Fora da lista, de propósito:** o Explorador, que também hospeda a área de
+  trabalho e a barra de tarefas.
 - **Recibo:** `confirmed` só quando nenhuma janela restou depois de até 3 segundos;
   janelas ainda abertas (por exemplo, aguardando salvar) dão `dispatched` com a
   contagem; nenhuma janela aberta dá `failed` sem efeito; resultado ilegível ou
   interrupção dão `uncertain`, sem nova tentativa. Fechar não pode ser desfeito.
+
+## Abrir pelo menu Iniciar (fase 15.6)
+
+`abrir no menu iniciar NOME` (ou `abra NOME pelo menu iniciar`) procura um item com
+esse **nome exato** no menu Iniciar. A leitura usa `Get-StartApps` do PowerShell do
+System32, com um comando fixo e nada do seu texto na linha de comando; é só leitura.
+
+- Com um único item de nome exato, o cartão mostra o nome e o identificador (AppID) que
+  será aberto. Com vários ou nenhum, a Conversa lista até cinco parecidos e não prepara nada.
+- **Nunca oferecidos:** prompt de comando, PowerShell, Terminal, editor do registro,
+  consoles de administração (`mmc`, `.msc`), instaladores e desinstaladores, hosts de
+  script (`wscript`, `cscript`, `mshta`, `rundll32`) e o Painel de Controle.
+- Ao confirmar, o worker lê o menu de novo e só abre se o mesmo item continuar lá, por
+  `shell:AppsFolder\AppID`, como um clique no menu. Recibo `dispatched`: a janela não é
+  verificada.
+
+## Abrir site em outro navegador (fase 15.6)
+
+`abrir site github no firefox` abre o endereço HTTPS em **chrome, edge, firefox, brave ou
+opera**, em vez do navegador padrão. O executável vem dessa lista fixa e o Windows o
+encontra pelo registro (App Paths); o endereço já validado é o único argumento e é
+recusado se tiver espaços, aspas ou caracteres de comando. Se o navegador não estiver
+instalado, o Windows recusa e nada abre.
 
 ## Esvaziar a lixeira
 
@@ -178,8 +206,8 @@ indisponível.
 
 ## Limitações
 
-- Sem **fechar** aplicativos, sem busca no menu Iniciar por digitação simulada
-  e sem abrir arquivos ou pastas por caminho livre, como no 2.0.
+- Fechar só os aplicativos listados; menu Iniciar só por nome exato, sem digitação
+  simulada; sem abrir arquivos ou pastas por caminho livre, como no 2.0.
 - Sem lista de aplicativos ou sites configurável pelo usuário.
 - `chrome` e `edge` dependem de estarem instalados e registrados no Windows.
 - Sem hibernar/suspender com prazo ou cancelamento (limitação do Windows para essas ações).

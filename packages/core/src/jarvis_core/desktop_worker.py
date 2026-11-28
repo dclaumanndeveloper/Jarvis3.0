@@ -27,6 +27,14 @@ from .desktop import (
     site_url,
     user_folder,
 )
+from .desktop_more import (
+    BROWSERS,
+    CLOSABLE_PACKAGED,
+    close_packaged,
+    start_apps,
+    start_matches,
+    url_argument,
+)
 
 _STATE = {"applied": False}
 
@@ -380,6 +388,45 @@ def operate(value):
         and value["app"] in CLOSABLE
     ):
         return close_app(CLOSABLE[value["app"]])
+    if isinstance(value, dict) and set(value) == {"action", "name"} and value.get("action") == "find_start_app":
+        matches, exact = start_matches(start_apps(), value["name"])
+        return {"ok": True, "matches": matches, "exact": exact}
+    if (
+        isinstance(value, dict)
+        and set(value) == {"action", "app"}
+        and value.get("action") == "close_packaged"
+        and value["app"] in CLOSABLE_PACKAGED
+    ):
+        return close_packaged(
+            CLOSABLE_PACKAGED[value["app"]],
+            windows=_windows,
+            post=_post_close,
+            sleep=time.sleep,
+            mark=lambda: _STATE.update(applied=True),
+        )
+    if isinstance(value, dict) and set(value) == {"action", "app_id", "name"} and value.get("action") == "open_start_app":
+        matches, exact = start_matches(start_apps(), value["name"])
+        if not exact or not any(item["app_id"] == value["app_id"] for item in matches):
+            raise ValueError("O aplicativo mudou no menu Iniciar.")
+        _STATE["applied"] = True
+        try:
+            os.startfile("shell:AppsFolder\\" + value["app_id"])
+        except OSError:
+            _STATE["applied"] = False
+            raise
+        return {"ok": True}
+    if isinstance(value, dict) and set(value) == {"action", "url", "browser"} and value.get("action") == "open_site_in":
+        url = value["url"]
+        if value["browser"] not in BROWSERS or site_url(url) != url or url_argument(url) != url:
+            raise ValueError("Pedido inválido.")
+        _STATE["applied"] = True
+        try:
+            # The browser executable comes from the fixed list; the checked URL is the only argument.
+            os.startfile(BROWSERS[value["browser"]][1], "open", url)
+        except OSError:
+            _STATE["applied"] = False
+            raise
+        return {"ok": True}
     if value == {"action": "screenshot"}:
         return capture(user_folder("imagens"))
     if value == {"action": "lock_screen"}:
