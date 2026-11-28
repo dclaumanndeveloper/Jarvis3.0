@@ -185,6 +185,8 @@ interface nativa:
 - **16.2 Regras com gatilhos externos:** crie `quando chegar mensagem do Telegram com "teste" sugira minhas tarefas`,
   mande "teste" ao bot, leia as mensagens em Telegram e confira a sugestão em Produtividade; faça o mesmo com
   `quando houver mudança no calendário sugira minhas notas` após mudar um evento e sincronizar de novo.
+- **16.3 Desfazer envio no Telegram:** mande uma mensagem de teste ao chat e a um grupo de teste, apague cada uma por
+  Enviadas nesta sessão e confira no Telegram que sumiram para todos.
 
 ## Limites desta validação
 
