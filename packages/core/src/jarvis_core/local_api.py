@@ -115,7 +115,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, legacy_import=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, legacy_import=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -127,6 +127,7 @@ class LocalApiServer:
         self._runtime = runtime
         self._capabilities = capabilities
         self._notes = notes
+        self._knowledge = knowledge
         self._tasks = tasks
         self._backups = backups
         self._routines = routines
@@ -438,6 +439,15 @@ class LocalApiServer:
                         "active_id": active.id,
                         "projects": [{"id": item.id, "name": item.name} for item in outer._projects.list()],
                     })
+                if route.path in {"/v1/knowledge", "/v1/knowledge/candidates"}:
+                    # Phase 15.9: reading suggests, nothing is stored without a reviewed confirmation.
+                    if outer._knowledge is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "knowledge_unavailable"})
+                    try:
+                        value = outer._knowledge.candidates() if route.path.endswith("/candidates") else outer._knowledge.view()
+                    except (ValueError, OSError) as error:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "knowledge_invalid", "message": str(error)[:300]})
+                    return self._json(HTTPStatus.OK, value)
                 if route.path == "/v1/project-notebook":
                     if outer._backups is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "project_unavailable"})
@@ -789,6 +799,24 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_progress"})
                     labels = {"add": "Adicionar etapa", "toggle": "Atualizar etapa", "pause": "Pausar tarefa", "cancel": "Cancelar tarefa", "resume": "Retomar tarefa", "assign": "Definir responsável"}
                     return self._task_request("progress", payload, f"{labels[payload['operation']]}: {str(payload.get('title') or payload.get('task_id'))[:200]}. Confirmar alteração local.")
+                if route.path in {"/v1/knowledge-proposals", "/v1/knowledge/remove"}:
+                    payload = self._body()
+                    if not isinstance(payload, dict) or outer._knowledge is None:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "knowledge_unavailable"})
+                    try:
+                        if route.path.endswith("/remove"):
+                            # Removing a fact you added needs no confirmation.
+                            return self._json(HTTPStatus.OK, outer._knowledge.remove(payload.get("fact_id")))
+                        if sum(request.proposal.capability == "knowledge" for request in outer._note_requests.values()) >= 10:
+                            raise ValueError("Confirme ou descarte as revisões abertas do grafo antes.")
+                        match = outer._knowledge.check(payload)
+                        parameters = {key: match[key] for key in ("subject", "relation", "object", "note_id", "quote", "note_digest")}
+                        turn = outer._runtime.receive("Guardar fato no grafo de conhecimento")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("knowledge", "add", parameters, outer._knowledge.summary(parameters)))
+                    except (ValueError, OSError, RuntimeError, TypeError) as error:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "knowledge_invalid", "message": str(error)[:300] if isinstance(error, ValueError) else ""})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path == "/v1/project-notebook-proposals":
                     payload = self._body()
                     if not isinstance(payload, dict) or payload.get("action") not in {"update", "decision"}:

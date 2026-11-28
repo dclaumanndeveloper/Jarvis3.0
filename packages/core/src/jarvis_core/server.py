@@ -13,6 +13,7 @@ import time
 from .capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from .local_api import LocalApiServer
 from .notes import LocalNoteExecutor
+from .knowledge_graph import KnowledgeGraph
 from .runtime import CoreRuntime
 from .settings import Settings
 from .storage import SQLiteRuntimeStore
@@ -91,7 +92,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     settings = Settings.from_environ(os.environ, home=Path.home())
     projects = ProjectCatalog(settings.data_dir)
     workspace = projects.workspace(projects.active().id)
-    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "meetings", "productivity", "health", "apple_health", "mcp", "plans", "planner", "semantic", "media", "system_info"))
+    capabilities = CapabilityRegistry(("cloud_ai", "local_ai", "voice", "vision", "desktop", "notes", "tasks", "routines", "memory", "projects", "knowledge", "meetings", "productivity", "health", "apple_health", "mcp", "plans", "planner", "semantic", "media", "system_info"))
     capabilities.publish(CapabilityStatus("semantic", CapabilityState.READY, "Configuração de busca semântica local: desativada inicialmente, seleção e geração de vetores confirmadas."))
     capabilities.publish(CapabilityStatus("planner", CapabilityState.READY, "Rascunhos por IA local, com objetivo/schemas explicitamente selecionados; sem execução autônoma."))
     capabilities.publish(CapabilityStatus("plans", CapabilityState.READY, "Planos MCP por etapa, sempre com revisão humana."))
@@ -125,6 +126,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         runtime.record_scheduled_effect(summary, receipt)
     capabilities.publish(CapabilityStatus("agenda", CapabilityState.DEGRADED if agenda.paused else CapabilityState.READY, "Agenda local com revisão, fuso IANA e lembretes na caixa local; sem calendário externo."))
     runtime.register_executor("notes", notes)
+    knowledge = KnowledgeGraph(workspace, notes)
+    capabilities.publish(CapabilityStatus("knowledge", CapabilityState.READY, "Grafo de conhecimento das suas notas: sugestões sob consulta, cada fato só é guardado após revisão e confirmação."))
+    runtime.register_executor("knowledge", knowledge)
     runtime.register_executor("tasks", tasks)
     routines = LocalRoutineExecutor(workspace / "routines")
     runtime.register_executor("routines", routines)
@@ -293,6 +297,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         screen_time=screen_time,
         ai_providers=ai_providers,
         meetings=meetings,
+        knowledge=knowledge,
         agents=agents,
         proactive=proactive,
         learning=learning,
