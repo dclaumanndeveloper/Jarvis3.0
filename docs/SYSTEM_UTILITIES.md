@@ -77,8 +77,11 @@ consultas nem temporizadores. Sem dependências novas, persistência nova ou exe
 
 ## Limitações
 
-- O temporizador é um lembrete: não há contagem regressiva visível, som, toast
-  nem fala. Fechar o aplicativo ou trocar de projeto interrompe a verificação.
+- O temporizador é um lembrete da agenda. Desde a fase 16.4, um quadro fixo no canto da tela mostra a
+  **contagem regressiva** de cada temporizador agendado (até 24 h), lendo a agenda local a cada 5 s, sem rede. Ao
+  terminar, aparece o aviso "terminou" e, se **Tocar som ao terminar** estiver marcado (padrão), três bipes curtos
+  gerados na hora, sem arquivo. O quadro não cria nem altera nada; cancelar o temporizador some com ele sem aviso.
+  Sem fala nem notificação do sistema operacional. Fechar o aplicativo ou trocar de projeto interrompe a verificação.
 - Sem ditado de texto, tempo de tela, calibração de microfone, atualização do
   aplicativo ou instalador de modelos do 2.0. Sem monitoramento contínuo nem alerta automático.
 - A leitura de CPU é uma amostra curta, não média histórica.

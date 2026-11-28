@@ -107,3 +107,8 @@ tr.stale { opacity: 0.6; }
 
 .app-shell.panel-mode { grid-template-columns: 1fr; }
 .panel-window { margin: 0 0 .75rem; }
+
+/* Phase 16.4: timers counting down, always visible above the content. */
+.timer-countdown { position: fixed; right: 16px; bottom: 16px; z-index: 50; max-width: 320px; padding: 10px 14px; border-radius: 10px; background: var(--panel, #10151d); border: 1px solid var(--accent, #3aa3ff); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); }
+.timer-countdown p { margin: 4px 0; }
+.timer-countdown [role="alert"] { font-weight: 600; }

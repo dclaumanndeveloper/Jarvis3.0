@@ -187,6 +187,8 @@ interface nativa:
   `quando houver mudança no calendário sugira minhas notas` após mudar um evento e sincronizar de novo.
 - **16.3 Desfazer envio no Telegram:** mande uma mensagem de teste ao chat e a um grupo de teste, apague cada uma por
   Enviadas nesta sessão e confira no Telegram que sumiram para todos.
+- **16.4 Temporizador visível:** diga ou escreva `timer de 1 minuto`, confirme e confira a contagem no canto da tela,
+  o aviso "terminou" e os três bipes; desmarque o som e repita; cancele um temporizador e veja que some sem aviso.
 
 ## Limites desta validação
 
