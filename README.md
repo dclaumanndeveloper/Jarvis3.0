@@ -230,6 +230,7 @@ documento novo apareça nesta lista.
 - [Provedores e destino da conversa](docs/AI_PROVIDERS.md)
 - [Apple Saúde — importação e consultas locais](docs/APPLE_HEALTH.md)
 - [Agentes revisados (Fase 7)](docs/REVIEWED_AGENTS.md)
+- [Rotinas de comandos, regras por evento, histórico de execução e desfazer nos painéis (Fase 8)](docs/ROUTINES_AND_HISTORY.md)
 - [Arquitetura e fronteiras para desenvolvimento](docs/ARCHITECTURE.md)
 - [Contrato de paridade com Jarvis 2.0](docs/CAPABILITY_PARITY.md)
 - [Comandos locais na conversa](docs/CONVERSATION_COMMANDS.md)

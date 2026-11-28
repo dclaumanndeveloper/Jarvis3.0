@@ -28,6 +28,10 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `criar timer 5 minutos`, `temporizador de 2 horas` | Proposta de lembrete da agenda `Temporizador de N unidade` ([temporizador](SYSTEM_UTILITIES.md)) |
 | `desfazer`, `desfazer a última ação` | Proposta para reverter a última ação confirmada reversível ([Desfazer](#desfazer)) |
 | `o que posso desfazer`, `lista de desfazer` | Lista somente leitura do que ainda dá para desfazer, da mais recente para a mais antiga ([Desfazer](#desfazer)) |
+| `crie a rotina manhã: minhas tarefas; minha agenda`, `gravar rotina noite` … `parar gravação` | Proposta para salvar uma [rotina de comandos](ROUTINES_AND_HISTORY.md#1-rotinas-de-comandos-planos-com-vários-comandos) |
+| `rodar rotina manhã`, depois `próximo passo` | Mostra o plano e prepara um passo por vez, cada um com sua revisão ([rotinas](ROUTINES_AND_HISTORY.md#1-rotinas-de-comandos-planos-com-vários-comandos)) |
+| `quando chegar lembrete com "água" sugira minhas tarefas`, `minhas regras` | Proposta de [regra que só sugere](ROUTINES_AND_HISTORY.md#2-regras-por-evento-só-sugerem) na caixa de entrada, ou lista |
+| `histórico de execução`, `o que foi executado` | Consulta somente leitura do [histórico único](ROUTINES_AND_HISTORY.md#3-histórico-único-de-execução) |
 | `ajuda comandos` | Formatos disponíveis |
 
 Tarefas aceitam nome exato único ou ID/prefixo único de pelo menos seis
@@ -110,8 +114,10 @@ Regras:
   por outro meio entre a revisão e a confirmação, o valor antigo é o que volta.
 - Descartar o cartão de desfazer não apaga a entrada: dá para pedir de novo
   dentro dos 15 minutos.
-- Ações feitas pelos painéis (Notas, Tarefas, Agenda, Telegram) não entram: só
-  comandos da conversa são registrados.
+- Ações confirmadas nos painéis **Notas e Tarefas** (criar, concluir, excluir nota ou tarefa simples) entram na
+  mesma lista; qualquer outra alteração de nota ou tarefa pelo painel a apaga. Ações da Agenda, do Telegram e de
+  outros painéis não entram ([detalhes](ROUTINES_AND_HISTORY.md#4-desfazer-das-ações-dos-painéis)).
+- Salvar uma rotina de comandos ou criar uma regra de sugestão pode ser desfeito (exclusão revisada).
 
 ## Datas e limites
 
@@ -127,7 +133,8 @@ A entrada é limitada a 10.000 caracteres. Há no máximo dez revisões nativas
 pendentes por projeto, com validade de cinco minutos. O contexto de memória
 confirmado não é usado nem consumido por comandos nativos; continua disponível
 para a próxima conversa comum. Não há escuta contínua, envio automático da voz,
-shell, ferramentas externas ou composição de várias ações nesta entrega.
+shell ou ferramentas externas. Várias ações só se compõem como uma
+[rotina de comandos](ROUTINES_AND_HISTORY.md), preparada um passo revisado por vez.
 Volume, mídia e abertura de pastas, sites e aplicativos têm limites e recibos
 próprios, descritos nos guias de cada função.
 

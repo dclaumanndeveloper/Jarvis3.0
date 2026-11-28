@@ -27,6 +27,7 @@ from .project_notebook import ProjectNotebook
 from .local_ai_settings import LocalAISettings
 from .meetings import Meetings
 from .productivity import ProductivityHub
+from .command_routines import CommandRoutines
 from .memory_maintenance import MemoryMaintenance
 from .workouts import Workouts
 from .apple_health import AppleHealth
@@ -234,7 +235,15 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         )
     )
     runtime.register_executor("learning", learning)
-    commands = ConversationCommands(workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop, system=SystemInfo(), plugins=plugins, agents=agents, proactive=proactive)
+    command_routines = CommandRoutines(workspace)
+    capabilities.publish(CapabilityStatus("command_routines", CapabilityState.READY, "Rotinas de comandos e regras de sugestão: salvar exige revisão; cada passo é preparado quando você pede e as regras só sugerem."))
+    runtime.register_executor("command_routines", command_routines)
+    productivity.rules = command_routines.rule_suggestions
+    commands = ConversationCommands(
+        workspace, capabilities, notes, tasks, agenda, media=media, desktop=desktop, system=SystemInfo(),
+        plugins=plugins, agents=agents, proactive=proactive, routines=command_routines,
+        history=lambda days, zone: runtime.execution_history(days, zone),
+    )
     capabilities.publish(CapabilityStatus("commands", CapabilityState.READY, "Comandos locais na conversa: revisão e confirmação, sem seleção de ações por IA."))
     runtime.register_executor("commands", commands)
     server = LocalApiServer(

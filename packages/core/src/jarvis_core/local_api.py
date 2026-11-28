@@ -20,6 +20,8 @@ from .api_reviewed import REVIEWED
 from .api_reviewed import for_post as reviewed_post
 from .api_reviewed import for_status as reviewed_status
 from .usage_insights import InsightsError as UsageInsightsError
+from .execution_history import HistoryError
+from .storage import StorageError
 from .capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
 from .notes import LocalNoteExecutor
 from .tasks import LocalTaskExecutor
@@ -455,6 +457,23 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, outer._runtime.usage_insights(days, query.get("zone", ["UTC"])[0]))
                     except ValueError as error:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_insights_request", "message": str(error)[:200] if isinstance(error, UsageInsightsError) else "Escolha de 7 a 90 dias e um fuso válido."})
+                if route.path == "/v1/history":
+                    query = parse_qs(route.query)
+                    try:
+                        flag = query.get("include_skipped", ["false"])[0]
+                        if flag not in {"true", "false"}:
+                            raise HistoryError("include_skipped deve ser true ou false.")
+                        return self._json(HTTPStatus.OK, outer._runtime.execution_history(
+                            int(query.get("days", ["7"])[0]), query.get("zone", ["UTC"])[0],
+                            state=query.get("state", ["all"])[0], origin=query.get("origin", ["all"])[0],
+                            include_skipped=flag == "true", limit=int(query.get("limit", ["100"])[0]),
+                        ))
+                    except (ValueError, StorageError) as error:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_history_request", "message": str(error)[:200] if isinstance(error, HistoryError) else "Escolha de 1 a 90 dias, um fuso válido e filtros conhecidos."})
+                if route.path == "/v1/undo":
+                    if outer._commands is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "commands_unavailable"})
+                    return self._json(HTTPStatus.OK, {"entries": outer._commands.undo_entries(), "ttl_minutes": outer._commands.UNDO_TTL // 60, "depth": outer._commands.UNDO_DEPTH})
                 if route.path == "/v1/search":
                     query = parse_qs(route.query).get("q", [""])[0]
                     status = parse_qs(route.query).get("status", ["all"])[0]
@@ -617,7 +636,8 @@ class LocalApiServer:
                     if outer._backups is None or outer._tasks is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "productivity_unavailable"})
                     try:
-                        return self._json(HTTPStatus.OK, ProductivityHub(outer._backups.data_dir, outer._tasks, page_alerts=outer._page_monitors.schedules.alerts if outer._page_monitors else None).snapshot())
+                        rules = outer._commands.routines.rule_suggestions if outer._commands is not None and outer._commands.routines is not None else None
+                        return self._json(HTTPStatus.OK, ProductivityHub(outer._backups.data_dir, outer._tasks, page_alerts=outer._page_monitors.schedules.alerts if outer._page_monitors else None, rules=rules).snapshot())
                     except (ValueError, OSError, KeyError, TypeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_productivity_data"})
                 if route.path == "/v1/meetings":
@@ -1521,6 +1541,8 @@ class LocalApiServer:
                     return self._json(HTTPStatus.CONFLICT, {"error": "use_conversation_confirmation"})
                 if request is None or not isinstance(token, str) or not compare_digest(token, request.token):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
+                panel_undo = outer._commands is not None and request.proposal.capability in {"notes", "tasks"}
+                snapshot = self._panel_snapshot(request.proposal) if panel_undo else None
                 try:
                     if request.proposal.capability == "semantic" and request.proposal.action in {"build", "query"} and outer._memory and outer._notes and outer._tasks:
                         outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
@@ -1528,7 +1550,22 @@ class LocalApiServer:
                 except (ValueError, RuntimeError, MemoryError, OSError, sqlite3.Error):
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_approval"})
                 outer._note_requests.pop(approval_id, None)
+                if panel_undo:
+                    # The panel action joins the RAM undo list; undoing is a new reviewed proposal in Conversa.
+                    try: outer._commands.record_panel_action(request.proposal, receipt, snapshot)
+                    except (ValueError, OSError, TypeError, KeyError): outer._commands._undo_clear()
                 return self._json(HTTPStatus.OK, {"id": receipt.id, "state": receipt.state, "message": receipt.message, "job_id": receipt.evidence.get("job_id")})
+
+            def _panel_snapshot(self, proposal):
+                """What a panel deletion is about to remove, read just before it runs (RAM only, for undo)."""
+                try:
+                    if proposal.capability == "notes" and proposal.action == "delete" and outer._notes is not None:
+                        return outer._notes.read(proposal.parameters.get("note_id"))
+                    if proposal.capability == "tasks" and proposal.action == "delete" and outer._tasks is not None:
+                        return next((dict(item) for item in outer._tasks.list() if item["id"] == proposal.parameters.get("task_id")), None)
+                except (ValueError, OSError, TypeError, KeyError):
+                    return None
+                return None
 
             def _create_delete_proposal(self) -> None:
                 payload = self._body()
