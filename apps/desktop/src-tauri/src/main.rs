@@ -833,6 +833,28 @@ async fn project_notebook(state: State<'_, AppState>) -> Result<serde_json::Valu
 }
 
 #[tauri::command]
+async fn knowledge_graph(state: State<'_, AppState>, action: String, parameters: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    // Phase 15.9: reading suggests; each fact is a reviewed proposal confirmed through confirm_note.
+    let parameters = parameters.unwrap_or(serde_json::json!({}));
+    if action == "propose" {
+        let proposal = task_proposal(state, "/v1/knowledge-proposals", parameters).await?;
+        return serde_json::to_value(proposal).map_err(|_| "Proposta inválida.".into());
+    }
+    let client = state.core.lock().map_err(|_| "Core indisponível.")?.clone().ok_or("Core ausente.")?;
+    let request = match action.as_str() {
+        "read" => client.client.get(endpoint(&client, "/v1/knowledge")?),
+        "candidates" => client.client.get(endpoint(&client, "/v1/knowledge/candidates")?),
+        "remove" => client.client.post(endpoint(&client, "/v1/knowledge/remove")?).json(&parameters),
+        _ => return Err("Ação de grafo inválida.".into()),
+    };
+    let response = request.bearer_auth(&client.token).send().await.map_err(|_| "Core indisponível.".to_string())?;
+    let success = response.status().is_success();
+    let payload: serde_json::Value = response.json().await.map_err(|_| "Resposta inválida.".to_string())?;
+    if !success { return Err(payload.get("message").and_then(|value| value.as_str()).filter(|value| !value.is_empty()).unwrap_or("Grafo de conhecimento indisponível.").chars().take(400).collect()); }
+    Ok(payload)
+}
+
+#[tauri::command]
 async fn list_meetings(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let client = state.core.lock().map_err(|_| "Core indisponível.")?.clone().ok_or("Core ausente.")?;
     client.client.get(endpoint(&client, "/v1/meetings")?).bearer_auth(&client.token).send().await.map_err(|_| "Core indisponível.")?.error_for_status().map_err(|_| "Reuniões indisponíveis.")?.json().await.map_err(|_| "Resposta inválida.".into())
@@ -1204,7 +1226,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(global_ptt::plugin())
         .manage(AppState { startup_error: Mutex::new(startup_error), core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), command_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
-.invoke_handler(tauri::generate_handler![memory_graph, ai_providers::ai_providers, agents::agents, proactive::proactive, learning::learning, external_calendars::external_calendars, telegram::telegram, developer::developer, plugins::plugins, geo::geo, insights::usage_insights, insights::self_report, history::execution_history, history::undo_entries, history::observability, windows::list_monitors, windows::open_panel_window, app_update::app_update, app_update::model_catalog, legacy_import::legacy_import, identity::identity, face_identity::face_identity, gguf::gguf, llama_server::llama_server, screen_time::screen_time, global_ptt::global_ptt, profiles::profiles, switch_profile, page_monitors, web_research, conversation_commands, local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, cancel_voice_transcription, inspect_voice_speakers, transcribe_voice_labeled, bundled_wake_model, test_wake_engine, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+.invoke_handler(tauri::generate_handler![memory_graph, knowledge_graph, ai_providers::ai_providers, agents::agents, proactive::proactive, learning::learning, external_calendars::external_calendars, telegram::telegram, developer::developer, plugins::plugins, geo::geo, insights::usage_insights, insights::self_report, history::execution_history, history::undo_entries, history::observability, windows::list_monitors, windows::open_panel_window, app_update::app_update, app_update::model_catalog, legacy_import::legacy_import, identity::identity, face_identity::face_identity, gguf::gguf, llama_server::llama_server, screen_time::screen_time, global_ptt::global_ptt, profiles::profiles, switch_profile, page_monitors, web_research, conversation_commands, local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, cancel_voice_transcription, inspect_voice_speakers, transcribe_voice_labeled, bundled_wake_model, test_wake_engine, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis");
 }
