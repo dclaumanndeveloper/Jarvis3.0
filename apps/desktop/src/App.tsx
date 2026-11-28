@@ -27,6 +27,7 @@ import { Telegram } from "./Telegram";
 import { MemoryMaintenance } from "./MemoryMaintenance";
 import { MemoryGraphPanel } from "./MemoryGraph";
 import { KnowledgeGraphPanel } from "./KnowledgeGraph";
+import { TimerCountdown } from "./TimerCountdown";
 import { SemanticMemory } from "./SemanticMemory";
 import { Workouts } from "./Workouts";
 import { AppleHealth } from "./AppleHealth";
@@ -427,6 +428,7 @@ export function App() {
 
   return (
     <main className={PANEL ? "app-shell panel-mode" : "app-shell"}>
+      {!PANEL && <TimerCountdown />}
       {!PANEL && <aside className="sidebar" aria-label="Navegação principal">
         <div className="brand"><span className="brand-mark">J</span><span><strong>JARVIS</strong><small>3.0 LOCAL</small></span></div>
         <nav>{navigation.map((item) => <button key={item.id} type="button" disabled={providerBusy} className={activeView === item.id ? "nav-item active" : "nav-item"} onClick={() => setActiveView(item.id)}><span>{item.label}</span><small>{item.hint}</small></button>)}</nav>

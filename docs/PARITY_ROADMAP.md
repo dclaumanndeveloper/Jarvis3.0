@@ -83,7 +83,7 @@ por PR:
 | 16.1 | Calendários: alterar e cancelar reuniões que você organiza, avisando os convidados com revisão reforçada | Feito no código e nos testes offline; falta conta real |
 | 16.2 | Regras por evento com mensagem lida do Telegram e mudança da sincronização de calendário (só sugerem) | Feito no código e nos testes offline |
 | 16.3 | Telegram: desfazer um envio apagando a mensagem do bot (até 48 h) | Feito no código e nos testes offline; falta bot real |
-| 16.4 | Temporizador com contagem regressiva visível, som e aviso | Pendente |
+| 16.4 | Temporizador com contagem regressiva visível, som e aviso | Feito no código e nos testes offline; falta interface nativa |
 | 16.5 | YouTube: escolher um vídeo da busca e abrir aquele vídeo | Pendente |
 
 Fora por não depender de código: webhooks de calendário (exigem servidor público), Brasil no painel geoespacial (sem API
