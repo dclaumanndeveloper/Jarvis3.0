@@ -23,6 +23,8 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `abrir pasta downloads`, `abrir site github`, `tirar print`, `bloquear tela`, `fechar aplicativo chrome`, `esvaziar a lixeira`, `desligar o computador`, `hibernar o computador`, `suspender o computador` | Proposta de [abrir, capturar, bloquear, fechar, esvaziar a lixeira ou desligar](DESKTOP_OPEN.md#fechar-aplicativos), somente Windows |
 | `listar plugins`, `comandos do plugin nome`, `executar plugin nome comando chave=valor`, `executar plugin nome comando cmd com chave valor` | Consulta somente leitura dos plugins, ou proposta [revisada](PLUGINS.md#na-conversa) para executar um comando de plugin aprovado |
 | `uso de cpu`, `uso de memória`, `espaço em disco`, `informações do sistema` | Consulta local somente leitura ([diagnóstico](SYSTEM_UTILITIES.md)) |
+| `status dos agentes`, `agentes ativos`, `listar agentes`, `meus agentes` | Consulta local somente leitura das sessões e telemetria ([Agentes revisados](REVIEWED_AGENTS.md)) |
+| `monitor de logs`, `saúde dos logs`, `sugestões proativas` | Consulta local somente leitura de contadores operacionais e candidatos ([Agentes revisados](REVIEWED_AGENTS.md#2-monitor-operacional-de-logs-e-política-proativa-revisada-7b)) |
 | `criar timer 5 minutos`, `temporizador de 2 horas` | Proposta de lembrete da agenda `Temporizador de N unidade` ([temporizador](SYSTEM_UTILITIES.md)) |
 | `desfazer`, `desfazer a última ação` | Proposta para reverter a última ação confirmada reversível ([Desfazer](#desfazer)) |
 | `o que posso desfazer`, `lista de desfazer` | Lista somente leitura do que ainda dá para desfazer, da mais recente para a mais antiga ([Desfazer](#desfazer)) |
