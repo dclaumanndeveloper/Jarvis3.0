@@ -258,14 +258,27 @@ class ServiceTests(OfflineCase):
             http = self.worker.http[provider]
             self.assertTrue(all(MASTER not in call[1] for call in http.calls))
 
-    def test_deleting_or_answering_an_occurrence_cannot_even_be_reviewed(self):
+    def test_confirming_an_occurrence_deletion_deletes_only_it(self):
+        for provider in ("google", "outlook"):
+            snapshot = self.listing(provider, SeriesHTTP(provider))
+            review = self.edit(provider, snapshot, "delete")
+            self.assertIn("SOMENTE esta ocorrência", self.service.summary(review))
+            self.assertEqual(self.apply(review).state.value, "dispatched")
+            self.join(self.service)
+            last = list(self.service.journal()["operations"].values())[-1]
+            self.assertEqual((last["action"], last["state"], last["remote_id"]), ("delete", "confirmed", INSTANCE))
+            http = self.worker.http[provider]
+            deletes = [call for call in http.calls if call[0] == "DELETE"]
+            self.assertEqual(len(deletes), 1)
+            self.assertIn(INSTANCE, deletes[0][1])
+            self.assertTrue(all(MASTER not in call[1] for call in http.calls))
+
+    def test_answering_an_occurrence_cannot_be_reviewed_and_deleting_is_scoped_to_it(self):
         snapshot = self.listing("google", SeriesHTTP("google"))
-        for action, extra in (
-            ("delete", {}),
-            ("respond", {"response": "declined", "notify": False}),
-        ):
-            with self.assertRaises(ValueError, msg=action):
-                self.edit("google", snapshot, action, **extra)
+        with self.assertRaises(ValueError):
+            self.edit("google", snapshot, "respond", response="declined", notify=False)
+        review = self.edit("google", snapshot, "delete")  # phase 15.3: only this occurrence
+        self.assertEqual(review["preview"]["scope"], "occurrence")
 
     def test_plain_events_are_reviewed_as_before_without_a_scope(self):
         http = FakeCalendarHTTP("google")

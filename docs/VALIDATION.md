@@ -158,6 +158,10 @@ interface nativa:
 - **15.2 Fontes externas no resumo:** com uma conta de teste, confirme uma consulta de hoje em Calendários externos,
   leia mensagens do bot em Telegram e, em até 5 minutos, clique **Incluir fontes externas** em Produtividade.
   Os eventos devem aparecer no seu fuso; com um foco em andamento, um evento dentro dele deve gerar o aviso.
+- **15.3 Calendários:** reconecte uma conta Google de teste (o escopo novo `calendar.calendarlist.readonly` deve
+  aparecer no consentimento) e liste os calendários. Numa série de teste, exclua uma ocorrência e confira que as
+  outras continuam; leia outra série de teste e exclua-a inteira. Sincronize o principal, mude um evento pelo site
+  do provedor e sincronize de novo: só a mudança deve aparecer. Faça o mesmo com o Outlook.
 
 ## Limites desta validação
 

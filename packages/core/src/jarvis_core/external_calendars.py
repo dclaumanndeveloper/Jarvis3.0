@@ -17,12 +17,13 @@ from .agenda import wall_stamp
 from .calendar_auth import OAuthCallback, validate_connection
 from .calendar_providers import PROVIDERS, RESPONSES, scopes, valid_calendar_id
 from .calendar_reconcile import reconcile_events
+from . import calendar_sync
 from .capabilities import CapabilityState, CapabilityStatus
 from .receipts import EffectState, ExecutionReceipt
 from .web_research import digest
 
 ACCOUNT_ACTIONS = {"connect", "restore", "disconnect", "clear_history"}
-REMOTE_ACTIONS = {"list", "calendars", "series", "create", "update", "delete", "respond"}
+REMOTE_ACTIONS = {"list", "calendars", "series", "create", "update", "delete", "respond", "sync"}
 
 
 def run_calendar_worker(value, cancel):
@@ -145,6 +146,8 @@ class ExternalCalendars:
         self._sessions, self._snapshots, self._drafts = {}, {}, {}
         self._catalogs = {}  # RAM only: calendars listed by a confirmed query
         self._series = {}  # RAM only: a series master read by a confirmed query
+        self._sync = {}  # RAM only (phase 15.3): sync token and mirror of the principal calendar
+        self._sync_message = None
         self._receipts, self._thread, self._auth = deque(), None, None
         self._busy, self._closed = False, False
         self._message = "Contas desativadas nesta sessão. Nenhum acesso externo ao iniciar."
@@ -338,13 +341,22 @@ class ExternalCalendars:
                 if session is None:
                     raise ValueError("Conecte/carregue a conta antes de consultar.")
                 value["account"] = session["connection"]["label"]
-                if action not in {"list", "calendars"} and not session["connection"]["writable"]:
+                if action not in {"list", "calendars", "sync"} and not session["connection"]["writable"]:
                     raise ValueError("Conta autorizada somente para leitura.")
-                if action == "calendars" and provider != "outlook":
-                    raise ValueError(
-                        "O Google só lista calendários com um escopo que o Jarvis não pede; "
-                        "informe o ID do calendário na consulta."
+                if action == "sync":
+                    if parameters.get("calendar") not in (None, "", "primary"):
+                        raise ValueError("A sincronização incremental cobre só o calendário principal.")
+                    value["query"] = query_spec(parameters)
+                    state = self._sync.get(provider)
+                    incremental = bool(
+                        state
+                        and state["session_id"] == session["id"]
+                        and state["query"] == value["query"]
+                        and state["token"]
                     )
+                    value["incremental"] = incremental
+                    if incremental:
+                        value["sync_token"] = state["token"]
                 if action == "list":
                     value["query"] = query_spec(parameters)
                     value["calendar"] = self._calendar(provider, parameters.get("calendar"))
@@ -385,6 +397,18 @@ class ExternalCalendars:
                     value["original"] = deepcopy(chosen)
                     value["master_id"] = chosen["series"]["master_id"]
                     value["snapshot_id"] = parameters["snapshot_id"]
+                elif action == "delete" and parameters.get("series_id") is not None:
+                    series = self._series.get(provider)
+                    if not series or series["public"]["series_id"] != parameters.get("series_id"):
+                        raise ValueError("Leitura da série expirada; revise a leitura novamente.")
+                    master = series["public"]["master"]
+                    if not master.get("master_editable"):
+                        raise ValueError("Esta série não pode ser excluída por aqui.")
+                    value.update(
+                        scope="series",
+                        original=deepcopy(master),
+                        series_id=parameters["series_id"],
+                    )
                 elif action == "update" and parameters.get("series_id") is not None:
                     series = self._series.get(provider)
                     if not series or series["public"]["series_id"] != parameters.get("series_id"):
@@ -445,14 +469,14 @@ class ExternalCalendars:
                         original["editable"]
                         or (
                             cal is None
-                            and action == "update"
+                            and action in {"update", "delete"}
                             and original.get("series_editable") is True
                         )
                     ):
                         raise ValueError(
                             "Evento somente para consulta: série/convite/reunião/sem ETag."
                         )
-                    elif action == "update" and not original["editable"]:
+                    elif action in {"update", "delete"} and not original["editable"]:
                         value["scope"] = "occurrence"  # one occurrence, never the series itself
                     if cal is not None:
                         value["calendar"] = deepcopy(cal)
@@ -469,7 +493,11 @@ class ExternalCalendars:
             if "series_id" in value:
                 expires = min(expires, self._series[provider]["expires"])
             if action == "create" and value.get("calendar") is not None:
-                source = self._catalogs[provider] if provider == "outlook" else self._snapshots[provider]
+                source = (
+                    self._catalogs[provider]
+                    if provider == "outlook" or provider in self._catalogs
+                    else self._snapshots[provider]
+                )
                 expires = min(expires, source["expires"])
             self._drafts[identifier] = {"value": value, "hash": signature, "expires": expires}
             public = deepcopy(value)
@@ -478,6 +506,7 @@ class ExternalCalendars:
                 public["scopes"] = scopes(provider, value["config"]["writable"])
             public.pop("journal_hash")
             public.pop("session_id")
+            public.pop("sync_token", None)  # opaque provider cursor: stays in the core
             return {
                 "request_id": identifier,
                 "payload_hash": signature,
@@ -491,6 +520,17 @@ class ExternalCalendars:
             return None
         if not valid_calendar_id(provider, selected):
             raise ValueError("ID de calendário inválido.")
+        if provider == "google" and self._catalogs.get("google"):
+            listed = next(
+                (c for c in self._catalogs["google"]["public"]["calendars"] if c["id"] == selected),
+                None,
+            )
+            if listed is not None:
+                if listed["default"]:
+                    return None
+                if for_write and listed["can_edit"] is not True:
+                    raise ValueError("Calendário não principal sem permissão de edição.")
+                return {"id": listed["id"], "name": listed["name"], "can_edit": bool(listed["can_edit"])}
         if provider == "google":
             if not for_write:
                 return {"id": selected, "name": selected}
@@ -563,6 +603,31 @@ class ExternalCalendars:
                     "regra de repetição não são alterados; releitura com ETag, verificação posterior "
                     "e recibo incerto sem retry. Ocorrências já alteradas à parte podem manter os "
                     "seus próprios valores, conforme o provedor."
+                )
+            if value["action"] == "sync":
+                kind = (
+                    "só as mudanças desde a última sincronização desta sessão"
+                    if value.get("incremental")
+                    else "uma leitura completa do período (até 500 eventos), que inicia a "
+                    "sincronização incremental"
+                )
+                return (
+                    f"Calendário {value['provider']}: sincronizar o calendário principal, {kind}. "
+                    "Só leitura; o token de sincronização e a cópia dos eventos ficam só na memória "
+                    "desta sessão. Nada é escrito no provedor nem na agenda local."
+                )
+            if value["action"] == "delete" and value.get("scope") == "series":
+                return (
+                    f"Calendário {value['provider']}: EXCLUIR A SÉRIE INTEIRA, com todas as "
+                    "ocorrências passadas e futuras, sobre a versão do evento-mestre lida e "
+                    "revisada. Com ETag, releitura e verificação posterior; sem convidados "
+                    "avisados e sem retry."
+                )
+            if value["action"] == "delete" and value.get("scope") == "occurrence":
+                return (
+                    f"Calendário {value['provider']}: excluir SOMENTE esta ocorrência de uma série "
+                    "recorrente. A série e as outras ocorrências não são tocadas; com ETag da "
+                    "ocorrência, releitura e verificação posterior. Sem retry."
                 )
             if value["action"] == "update" and value.get("scope") == "occurrence":
                 return (
@@ -720,6 +785,7 @@ class ExternalCalendars:
                     self._snapshots.pop(provider, None)
                     self._catalogs.pop(provider, None)
                     self._series.pop(provider, None)
+                    self._sync.pop(provider, None)
                     self.publish()
                 self.vault.forget(provider)
             else:
@@ -761,6 +827,8 @@ class ExternalCalendars:
                             "master": deepcopy(master),
                         },
                     }
+                if action == "sync":
+                    self._apply_sync(provider, value, result)
                 if action == "calendars":
                     found = result.get("calendars")
                     if not isinstance(found, list) or len(found) > 50:
@@ -791,7 +859,8 @@ class ExternalCalendars:
                     }
                 elif action in {"create", "update", "delete", "respond", "disconnect"}:
                     self._snapshots.pop(provider, None)
-                    if action == "update" and value.get("scope") == "series":
+                    self._sync.pop(provider, None)  # our own write: resync from scratch
+                    if action in {"update", "delete"} and value.get("scope") == "series":
                         self._series.pop(provider, None)
                 if (
                     action in {"create", "update", "delete", "respond"}
@@ -807,7 +876,11 @@ class ExternalCalendars:
                 if "remote_id" in result:
                     operation["remote_id"] = result["remote_id"]
                 self._write(data, expected)
-                self._message = "Calendário: operação verificada; sem sincronização automática."
+                self._message = (
+                    self._sync_message
+                    if action == "sync" and self._sync_message
+                    else "Calendário: operação verificada; sem sincronização automática."
+                )
                 self._receipts.append(
                     (
                         "Calendário externo: operação concluída",
@@ -820,7 +893,8 @@ class ExternalCalendars:
             with self._lock:
                 if action in {"create", "update", "delete", "respond", "disconnect"}:
                     self._snapshots.pop(provider, None)
-                    if action == "update" and value.get("scope") == "series":
+                    self._sync.pop(provider, None)
+                    if action in {"update", "delete"} and value.get("scope") == "series":
                         self._series.pop(provider, None)
                 try:
                     data = self.journal()
@@ -864,6 +938,7 @@ class ExternalCalendars:
             self._snapshots.clear()
             self._catalogs.clear()
             self._series.clear()
+            self._sync.clear()
             self._auth = None
 
     def reset(self):
@@ -879,6 +954,55 @@ class ExternalCalendars:
             while self._receipts:
                 callback(*self._receipts[0])
                 self._receipts.popleft()
+
+    def _apply_sync(self, provider, value, result):
+        """Called with the lock held: update the RAM mirror and the five-minute snapshot."""
+        self._sync_message = None
+        if result.get("expired") is True:
+            self._sync.pop(provider, None)
+            self._snapshots.pop(provider, None)
+            self._sync_message = (
+                "Calendário: a sincronização expirou no provedor; a próxima será completa. "
+                "Nada foi alterado."
+            )
+            return
+        changes = result.get("changes")
+        if not isinstance(changes, list) or len(changes) > calendar_sync.MAX_ITEMS:
+            raise ValueError("Sincronização inválida.")
+        state = self._sync.get(provider)
+        session_id = self._sessions[provider]["id"]
+        if not value.get("incremental") or not state or state["session_id"] != session_id:
+            state = {"session_id": session_id, "query": value["query"], "token": None, "events": {}}
+        counts = calendar_sync.apply(state["events"], changes, value["query"])
+        token = result.get("sync_token")
+        state["token"] = token if calendar_sync.valid_token(token) else None
+        if result.get("partial") or state["token"] is None:
+            self._sync.pop(provider, None)  # incomplete: the next sync starts over
+        else:
+            self._sync[provider] = state
+        events, more = calendar_sync.window(state["events"])
+        self._snapshots[provider] = {
+            "expires": time.monotonic() + 300,
+            "public": {
+                "snapshot_id": secrets.token_hex(16),
+                "events": deepcopy(events),
+                "query": value["query"],
+                "calendar": None,
+                "partial": bool(result.get("partial")) or more,
+                "sync": {
+                    "incremental": bool(value.get("incremental")),
+                    **counts,
+                    "total": len(state["events"]),
+                    "resumable": provider in self._sync,
+                },
+            },
+        }
+        kind = "incremental" if value.get("incremental") else "completa"
+        self._sync_message = (
+            f"Calendário: sincronização {kind} verificada; {counts['added']} novo(s), "
+            f"{counts['updated']} alterado(s), {counts['removed']} removido(s). "
+            "Nada foi escrito no provedor."
+        )
 
     def briefing_sources(self):
         """RAM only, no network: the last confirmed query of each loaded account (phase 15.2)."""

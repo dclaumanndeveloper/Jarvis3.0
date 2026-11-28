@@ -107,11 +107,13 @@ class CatalogTests(OfflineCase):
             with self.assertRaises(ValueError, msg=bad):
                 calendar_catalog(bad)
 
-    def test_google_does_not_list_calendars_and_nothing_is_sent(self):
+    def test_google_lists_calendars_only_on_the_fixed_read_only_url(self):
+        # Phase 15.3: the list needs ``calendar.calendarlist.readonly`` (see test_calendar_sync).
         http = SecondaryHTTP("google")
         with self.assertRaises(ValueError):
-            run("google", http, "calendars")
-        self.assertEqual(http.calls, [])
+            run("google", http, "calendars")  # this fake has no list: refused, never guessed
+        self.assertEqual(len(http.calls), 1)
+        self.assertTrue(http.calls[0][1].startswith("https://www.googleapis.com/calendar/v3/users/me/calendarList?"))
 
 
 class SecondaryQueryTests(OfflineCase):
@@ -180,7 +182,7 @@ class SecondaryQueryTests(OfflineCase):
             "https://graph.microsoft.com/v1.0/me/calendars/a/../../drive?x=1",
             "https://www.googleapis.com/calendar/v3/calendars/a%2F..%2Fb/events",
             "https://www.googleapis.com/calendar/v3/calendars/x/acl?a=b",
-            "https://www.googleapis.com/calendar/v3/users/me/calendarList?x=1",
+            "https://www.googleapis.com/calendar/v3/users/other/calendarList?x=1",
             "https://evil.example/calendar/v3/calendars/abc/events?x=1",
         ):
             with self.assertRaises(ValueError, msg=evil):
@@ -217,9 +219,7 @@ class ServiceTests(OfflineCase):
     def account(self, provider):
         return self.service.status()["accounts"][provider]
 
-    def test_google_has_no_listing_and_outlook_needs_a_confirmed_one_first(self):
-        with self.assertRaises(ValueError):
-            self.service.prepare("google", "calendars", {})
+    def test_outlook_needs_a_confirmed_listing_first(self):
         with self.assertRaises(ValueError):
             self.service.prepare("outlook", "list", {**form(), "calendar": TEAM})
         self.perform("calendars", "outlook")
