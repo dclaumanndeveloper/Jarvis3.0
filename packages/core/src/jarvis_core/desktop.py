@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .capabilities import CapabilityState
+from .desktop_more import BROWSERS, CLOSABLE_PACKAGED, url_argument, valid_app_id
 from .receipts import EffectState, ExecutionReceipt
 
 UNSUPPORTED = "Abrir pastas, sites e aplicativos disponível somente no Windows nesta entrega."
@@ -286,6 +287,25 @@ class DesktopControl:
         self.require()
         return user_folder(key, home=self._home, registry=self._registry)
 
+    def find_start_app(self, name):
+        """Read-only (phase 15.6): Start menu entries named ``name``; shells and consoles left out."""
+        self.require()
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 120:
+            raise ValueError("Informe o nome do aplicativo do menu Iniciar (até 120 caracteres).")
+        try:
+            result = self._worker({"action": "find_start_app", "name": name.strip()})
+        except DesktopError:
+            raise ValueError("Não foi possível ler o menu Iniciar; nada foi aberto.") from None
+        matches = result.get("matches")
+        if not isinstance(matches, list) or len(matches) > 5 or not all(
+            isinstance(item, dict)
+            and isinstance(item.get("name"), str)
+            and valid_app_id(item.get("app_id"))
+            for item in matches
+        ):
+            raise ValueError("Leitura do menu Iniciar inválida; nada foi aberto.")
+        return matches, result.get("exact") is True
+
     def latest(self):
         """Read-only: Downloads folder and its newest allowed file name."""
         directory = self.folder("downloads")
@@ -303,6 +323,26 @@ class DesktopControl:
             return {"action": action, "app": parameters["app"]}
         if action == "close_app" and set(parameters) == {"app"} and parameters["app"] in CLOSABLE:
             return {"action": action, "app": parameters["app"]}
+        if (
+            action == "close_packaged"
+            and set(parameters) == {"app"}
+            and parameters["app"] in CLOSABLE_PACKAGED
+        ):
+            return {"action": action, "app": parameters["app"]}
+        if action == "open_start_app" and set(parameters) == {"app_id", "name"}:
+            name = parameters["name"]
+            if valid_app_id(parameters["app_id"]) and isinstance(name, str) and 1 <= len(name) <= 200:
+                return {"action": action, "app_id": parameters["app_id"], "name": name}
+        if action == "open_site_in" and set(parameters) == {"url", "browser"}:
+            url = parameters["url"]
+            if (
+                parameters["browser"] in BROWSERS
+                and isinstance(url, str)
+                and "://" in url
+                and site_url(url) == url
+                and url_argument(url) == url
+            ):
+                return {"action": action, "url": url, "browser": parameters["browser"]}
         if action == "empty_trash" and set(parameters) == {"items", "bytes"}:
             if _trash_counts(parameters["items"], parameters["bytes"]) and parameters["items"] > 0:
                 return {"action": action, "items": parameters["items"], "bytes": parameters["bytes"]}
@@ -488,6 +528,8 @@ class DesktopControl:
         if request["action"] in SLEEP_ACTIONS:
             return self._sleep_receipt(request["action"])
         if request["action"] == "close_app":
+            return self._close_receipt(request["app"], result)
+        if request["action"] == "close_packaged":
             return self._close_receipt(request["app"], result)
         if request["action"] == "empty_trash":
             return self._trash_receipt(request, result)

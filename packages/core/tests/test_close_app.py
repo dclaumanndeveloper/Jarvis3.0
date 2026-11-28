@@ -83,7 +83,7 @@ class CloseReceiptTests(DesktopCase):
         self.assertEqual(self.apply(outcome).state, EffectState.CONFIRMED)
         self.assertEqual(self.shell.calls, [{"action": "close_app", "app": "chrome"}])
         self.assertEqual(self.apply(outcome).state, EffectState.FAILED)
-        for text in ("fechar aplicativo calculadora", "fechar aplicativo explorer", "fechar aplicativo"):
+        for text in ("fechar aplicativo explorador de arquivos", "fechar aplicativo explorer", "fechar aplicativo"):
             self.assertEqual(self.commands.prepare(text)["routing"], "clarification", text)
         for text in ("como fechar o chrome?", "fechar a porta", "feche"):
             self.assertFalse(self.commands.recognizes(text), text)
