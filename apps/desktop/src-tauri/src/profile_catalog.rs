@@ -5,6 +5,8 @@
 //! Os demais ficam em `<base>/profiles/<id>/`, com ID aleatório independente do nome.
 //! O catálogo `<base>/profiles.json` guarda só nomes e a seleção da próxima abertura;
 //! não contém segredos. Perfis não autorizam ações nem trocam de identidade sozinhos.
+//! Um perfil pode ter senha (Fase 13b): o catálogo guarda só o hash scrypt com sal, calculado
+//! e conferido por `jarvis_core.profile_auth`; a senha nunca é gravada.
 
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::RandomState;
@@ -29,6 +31,44 @@ pub struct Profile {
     /// and repeating the deletion finishes it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub pending_delete: bool,
+    /// Salted scrypt hash of the profile password; absent when the profile has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock: Option<Lock>,
+}
+
+/// What `jarvis_core.profile_auth` returns for a password: never the password itself.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lock {
+    pub alg: String,
+    pub n: u32,
+    pub r: u32,
+    pub p: u32,
+    pub salt: String,
+    pub hash: String,
+}
+
+fn base64_of(value: &str, bytes: usize) -> bool {
+    let length = bytes.div_ceil(3) * 4;
+    value.len() == length
+        && value.bytes().enumerate().all(|(index, byte)| {
+            byte.is_ascii_alphanumeric()
+                || byte == b'+'
+                || byte == b'/'
+                || (byte == b'=' && index >= length - 2)
+        })
+}
+
+impl Lock {
+    pub fn valid(&self) -> bool {
+        self.alg == "scrypt"
+            && (16_384..=1_048_576).contains(&self.n)
+            && self.n.is_power_of_two()
+            && self.r == 8
+            && self.p == 1
+            && base64_of(&self.salt, 16)
+            && base64_of(&self.hash, 32)
+    }
 }
 
 fn is_false(value: &bool) -> bool {
@@ -41,6 +81,9 @@ pub struct Catalog {
     pub version: u32,
     pub profiles: Vec<Profile>,
     pub next: String,
+    /// Password of the Principal profile, which has no entry in `profiles`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_lock: Option<Lock>,
 }
 
 impl Default for Catalog {
@@ -49,6 +92,7 @@ impl Default for Catalog {
             version: 1,
             profiles: Vec::new(),
             next: MAIN.to_string(),
+            main_lock: None,
         }
     }
 }
@@ -58,6 +102,7 @@ pub struct Entry {
     pub id: String,
     pub name: String,
     pub pending_delete: bool,
+    pub locked: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -119,6 +164,14 @@ fn validate(catalog: &Catalog) -> Result<(), String> {
             .to_string()
     };
     if catalog.version != 1 || catalog.profiles.len() > MAX_PROFILES {
+        return Err(invalid());
+    }
+    if catalog
+        .main_lock
+        .iter()
+        .chain(catalog.profiles.iter().filter_map(|profile| profile.lock.as_ref()))
+        .any(|lock| !lock.valid())
+    {
         return Err(invalid());
     }
     let mut names: Vec<String> = Vec::new();
@@ -210,42 +263,100 @@ pub fn active(base: &Path) -> Result<(String, PathBuf), String> {
     Ok((catalog.next, root))
 }
 
+fn to_entry(profile: &Profile) -> Entry {
+    Entry {
+        id: profile.id.clone(),
+        name: profile.name.clone(),
+        pending_delete: profile.pending_delete,
+        locked: profile.lock.is_some(),
+    }
+}
+
+fn main_entry(catalog: &Catalog) -> Entry {
+    Entry {
+        id: MAIN.into(),
+        name: MAIN_NAME.into(),
+        pending_delete: false,
+        locked: catalog.main_lock.is_some(),
+    }
+}
+
 fn entry(catalog: &Catalog, id: &str) -> Entry {
     if id == MAIN {
-        return Entry {
-            id: MAIN.into(),
-            name: MAIN_NAME.into(),
-            pending_delete: false,
-        };
+        return main_entry(catalog);
     }
     catalog
         .profiles
         .iter()
         .find(|profile| profile.id == id)
-        .map(|profile| Entry {
-            id: profile.id.clone(),
-            name: profile.name.clone(),
-            pending_delete: profile.pending_delete,
-        })
+        .map(to_entry)
         .unwrap_or(Entry {
             id: id.into(),
             name: "Perfil desconhecido".into(),
             pending_delete: false,
+            locked: false,
         })
+}
+
+/// The password hash of a profile, if it has one.
+pub fn lock_of(base: &Path, id: &str) -> Result<Option<Lock>, String> {
+    let catalog = load(base)?;
+    if id == MAIN {
+        return Ok(catalog.main_lock);
+    }
+    catalog
+        .profiles
+        .into_iter()
+        .find(|profile| profile.id == id)
+        .map(|profile| profile.lock)
+        .ok_or_else(|| "Perfil inexistente.".to_string())
+}
+
+/// Sets or removes a profile password hash. The caller checks the current password first.
+pub fn set_lock(base: &Path, id: &str, lock: Option<Lock>) -> Result<Entry, String> {
+    if lock.as_ref().is_some_and(|value| !value.valid()) {
+        return Err("Proteção do perfil inválida.".into());
+    }
+    let mut catalog = load(base)?;
+    if id == MAIN {
+        catalog.main_lock = lock;
+    } else {
+        let profile = catalog
+            .profiles
+            .iter_mut()
+            .find(|profile| profile.id == id && !profile.pending_delete)
+            .ok_or_else(|| "Perfil inexistente ou em exclusão.".to_string())?;
+        profile.lock = lock;
+    }
+    save(base, &catalog)?;
+    Ok(entry(&catalog, id))
+}
+
+/// Folder of a profile that can be opened now: listed, not being deleted, folder present.
+pub fn openable(base: &Path, id: &str) -> Result<(Entry, PathBuf), String> {
+    let catalog = load(base)?;
+    if id != MAIN
+        && !catalog
+            .profiles
+            .iter()
+            .any(|profile| profile.id == id && !profile.pending_delete)
+    {
+        return Err("Perfil inexistente ou em exclusão.".into());
+    }
+    let root = root_for(base, id);
+    if id != MAIN {
+        match fs::symlink_metadata(&root) {
+            Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {}
+            _ => return Err("A pasta desse perfil não foi encontrada.".into()),
+        }
+    }
+    Ok((entry(&catalog, id), root))
 }
 
 pub fn view(base: &Path, active_id: &str) -> Result<View, String> {
     let catalog = load(base)?;
-    let mut profiles = vec![Entry {
-        id: MAIN.into(),
-        name: MAIN_NAME.into(),
-        pending_delete: false,
-    }];
-    profiles.extend(catalog.profiles.iter().map(|profile| Entry {
-        id: profile.id.clone(),
-        name: profile.name.clone(),
-        pending_delete: profile.pending_delete,
-    }));
+    let mut profiles = vec![main_entry(&catalog)];
+    profiles.extend(catalog.profiles.iter().map(to_entry));
     Ok(View {
         active: entry(&catalog, active_id),
         next: entry(&catalog, &catalog.next),
@@ -292,6 +403,7 @@ pub fn create(base: &Path, raw_name: &str) -> Result<Entry, String> {
         id: id.clone(),
         name: name.clone(),
         pending_delete: false,
+        lock: None,
     });
     if let Err(error) = save(base, &catalog) {
         let _ = fs::remove_dir(&folder); // empty folder only; never touches data
@@ -301,6 +413,7 @@ pub fn create(base: &Path, raw_name: &str) -> Result<Entry, String> {
         id,
         name,
         pending_delete: false,
+        locked: false,
     })
 }
 
@@ -356,11 +469,7 @@ pub fn check_deletable(base: &Path, id: &str, active_id: &str) -> Result<Entry, 
         .profiles
         .iter()
         .find(|profile| profile.id == id)
-        .map(|profile| Entry {
-            id: profile.id.clone(),
-            name: profile.name.clone(),
-            pending_delete: profile.pending_delete,
-        })
+        .map(to_entry)
         .ok_or_else(|| "Perfil inexistente.".to_string())
 }
 
@@ -374,11 +483,7 @@ pub fn begin_delete(base: &Path, id: &str, active_id: &str) -> Result<Entry, Str
         .find(|profile| profile.id == id)
         .ok_or_else(|| "Perfil inexistente.".to_string())?;
     profile.pending_delete = true;
-    let chosen = Entry {
-        id: profile.id.clone(),
-        name: profile.name.clone(),
-        pending_delete: true,
-    };
+    let chosen = to_entry(profile);
     save(base, &catalog)?;
     Ok(chosen)
 }
@@ -715,5 +820,66 @@ mod tests {
         sorted.sort();
         sorted.dedup();
         assert_eq!(sorted.len(), ids.len());
+    }
+
+    fn sample_lock() -> Lock {
+        Lock {
+            alg: "scrypt".into(),
+            n: 32_768,
+            r: 8,
+            p: 1,
+            salt: "AAAAAAAAAAAAAAAAAAAAAA==".into(),
+            hash: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
+        }
+    }
+
+    #[test]
+    fn a_password_is_kept_only_as_a_valid_hash_and_old_catalogs_still_load() {
+        let base = temp("locks");
+        let ana = create(&base, "Ana").unwrap();
+        assert!(!ana.locked);
+        let locked = set_lock(&base, &ana.id, Some(sample_lock())).unwrap();
+        assert!(locked.locked);
+        assert_eq!(lock_of(&base, &ana.id).unwrap(), Some(sample_lock()));
+        assert!(set_lock(&base, MAIN, Some(sample_lock())).unwrap().locked);
+        let view = view(&base, MAIN).unwrap();
+        assert!(view.active.locked && view.profiles.iter().all(|entry| entry.locked));
+        let text = fs::read_to_string(catalog_path(&base)).unwrap();
+        assert!(text.contains("\"main_lock\"") && text.contains("\"scrypt\""));
+        for bad in [
+            Lock { alg: "md5".into(), ..sample_lock() },
+            Lock { n: 1024, ..sample_lock() },
+            Lock { n: 40_000, ..sample_lock() },
+            Lock { r: 1, ..sample_lock() },
+            Lock { salt: "curto".into(), ..sample_lock() },
+            Lock { hash: "!".repeat(44), ..sample_lock() },
+        ] {
+            assert!(set_lock(&base, &ana.id, Some(bad)).is_err());
+        }
+        assert!(!set_lock(&base, &ana.id, None).unwrap().locked);
+        assert_eq!(lock_of(&base, &ana.id).unwrap(), None);
+        assert!(!fs::read_to_string(catalog_path(&base)).unwrap().contains("\"lock\""));
+        // A hand-edited lock that is not a valid hash stops the start, like any broken catalog.
+        fs::write(
+            catalog_path(&base),
+            "{\"version\":1,\"profiles\":[],\"next\":\"main\",\"main_lock\":{\"alg\":\"scrypt\",\"n\":32768,\"r\":8,\"p\":1,\"salt\":\"x\",\"hash\":\"y\"}}",
+        )
+        .unwrap();
+        assert!(load(&base).is_err());
+        fs::write(catalog_path(&base), "{\"version\":1,\"profiles\":[],\"next\":\"main\"}").unwrap();
+        assert_eq!(lock_of(&base, MAIN).unwrap(), None);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn only_listed_profiles_with_a_folder_can_be_opened_now() {
+        let base = temp("openable");
+        let ana = create(&base, "Ana").unwrap();
+        assert_eq!(openable(&base, &ana.id).unwrap().1, root_for(&base, &ana.id));
+        assert_eq!(openable(&base, MAIN).unwrap().1, base);
+        assert!(openable(&base, "0123456789abcdef").is_err());
+        fs::remove_dir(root_for(&base, &ana.id)).unwrap();
+        assert!(openable(&base, &ana.id).is_err());
+        fs::remove_dir_all(base).unwrap();
     }
 }

@@ -1,25 +1,36 @@
-//! Comando Tauri dos perfis: resolve o perfil ativo uma vez por processo e deixa o
-//! usuário criar perfis e escolher o da próxima abertura. A sessão em andamento nunca
-//! muda de pasta; o core recebe a pasta do perfil ativo na inicialização.
+//! Comando Tauri dos perfis: resolve o perfil ativo ao abrir e deixa o usuário criar perfis,
+//! escolher o da próxima abertura, proteger um perfil com senha e trocar de perfil sem fechar
+//! o aplicativo (Fase 13b). O core sempre roda com a pasta de um único perfil; a troca encerra
+//! o core atual antes de iniciar o do outro perfil.
 
 use crate::profile_catalog as catalog;
 use std::{
+    collections::HashMap,
     env,
     io::{Read, Write},
     path::PathBuf,
     process::{Command, Stdio},
-    sync::OnceLock,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
 
+#[derive(Clone)]
 struct Running {
     id: String,
     root: PathBuf,
     base: PathBuf,
 }
 
-static ACTIVE: OnceLock<Result<Running, String>> = OnceLock::new();
+static ACTIVE: Mutex<Option<Result<Running, String>>> = Mutex::new(None);
+/// True once a core runs for the active profile (false while a protected profile waits).
+static SESSION_OPEN: AtomicBool = AtomicBool::new(false);
+static FAILURES: Mutex<Option<HashMap<String, (u32, Instant)>>> = Mutex::new(None);
+const MAX_FAILURES: u32 = 5;
+const LOCKOUT: Duration = Duration::from_secs(60);
 
 fn base() -> Result<PathBuf, String> {
     catalog::base_dir(
@@ -28,20 +39,52 @@ fn base() -> Result<PathBuf, String> {
     )
 }
 
-fn running() -> Result<&'static Running, String> {
-    ACTIVE
-        .get_or_init(|| {
+fn running() -> Result<Running, String> {
+    let mut active = ACTIVE.lock().map_err(|_| "Perfis indisponíveis.".to_string())?;
+    active
+        .get_or_insert_with(|| {
             let base = base()?;
             let (id, root) = catalog::active(&base)?;
             Ok(Running { id, root, base })
         })
-        .as_ref()
-        .map_err(|error| error.clone())
+        .clone()
 }
 
-/// Folder the core must use for this whole process, decided before it starts.
+/// Folder the core must use now, decided before it starts.
 pub fn data_root() -> Result<PathBuf, String> {
-    running().map(|active| active.root.clone())
+    running().map(|active| active.root)
+}
+
+/// Name of the profile chosen at opening when it has a password: the core waits for it.
+pub fn startup_lock() -> Result<Option<String>, String> {
+    let active = running()?;
+    let view = catalog::view(&active.base, &active.id)?;
+    Ok(view.active.locked.then_some(view.active.name))
+}
+
+pub fn set_session_open(open: bool) {
+    SESSION_OPEN.store(open, Ordering::SeqCst);
+}
+
+/// Folder and catalog entry of a profile that can be opened right now.
+pub fn openable(id: &str) -> Result<(catalog::Entry, PathBuf), String> {
+    let active = running()?;
+    catalog::openable(&active.base, id)
+}
+
+/// From here on the process belongs to ``id``; the caller has already stopped the old core.
+pub fn set_active(id: &str, root: PathBuf) -> Result<(), String> {
+    let base = running()?.base;
+    *ACTIVE.lock().map_err(|_| "Perfis indisponíveis.".to_string())? = Some(Ok(Running {
+        id: id.to_string(),
+        root,
+        base,
+    }));
+    Ok(())
+}
+
+pub fn active_id() -> Result<String, String> {
+    running().map(|active| active.id)
 }
 
 fn parameter<'a>(parameters: &'a serde_json::Value, key: &str) -> Result<&'a str, String> {
@@ -60,7 +103,79 @@ fn answer(message: &str) -> Result<serde_json::Value, String> {
     value["restart_required"] = serde_json::json!(restart);
     value["external_core"] = serde_json::json!(env::var_os("JARVIS_CORE_URL").is_some());
     value["message"] = serde_json::json!(message);
+    value["session_open"] = serde_json::json!(SESSION_OPEN.load(Ordering::SeqCst));
     Ok(value)
+}
+
+pub fn answer_now(message: &str) -> Result<serde_json::Value, String> {
+    answer(message)
+}
+
+fn password<'a>(parameters: &'a serde_json::Value, key: &str) -> Result<&'a str, String> {
+    parameters
+        .get(key)
+        .and_then(|value| value.as_str())
+        .filter(|value| !value.is_empty() && value.chars().count() <= 256)
+        .ok_or_else(|| "Digite a senha do perfil.".to_string())
+}
+
+/// Hash of a new password, made by ``jarvis_core.profile_auth``; the password goes on stdin only.
+fn hash_password(secret: &str) -> Result<catalog::Lock, String> {
+    let result = run_worker(
+        "jarvis_core.profile_auth",
+        &serde_json::json!({"op": "hash", "password": secret}),
+        30,
+    )?;
+    if result.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
+        return Err(failure(&result));
+    }
+    let lock: catalog::Lock = serde_json::from_value(result["lock"].clone())
+        .map_err(|_| "Proteção do perfil inválida.".to_string())?;
+    if !lock.valid() {
+        return Err("Proteção do perfil inválida.".into());
+    }
+    Ok(lock)
+}
+
+/// Checks the password of a protected profile; after five wrong tries it waits a minute.
+/// A profile without a password needs none.
+pub fn verify_password(id: &str, secret: Option<&str>) -> Result<(), String> {
+    let active = running()?;
+    let Some(lock) = catalog::lock_of(&active.base, id)? else {
+        return Ok(());
+    };
+    {
+        let mut failures = FAILURES.lock().map_err(|_| "Perfis indisponíveis.".to_string())?;
+        let table = failures.get_or_insert_with(HashMap::new);
+        if let Some((count, since)) = table.get(id) {
+            if *count >= MAX_FAILURES && since.elapsed() < LOCKOUT {
+                return Err("Senha errada muitas vezes. Espere um minuto e tente de novo.".into());
+            }
+        }
+    }
+    let secret = secret.ok_or("Digite a senha do perfil.")?;
+    let result = run_worker(
+        "jarvis_core.profile_auth",
+        &serde_json::json!({"op": "verify", "password": secret, "lock": lock}),
+        30,
+    )?;
+    if result.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
+        return Err(failure(&result));
+    }
+    let matched = result.get("match").and_then(|value| value.as_bool()) == Some(true);
+    let mut failures = FAILURES.lock().map_err(|_| "Perfis indisponíveis.".to_string())?;
+    let table = failures.get_or_insert_with(HashMap::new);
+    if matched {
+        table.remove(id);
+        return Ok(());
+    }
+    let entry = table.entry(id.to_string()).or_insert((0, Instant::now()));
+    if entry.1.elapsed() >= LOCKOUT {
+        *entry = (0, Instant::now());
+    }
+    entry.0 += 1;
+    entry.1 = Instant::now();
+    Err("Senha incorreta.".into())
 }
 
 /// One bounded worker process: request on stdin, one small JSON line on stdout, killed
@@ -144,9 +259,42 @@ pub async fn profiles(
                 chosen.name
             ))
         }
+        "set_password" => {
+            let id = parameter(&parameters, "id")?.to_string();
+            let new = password(&parameters, "password")?.to_string();
+            let current = parameters.get("current").and_then(|value| value.as_str()).map(str::to_string);
+            let (target, _) = catalog::openable(&active.base, &id)?;
+            let lock = tauri::async_runtime::spawn_blocking(move || {
+                verify_password(&id, current.as_deref())?;
+                hash_password(&new).map(|lock| (id, lock))
+            })
+            .await
+            .map_err(|_| "Operação interrompida.".to_string())??;
+            catalog::set_lock(&active.base, &lock.0, Some(lock.1))?;
+            answer(&format!(
+                "Senha definida para “{}”. Ela será pedida para abrir, trocar, exportar ou excluir esse perfil. O catálogo guarda só um hash com sal, não a senha.",
+                target.name
+            ))
+        }
+        "remove_password" => {
+            let id = parameter(&parameters, "id")?.to_string();
+            let current = password(&parameters, "current")?.to_string();
+            let (target, _) = catalog::openable(&active.base, &id)?;
+            let checked = id.clone();
+            tauri::async_runtime::spawn_blocking(move || verify_password(&checked, Some(&current)))
+                .await
+                .map_err(|_| "Operação interrompida.".to_string())??;
+            catalog::set_lock(&active.base, &id, None)?;
+            answer(&format!("A senha de “{}” foi removida.", target.name))
+        }
         "export" => {
             let id = parameter(&parameters, "id")?.to_string();
             let folder = parameter(&parameters, "folder")?.to_string();
+            let secret = parameters.get("password").and_then(|value| value.as_str()).map(str::to_string);
+            let checked = id.clone();
+            tauri::async_runtime::spawn_blocking(move || verify_password(&checked, secret.as_deref()))
+                .await
+                .map_err(|_| "Operação interrompida.".to_string())??;
             let name = catalog::view(&active.base, &active.id)?
                 .profiles
                 .into_iter()
@@ -197,6 +345,11 @@ pub async fn profiles(
             if confirm != target.name {
                 return Err("Digite o nome exato do perfil para confirmar a exclusão.".into());
             }
+            let secret = parameters.get("password").and_then(|value| value.as_str()).map(str::to_string);
+            let checked = id.clone();
+            tauri::async_runtime::spawn_blocking(move || verify_password(&checked, secret.as_deref()))
+                .await
+                .map_err(|_| "Operação interrompida.".to_string())??;
             let request = serde_json::json!({
                 "base": active.base.to_string_lossy(),
                 "id": id,

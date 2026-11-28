@@ -38,6 +38,11 @@ class Workouts:
         with path.open("rb") as stream:
             raw = stream.read(_MAX_FILE_BYTES + 1)
         incoming = read_export(path, source.strip() or None, raw=raw)
+        counts, payload = self.merge(incoming)
+        return {"path": filename, "source": source, "fingerprint": hashlib.sha256(raw).hexdigest(), **counts}, payload
+
+    def merge(self, incoming):
+        """Counts and the merged history; nothing is replaced and nothing is written."""
         records = {}
         for record in self.records():
             key = (record.started_at, record.activity.casefold(), record.source.casefold())
@@ -58,7 +63,14 @@ class Workouts:
         parse_workouts(payload)
         if len(json.dumps(payload, ensure_ascii=False).encode()) > _MAX_FILE_BYTES:
             raise ValueError("Histórico excederia 2 MiB.")
-        return {"path": filename, "source": source, "fingerprint": hashlib.sha256(raw).hexdigest(), "added": added, "duplicates": duplicates, "total": len(records)}, payload
+        return {"added": added, "duplicates": duplicates, "total": len(records)}, payload
+
+    def write(self, payload):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(".tmp")
+        if temporary.is_symlink(): raise ValueError("Arquivo temporário inválido.")
+        temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(self.path)
 
     def __call__(self, proposal):
         if proposal.capability != "health" or proposal.action != "import_workouts":
@@ -68,11 +80,7 @@ class Workouts:
             if preview["fingerprint"] != proposal.parameters.get("fingerprint"):
                 raise ValueError("O arquivo mudou desde a prévia. Faça nova revisão.")
             if preview["added"]:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                temporary = self.path.with_suffix(".tmp")
-                if temporary.is_symlink(): raise ValueError("Arquivo temporário inválido.")
-                temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-                temporary.replace(self.path)
+                self.write(payload)
         except (ValueError, TypeError, csv.Error) as exc:
             return ExecutionReceipt(EffectState.FAILED, str(exc), {"execution_skipped": True})
         return ExecutionReceipt(EffectState.CONFIRMED, f"Treinos importados: {preview['added']}; repetidos: {preview['duplicates']}; total: {preview['total']}.", {"state_verified": True})

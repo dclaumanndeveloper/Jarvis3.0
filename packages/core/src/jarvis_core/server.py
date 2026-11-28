@@ -53,6 +53,7 @@ from .identity import IdentityStore
 from .face_identity import FaceIdentity
 from .window_capture import WindowCapture
 from .app_update import AppUpdate
+from .legacy_import import LegacyImport
 from .learning_proposals import LearningProposals
 from .proactive_assistant import ProactiveAssistant
 from .reviewed_agents import ReviewedAgents
@@ -129,7 +130,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     runtime.register_executor("routines", routines)
     notebook = ProjectNotebook(workspace)
     runtime.register_executor("projects", notebook)
-    runtime.register_executor("health", Workouts(workspace))
+    workouts = Workouts(workspace)
+    runtime.register_executor("health", workouts)
     apple_health = AppleHealth(workspace)
     runtime.register_executor("apple_health", apple_health)
     mcp = LocalMCP(workspace)
@@ -186,6 +188,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     app_update = AppUpdate(settings.data_dir)
     capabilities.publish(CapabilityStatus("app_update", CapabilityState.READY, "Atualização: nada é baixado; um instalador assinado e conferido só inicia com revisão e confirmação."))
     runtime.register_executor("app_update", app_update)
+    legacy_import = LegacyImport(workspace, notes=notes, agenda=agenda, workouts=workouts)
+    capabilities.publish(CapabilityStatus("legacy_import", CapabilityState.READY, "Importação do Jarvis 2.0: a origem só é lida; notas, agenda e treinos entram no projeto aberto depois de revisão e confirmação."))
+    runtime.register_executor("legacy_import", legacy_import)
     gguf = GGUFModels(settings.data_dir)
     capabilities.publish(CapabilityStatus("gguf", CapabilityState.READY, "Modelos GGUF: nada é copiado, baixado ou executado ao iniciar; importar ou apagar exige revisão e confirmação."))
     runtime.register_executor("gguf", gguf)
@@ -293,6 +298,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         face_identity=face_identity,
         window_capture=WindowCapture(),
         app_update=app_update,
+        legacy_import=legacy_import,
         commands=commands,
     )
     server.start()

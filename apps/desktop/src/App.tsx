@@ -15,7 +15,8 @@ import { VoiceSettings } from "./VoiceSettings";
 import { MicCalibrationPanel } from "./MicCalibrationPanel";
 import { WakeListener } from "./WakeListener";
 import { GlobalPushToTalk } from "./GlobalPushToTalk";
-import { Profiles } from "./Profiles";
+import { ProfileUnlock, Profiles } from "./Profiles";
+import { LegacyImport } from "./LegacyImport";
 import { Developer } from "./Developer";
 import { Plugins } from "./Plugins";
 import { Earth } from "./Earth";
@@ -432,6 +433,7 @@ export function App() {
       <div className="workspace">
         <header className="topbar"><div><p className="eyebrow">PROJETO ATUAL · {projects.find((project) => project.id === activeProjectId)?.name ?? "CARREGANDO"}</p><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div><div className="topbar-actions"><select aria-label="Projeto ativo" value={activeProjectId} onChange={(event) => void onActivateProject(event.target.value)} disabled={switchingProject || providerBusy || busy || projects.length === 0}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}<option value="__create">+ Criar projeto…</option></select><button type="button" className="quiet-button" disabled={providerBusy} onClick={() => void refresh()}>↻ Atualizar</button></div></header>
         <p className="notice" role="status">{notice}</p>
+        {!PANEL && <ProfileUnlock />}
         {!PANEL && <OpenInWindow view={activeView} />}
       {activeView === "tasks" && <Schedules key={activeProjectId} />}
       {activeView === "vision" && activeProjectId && <Vision key={activeProjectId} projectId={activeProjectId} />}
@@ -448,6 +450,7 @@ export function App() {
       {activeView === "earth" && <Earth />}
       {activeView === "system" && <Profiles />}
       {activeView === "system" && <details><summary>Identidade do Jarvis — nome, tom, valores e limites</summary><IdentityPanel /></details>}
+      {activeView === "system" && activeProjectId && <details><summary>Importar do Jarvis 2.0 — fatos, projetos, reuniões, agenda e treinos, com revisão</summary><LegacyImport key={`legacy-${activeProjectId}`} /></details>}
       {activeView === "system" && <details><summary>Instalador de modelos — todos os modelos e como instalar cada um</summary><ModelInstaller /></details>}
       {activeView === "system" && <details><summary>Atualização do aplicativo — instalador assinado, com revisão</summary><AppUpdatePanel /></details>}
       {activeView === "system" && <details><summary>Modelos GGUF locais — importar e apagar arquivos .gguf</summary><GGUFModelsPanel /></details>}
