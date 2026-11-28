@@ -4,6 +4,7 @@ import { Agenda } from "./Agenda";
 import { ExternalCalendars } from "./ExternalCalendars";
 import { Vision } from "./Vision";
 import { Research } from "./Research";
+import { BrowserFormsPanel } from "./BrowserForms";
 import { PageMonitors } from "./PageMonitors";
 import { ConversationCommandReview } from "./ConversationCommandReview";
 import type { ConversationCommand, NoteReceipt } from "./core";
@@ -439,6 +440,7 @@ export function App() {
       {activeView === "tasks" && <Schedules key={activeProjectId} />}
       {activeView === "vision" && activeProjectId && <Vision key={activeProjectId} projectId={activeProjectId} />}
       {activeView === "research" && activeProjectId && <><div className="row-actions research-areas" role="group" aria-label="Área de pesquisa"><button className={researchArea === "sources" ? "" : "secondary"} aria-pressed={researchArea === "sources"} onClick={() => setResearchArea("sources")}>Pesquisa e síntese</button><button className={researchArea === "monitors" ? "" : "secondary"} aria-pressed={researchArea === "monitors"} onClick={() => setResearchArea("monitors")}>Monitorar páginas</button></div>{researchArea === "sources" ? <Research key={activeProjectId} projectId={activeProjectId} /> : <PageMonitors key={activeProjectId} projectId={activeProjectId} />}</>}
+      {activeView === "research" && activeProjectId && <details><summary>Navegador passo a passo — entrar e preencher formulários, cada passo revisado</summary><BrowserFormsPanel key={`browser-${activeProjectId}`} /></details>}
       {activeView === "tasks" && <details open={agendaOpen} onToggle={event => setAgendaOpen(event.currentTarget.open)}><summary>Agenda — compromissos, horários e lembretes</summary>{agendaOpen && <Agenda key={activeProjectId} transcript={text} />}</details>}
       {activeView === "tasks" && activeProjectId && <details open={calendarsOpen} onToggle={event => setCalendarsOpen(event.currentTarget.open)}><summary>Calendários externos — Google Calendar e Outlook</summary>{calendarsOpen && <ExternalCalendars key={activeProjectId} projectId={activeProjectId} />}</details>}
       {activeView === "tasks" && <details open={plansOpen} onToggle={event => setPlansOpen(event.currentTarget.open)}><summary>Planos de execução MCP — revisar e acompanhar etapas</summary>{plansOpen && <ExecutionPlans key={activeProjectId} />}</details>}

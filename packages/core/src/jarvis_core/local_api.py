@@ -115,7 +115,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, legacy_import=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, browser=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, legacy_import=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -128,6 +128,7 @@ class LocalApiServer:
         self._capabilities = capabilities
         self._notes = notes
         self._knowledge = knowledge
+        self._browser = browser
         self._tasks = tasks
         self._backups = backups
         self._routines = routines
@@ -439,6 +440,10 @@ class LocalApiServer:
                         "active_id": active.id,
                         "projects": [{"id": item.id, "name": item.name} for item in outer._projects.list()],
                     })
+                if route.path == "/v1/browser":
+                    if outer._browser is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "browser_unavailable"})
+                    return self._json(HTTPStatus.OK, outer._browser.status())
                 if route.path in {"/v1/knowledge", "/v1/knowledge/candidates"}:
                     # Phase 15.9: reading suggests, nothing is stored without a reviewed confirmation.
                     if outer._knowledge is None:
@@ -749,8 +754,10 @@ class LocalApiServer:
                         outer._reset_reviewed(spec)
                     if outer._ai_providers is not None:
                         outer._ai_providers.discard()
+                    if outer._browser is not None:
+                        outer._browser.end()  # cookies and pages never cross projects
                     for identifier, request in list(outer._note_requests.items()):
-                        if request.proposal.capability in {"meetings", "ai_providers", "planner"}:
+                        if request.proposal.capability in {"meetings", "ai_providers", "planner", "browser"}:
                             outer._note_requests.pop(identifier)
                             outer._runtime.cancel_request(request)
                     return self._json(HTTPStatus.OK, {"id": project.id, "name": project.name})
@@ -799,6 +806,28 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_progress"})
                     labels = {"add": "Adicionar etapa", "toggle": "Atualizar etapa", "pause": "Pausar tarefa", "cancel": "Cancelar tarefa", "resume": "Retomar tarefa", "assign": "Definir responsável"}
                     return self._task_request("progress", payload, f"{labels[payload['operation']]}: {str(payload.get('title') or payload.get('task_id'))[:200]}. Confirmar alteração local.")
+                if route.path in {"/v1/browser/preview", "/v1/browser/proposals", "/v1/browser/end"}:
+                    # Phase 15.10: every step is reviewed; passwords stay in the service's RAM, never in the journal.
+                    payload = self._body()
+                    if not isinstance(payload, dict) or outer._browser is None:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "browser_unavailable"})
+                    try:
+                        if route.path.endswith("/end"):
+                            for identifier, request in list(outer._note_requests.items()):
+                                if request.proposal.capability == "browser":
+                                    outer._note_requests.pop(identifier)
+                                    outer._runtime.cancel_request(request)
+                            return self._json(HTTPStatus.OK, outer._browser.end())
+                        if route.path.endswith("/preview"):
+                            return self._json(HTTPStatus.OK, outer._browser.prepare(payload.get("action"), payload))
+                        parameters = {"request_id": payload.get("request_id"), "payload_hash": payload.get("payload_hash")}
+                        summary = outer._browser.summary(parameters)
+                        turn = outer._runtime.receive("Passo revisado do navegador")
+                        request = outer._runtime.request_approval(turn.id, ActionProposal("browser", "apply", parameters, summary))
+                    except (ValueError, TypeError, RuntimeError) as error:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "browser_invalid", "message": str(error)[:300] if isinstance(error, ValueError) else ""})
+                    outer._note_requests[request.approval_id] = request
+                    return self._json(HTTPStatus.CREATED, self._approval_payload(request))
                 if route.path in {"/v1/knowledge-proposals", "/v1/knowledge/remove"}:
                     payload = self._body()
                     if not isinstance(payload, dict) or outer._knowledge is None:
