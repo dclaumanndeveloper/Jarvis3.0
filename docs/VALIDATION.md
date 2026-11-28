@@ -167,6 +167,9 @@ interface nativa:
 - **15.5 Segundo plano:** arme com intervalo de 15 min, prazo de 1 h e teto de 3 leituras. Mude um evento pelo site;
   na leitura seguinte a mudança aparece sem você consultar. Confira que para sozinho no teto, que **Parar agora**
   funciona e que reiniciar o app não volta a ler.
+- **15.6 Controle do computador (Windows):** com a Calculadora aberta, `fechar aplicativo calculadora` deve fechá-la
+  sem tocar outros apps da Store. `abrir no menu iniciar Spotify` (ou outro app seu) deve abrir o app certo, e
+  `abrir no menu iniciar prompt de comando` deve ser recusado. `abrir site github no firefox` deve abrir no Firefox.
 
 ## Limites desta validação
 

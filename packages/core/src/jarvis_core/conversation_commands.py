@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from .capabilities import CapabilityState
 from .command_routines import RoutineCommandsMixin
 from .panel_undo import PanelUndoMixin
+from .desktop_more import BROWSERS, CLOSABLE_PACKAGED, url_argument
 from .desktop import APPS, CLOSABLE, FOLDERS, POWER_DELAYS, SITES, SLEEP_DELAY, site_url
 from .receipts import EffectState, ExecutionReceipt
 from .system_info import format_report
@@ -66,6 +67,17 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
     _DESKTOP = re.compile(
         r"^(?:abra|abrir)\s+(?:[ao]\s+)?"
         r"(?:pasta|site|aplicativo|app|programa|[úu]ltimo\s+download)\b",
+        re.I,
+    )
+    # Phase 15.6: open an app by its exact name in the Start menu.
+    _START = re.compile(
+        r"^(?:abra|abrir)\s+(?:no|do|pelo)\s+menu\s+iniciar\s+(?:[ao]\s+)?(.+?)[.!? ]*$"
+        r"|^(?:abra|abrir)\s+(?:[ao]\s+)?(.+?)\s+(?:pelo|do|no)\s+menu\s+iniciar[.!? ]*$",
+        re.I,
+    )
+    _BROWSER_SITE = re.compile(
+        r"^(?:abra|abrir)\s+(?:[ao]\s+)?site\s+(?:d[aeo]\s+)?(.+?)\s+(?:no|com\s+o|pelo)\s+"
+        r"(chrome|edge|firefox|brave|opera)[.!? ]*$",
         re.I,
     )
     _CLOSE = re.compile(
@@ -364,7 +376,8 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
         "Fechar (Windows): fechar aplicativo chrome; fechar aplicativo bloco de notas; "
         "fechar aplicativo edge (pedido gracioso, nunca à força). "
         "Abrir (Windows): abrir pasta downloads; abrir último download; abrir site github; "
-        "abrir site exemplo.com; abrir aplicativo calculadora; tirar print; bloquear tela. "
+        "abrir site exemplo.com; abrir site github no firefox; abrir no menu iniciar Spotify; "
+        "abrir aplicativo calculadora; fechar aplicativo calculadora; tirar print; bloquear tela. "
         "Uma ação por mensagem, sempre revisar e confirmar. Datas relativas usam o fuso informado. "
         "Use títulos entre aspas se palavras como 'amanhã' fizerem parte do título."
     )
@@ -556,6 +569,7 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
             or self._MEDIA.match(text)
             or self._DESKTOP.match(text)
             or self._CLOSE.match(text)
+            or self._START.match(text)
             or self._known_target(text) is not None
             or self._screen_action(text) is not None
             or query in self._READS
@@ -878,10 +892,23 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
         closing = self._CLOSE.match(text)
         if closing:
             key = closing[1].strip().casefold()
+            if key in CLOSABLE_PACKAGED:
+                return self._seal(
+                    "desktop",
+                    "close_packaged",
+                    {"app": key},
+                    {
+                        "operation": "Fechar aplicativo da Microsoft Store",
+                        "app": key,
+                        "target": CLOSABLE_PACKAGED[key],
+                        "effect": "Pede para fechar as janelas desse aplicativo (as que o Windows "
+                        "hospeda em ApplicationFrameHost). Nada é forçado nem encerrado à força.",
+                    },
+                )
             if key not in CLOSABLE:
                 raise ValueError(
                     "Aplicativo não pode ser fechado por comando. Disponíveis: "
-                    + ", ".join(sorted(CLOSABLE))
+                    + ", ".join(sorted({*CLOSABLE, *CLOSABLE_PACKAGED}))
                     + "."
                 )
             return self._seal(
@@ -898,7 +925,48 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
                     "perdido se você descartá-lo ali.",
                 },
             )
+        start = self._START.match(text)
+        if start:
+            wanted = (start[1] or start[2]).strip()
+            matches, exact = desktop.find_start_app(wanted)
+            if not exact or len(matches) != 1:
+                names = "; ".join(item["name"] for item in matches) or "nenhum"
+                raise ValueError(
+                    "Não achei um único aplicativo com esse nome exato no menu Iniciar. "
+                    f"Parecidos: {names}. Shells, terminais e ferramentas de administração "
+                    "não são abertos por aqui."
+                )
+            (found,) = matches
+            return self._seal(
+                "desktop",
+                "open_start_app",
+                {"app_id": found["app_id"], "name": found["name"]},
+                {
+                    "operation": "Abrir aplicativo do menu Iniciar",
+                    "app": found["name"],
+                    "target": found["app_id"],
+                    "effect": "Abre pelo menu Iniciar do Windows, como se você clicasse nele. O "
+                    "item é procurado de novo antes de abrir; se sumiu ou mudou, nada abre.",
+                },
+            )
         raw = text.rstrip(".!? ")
+        chosen = self._BROWSER_SITE.fullmatch(raw)
+        if chosen:
+            url = site_url(chosen[1].strip())
+            browser = chosen[2].casefold()
+            url_argument(url)
+            return self._seal(
+                "desktop",
+                "open_site_in",
+                {"url": url, "browser": browser},
+                {
+                    "operation": f"Abrir site no {BROWSERS[browser][0]}",
+                    "url": url,
+                    "browser": BROWSERS[browser][0],
+                    "effect": "O endereço é aberto nesse navegador, se estiver instalado; o "
+                    "Jarvis não lê a página.",
+                },
+            )
         query = raw.casefold()
         kind, name = None, self._known_target(text)
         if name is not None:
@@ -1559,6 +1627,7 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
         if (
             self._DESKTOP.match(text)
             or self._CLOSE.match(text)
+            or self._START.match(text)
             or self._known_target(text) is not None
             or self._screen_action(text) is not None
         ):
