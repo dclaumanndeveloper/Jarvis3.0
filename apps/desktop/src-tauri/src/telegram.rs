@@ -1,4 +1,4 @@
-use crate::{endpoint, task_proposal, AppState};
+use crate::{endpoint, task_proposal_with_autonomy, AppState};
 use tauri::State;
 
 #[tauri::command]
@@ -11,8 +11,7 @@ pub async fn telegram(
     let project_id = parameters.get("project_id").and_then(|v| v.as_str())
         .filter(|v| !v.is_empty() && v.len() <= 100).ok_or("Projeto de Telegram ausente.")?;
     if action == "propose" {
-        return serde_json::to_value(task_proposal(state, "/v1/telegram/proposals", parameters).await?)
-            .map_err(|_| "Proposta inválida.".into());
+        return task_proposal_with_autonomy(state, "/v1/telegram/proposals", parameters).await;
     }
     let client = state.core.lock().map_err(|_| "Core indisponível.")?.clone().ok_or("Core ausente.")?;
     let request = match action.as_str() {

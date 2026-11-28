@@ -612,6 +612,11 @@ class ExternalCalendars(CalendarBackgroundMixin):
             raise ValueError("A conta mudou; revise novamente.")
         return value
 
+    def review_action(self, parameters):
+        """The reviewed operation (``create``, ``invite``...), for the autonomy policy."""
+        with self._lock:
+            return self._draft(parameters)["action"]
+
     def capability(self, parameters):
         with self._lock:
             value = self._draft(parameters)

@@ -307,3 +307,9 @@ lista (o worker confere o grupo de novo).
 - Os envios automáticos de pendências não entram na lista. Desconectar o bot, trocar de projeto ou restaurar um backup
   esquece a lista.
 - Uma tentativa, sem repetição; resposta perdida é incerta.
+
+## Autonomia
+
+Com o grupo Telegram ligado em Sistema → Autonomia (desligado por padrão), enviar texto ao chat ou a um grupo pelo
+painel sai sem o segundo clique, dentro do teto por hora e com registro. Arquivo, apagar enviada, resumo, envio
+automático e conexão continuam pedindo confirmação. Veja [Autonomia por nível](AUTONOMY.md).

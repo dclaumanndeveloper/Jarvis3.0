@@ -24,7 +24,7 @@ STATES = frozenset({"all", "confirmed", "failed", "uncertain", "dispatched"})
 ORIGINS = frozenset({"all", "conversation", "autonomy", "panel", "automatic"})
 ORIGIN_LABELS = {
     "conversation": "Conversa",
-    "autonomy": "Conversa, sozinho",
+    "autonomy": "Sozinho (autonomia)",
     "panel": "Painel",
     "automatic": "Automático",
 }
@@ -64,10 +64,10 @@ def validate(days, state, origin, include_skipped, limit):
 def _origin(row):
     if row.capability is None:
         return "automatic"
-    if row.capability == "commands":
-        # Released by the autonomy policy without a click (docs/AUTONOMY.md).
-        return "autonomy" if row.evidence.get("autonomy_level") in (1, 2) else "conversation"
-    return "panel"
+    # Released by the autonomy policy without a click (docs/AUTONOMY.md).
+    if row.evidence.get("autonomy_level") in (1, 2):
+        return "autonomy"
+    return "conversation" if row.capability == "commands" else "panel"
 
 
 def _action(row):
