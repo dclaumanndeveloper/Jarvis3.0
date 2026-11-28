@@ -19,6 +19,9 @@ from .telegram_auto import (
     validate_days,
 )
 from .telegram_file import read_checked
+from pathlib import Path
+
+from .telegram_groups import MAX_BATCH, TelegramGroups
 from .telegram_worker import CHAT, TOKEN, valid_text
 
 ACTIONS = (
@@ -30,6 +33,9 @@ ACTIONS = (
     "diagnose",
     "read_messages",
     "send_file",
+    "add_group",
+    "send_group",
+    "send_text",
 )
 MAX_MESSAGES_HELD = 50
 MESSAGE_TTL = 1800.0  # received text is forgotten after 30 minutes
@@ -217,8 +223,17 @@ class Telegram:
         if self.capabilities.status("telegram").state is not CapabilityState.READY:
             raise ValueError("Telegram indisponível.")
 
+    def _groups(self):
+        try:
+            return TelegramGroups(Path(self.workspace)).public(), None
+        except (OSError, ValueError, TypeError, KeyError):
+            return [], "Lista de grupos inválida; o arquivo foi preservado e nada é enviado a grupos."
+
     def status(self):
+        groups, groups_error = self._groups()
         return {
+            "groups": groups,
+            "groups_error": groups_error,
             "connection": self._connection,
             "chat": self._chat,
             "pending": len(self._pending),
@@ -384,6 +399,45 @@ class Telegram:
                 "segredo. O SHA-256 acima identifica o conteúdo revisado: se o arquivo mudar "
                 "antes da confirmação, nada é enviado. Envio único, sem repetição automática.",
             )
+        elif action == "add_group":
+            label, chat = TelegramGroups(Path(self.workspace)).check_new(
+                payload.get("label"), payload.get("chat_id")
+            )
+            request = {"action": "add_group", "label": label, "chat_id": chat}
+            preview.update(
+                group=label,
+                chat="…" + chat[-4:],
+                effect="Acrescenta este grupo à lista local de destinos, com o nome que você escolheu. "
+                "Nada é enviado agora; cada mensagem para ele continua com revisão própria. O título "
+                "do grupo no Telegram não é lido. O bot precisa estar no grupo para conseguir enviar.",
+            )
+        elif action == "send_group":
+            group = TelegramGroups(Path(self.workspace)).find(payload.get("group"))
+            if group is None:
+                raise ValueError("Grupo não encontrado na lista; adicione-o antes.")
+            text = payload.get("text")
+            if not isinstance(text, str) or not text.strip() or not valid_text(text):
+                raise ValueError("Mensagem de 1 a 4096 caracteres.")
+            request.update(action="send_to", chat_id=group["chat_id"], text=text)
+            preview.update(
+                text=text,
+                group=group["label"],
+                chat="…" + group["chat_id"][-4:],
+                effect="ATENÇÃO — VAI PARA UM GRUPO: todos os membros do grupo "
+                f"“{group['label']}” veem o texto acima, e daqui não dá para apagar. Envio único, sem "
+                "repetição automática.",
+            )
+        elif action == "send_text":
+            text = payload.get("text")
+            if not isinstance(text, str) or not text.strip() or not valid_text(text):
+                raise ValueError("Mensagem de 1 a 4096 caracteres.")
+            request.update(action="send", text=text)
+            preview.update(
+                text=text,
+                chat=self._chat or "chat guardado no cofre",
+                effect="O texto acima sai deste computador para o Telegram e fica no chat "
+                "configurado. Envio único, sem repetição automática.",
+            )
         elif action == "disconnect":
             request.update(action="forget")
             preview.update(effect="Remove token e chat do cofre deste projeto. Não apaga mensagens.")
@@ -423,6 +477,47 @@ class Telegram:
             "preview": deepcopy(preview),
         }
 
+    def prepare_batch(self, messages):
+        """Up to five messages, each with its own review and its own confirmation (phase 15.7)."""
+        self._require()
+        self._expire()
+        if not isinstance(messages, list) or not 1 <= len(messages) <= MAX_BATCH:
+            raise ValueError(f"Lote de 1 a {MAX_BATCH} mensagens.")
+        if len(self._pending) + len(messages) > 5:
+            raise ValueError("O lote não cabe nas cinco revisões abertas; descarte as anteriores.")
+        reviews = []
+        try:
+            for index, message in enumerate(messages, 1):
+                if not isinstance(message, dict):
+                    raise ValueError(f"Mensagem {index} inválida.")
+                group = message.get("group") or ""
+                try:
+                    if group:
+                        reviews.append(self.prepare("send_group", {"group": group, "text": message.get("text")}))
+                    else:
+                        reviews.append(self.prepare("send_text", {"text": message.get("text")}))
+                except ValueError as error:
+                    raise ValueError(f"Mensagem {index}: {error}") from None
+        except ValueError:
+            for review in reviews:  # all or nothing: no half batch stays open
+                self._pending.pop(review["request_id"], None)
+            raise
+        for index, review in enumerate(reviews, 1):
+            review["preview"]["batch"] = f"{index} de {len(reviews)}"
+        return {"batch": reviews}
+
+    def remove_group(self, label):
+        """Removing a destination needs no confirmation; pending reviews to it are dropped."""
+        self._require()
+        groups = TelegramGroups(Path(self.workspace))
+        group = groups.find(label)
+        if group is None or not groups.remove(label):
+            raise ValueError("Grupo não encontrado na lista.")
+        for key, item in list(self._pending.items()):
+            if item["request"].get("chat_id") == group["chat_id"]:
+                self._pending.pop(key)
+        return self.status()
+
     def _draft(self, parameters):
         self._expire()
         item = self._pending.get(parameters.get("request_id"))
@@ -444,6 +539,9 @@ class Telegram:
             "diagnose": "diagnosticar o canal (somente leituras, sem enviar nada)",
             "read_messages": "ler mensagens pendentes do chat configurado (só leitura, dado não confiável)",
             "send_file": "enviar o arquivo revisado (conteúdo e SHA-256 conferidos) ao chat configurado",
+            "add_group": "acrescentar um grupo à lista local de destinos (nada é enviado)",
+            "send_group": "ENVIAR A MENSAGEM REVISADA A UM GRUPO (todos os membros veem)",
+            "send_text": "enviar a mensagem revisada ao chat configurado",
         }
         return (
             f"Telegram revisado: {labels[self._draft(parameters)['action']]}. "
@@ -591,6 +689,19 @@ class Telegram:
             return self._diagnose(item, skipped)
         if action == "read_messages":
             return self._read(item, skipped)
+        if action == "add_group":
+            request = item["request"]
+            try:
+                TelegramGroups(Path(self.workspace)).add(request["label"], request["chat_id"])
+            except (OSError, ValueError) as error:
+                return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
+            finally:
+                request.clear()
+            return ExecutionReceipt(
+                EffectState.CONFIRMED,
+                "Grupo acrescentado à lista local; nada foi enviado.",
+                {"state_verified": True, "kind": "add_group"},
+            )
         if self.auto.busy:
             item["request"].clear()
             return ExecutionReceipt(
@@ -614,7 +725,8 @@ class Telegram:
             identifier = result.get("message_id")
             if type(identifier) is not int or identifier <= 0:
                 raise TelegramError(True)
-            self._remember({"connected": True, "chat": result.get("chat")})
+            if action != "send_group":  # a group is not the configured chat
+                self._remember({"connected": True, "chat": result.get("chat")})
         except TelegramError as error:
             if not error.applied:
                 return ExecutionReceipt(
@@ -631,7 +743,9 @@ class Telegram:
             item["request"].clear()
         return ExecutionReceipt(
             EffectState.CONFIRMED,
-            "Mensagem aceita pelo Telegram para o chat configurado.",
+            "Mensagem aceita pelo Telegram para o grupo revisado."
+            if action == "send_group"
+            else "Mensagem aceita pelo Telegram para o chat configurado.",
             {
                 "state_verified": True,
                 "kind": action,

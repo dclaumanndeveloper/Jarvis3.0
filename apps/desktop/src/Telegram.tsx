@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirmNote, type NoteProposal } from "./core";
 
-type Action = "connect" | "disconnect" | "send_test" | "send_briefing" | "authorize" | "diagnose" | "read_messages" | "send_file";
+type Action = "connect" | "disconnect" | "send_test" | "send_briefing" | "authorize" | "diagnose" | "read_messages" | "send_file" | "add_group" | "send_group" | "send_text";
 type Kind = "manual" | "page_monitor" | "task";
 type Auto = { state: string; armed: boolean; persistent: boolean; resumed: boolean; until: number; remaining: number; sent: number; kinds: Kind[]; briefing: { due: number; state: string } | null };
 type Diagnosis = { bot_username: string; chat_reachable: boolean; chat_kind: string | null; bot_status: string | null; can_post: boolean | null; webhook: boolean | null; pending_updates: number | null; hints: string[] };
-type Status = { connection: "unknown" | "connected" | "absent"; chat: string; pending: number; auto: Auto; diagnosis: Diagnosis | null; messages: { id: number; date: number; text: string }[]; messages_ignored: number };
-type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: Action; chat?: string; token?: string; text?: string; file?: { path: string; name: string; size: number; sha256: string }; hours?: number; persist_days?: number | null; kinds?: Kind[]; briefing_at?: string | null; time_zone?: string | null; effect: string } };
-const actions: Record<Action, string> = { connect: "Conectar bot", disconnect: "Esquecer conexão", send_test: "Enviar mensagem de teste", send_briefing: "Enviar resumo local", authorize: "Autorizar envio automático", diagnose: "Diagnosticar o canal", read_messages: "Ler mensagens recebidas", send_file: "Enviar arquivo" };
+type Status = { connection: "unknown" | "connected" | "absent"; chat: string; pending: number; auto: Auto; diagnosis: Diagnosis | null; messages: { id: number; date: number; text: string }[]; messages_ignored: number; groups?: { label: string; chat: string }[]; groups_error?: string | null };
+type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: Action; chat?: string; token?: string; text?: string; file?: { path: string; name: string; size: number; sha256: string }; hours?: number; persist_days?: number | null; kinds?: Kind[]; briefing_at?: string | null; time_zone?: string | null; group?: string; batch?: string; effect: string } };
+const actions: Record<Action, string> = { connect: "Conectar bot", disconnect: "Esquecer conexão", send_test: "Enviar mensagem de teste", send_briefing: "Enviar resumo local", authorize: "Autorizar envio automático", diagnose: "Diagnosticar o canal", read_messages: "Ler mensagens recebidas", send_file: "Enviar arquivo", add_group: "Acrescentar grupo à lista", send_group: "Enviar mensagem a um grupo", send_text: "Enviar mensagem ao chat" };
 const kindLabels: Record<Kind, string> = { manual: "Lembretes da agenda e itens manuais", page_monitor: "Alertas de monitoramento de páginas", task: "Prazos de tarefas" };
 const autoStates: Record<string, string> = { idle: "Sem autorização", armed: "Autorizado", stopped: "Parado", expired: "Período concluído", exhausted: "Limite de mensagens atingido", completed: "Concluído", uncertain: "Encerrado por resultado incerto" };
 const connections = { unknown: "Não consultada nesta sessão", connected: "Conexão guardada no cofre", absent: "Sem conexão guardada" };
@@ -22,6 +22,7 @@ export function Telegram({ projectId, onUseText }: { projectId: string; onUseTex
   const [review, setReview] = useState<Review | null>(null), [approval, setApproval] = useState<NoteProposal | null>(null);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [notice, setNotice] = useState("");
   const [deadline, setDeadline] = useState(0), [now, setNow] = useState(Date.now);
+  const [groupLabel, setGroupLabel] = useState(""), [groupChat, setGroupChat] = useState(""), [target, setTarget] = useState(""), [batchText, setBatchText] = useState(""), [queue, setQueue] = useState<Review[]>([]);
   const mounted = useRef(false), locked = useRef(false);
   const api = <T,>(action: string, parameters: object = {}) => invoke<T>("telegram", { action, parameters: { ...parameters, project_id: projectId } });
   async function refresh() {
@@ -49,10 +50,18 @@ export function Telegram({ projectId, onUseText }: { projectId: string; onUseTex
       } finally { if (mounted.current) setToken(""); }
     });
   }
+  async function prepareBatch() {
+    // Phase 15.7: up to five messages, each one its own review and its own confirmation.
+    const messages = batchText.split("\n").map(line => line.trim()).filter(Boolean).map(text => ({ group: target, text }));
+    await run(async () => {
+      const next = await api<{ batch: Review[] }>("preview", { action: "send_batch", messages });
+      if (mounted.current && next.batch.length) { setReview(next.batch[0]); setQueue(next.batch.slice(1)); setApproval(null); setUncertain(false); setDeadline(Date.now() + next.batch[0].expires_in * 1000); setNow(Date.now()); }
+    });
+  }
   async function discard() {
     await run(async () => {
       await api("discard");
-      if (mounted.current) { setReview(null); setApproval(null); setUncertain(false); setToken(""); await refresh(); }
+      if (mounted.current) { setReview(null); setQueue([]); setApproval(null); setUncertain(false); setToken(""); await refresh(); }
     });
   }
   const pending = review !== null, blocked = busy || pending || !status;
@@ -74,6 +83,13 @@ export function Telegram({ projectId, onUseText }: { projectId: string; onUseTex
         <button disabled={!filePath.trim()} onClick={() => void prepare("send_file", { path: filePath })}>Revisar envio do arquivo</button></fieldset>
       {status?.connection !== "connected" && <p>Conecte o bot ou consulte a conexão guardada para enviar arquivos.</p>}
     </details>
+    <details><summary>Grupos e envio em lote</summary>
+      <p>Grupos ficam numa lista local com o nome que você escolhe; o título do grupo no Telegram não é lido. O bot precisa estar no grupo. Tudo o que vai para um grupo é visto por todos os membros, e cada mensagem tem a sua própria revisão e confirmação, também no lote.</p>
+      {status?.groups_error && <p role="alert">{status.groups_error}</p>}
+      <ul>{(status?.groups ?? []).map(group => <li key={group.label}>{group.label} · chat {group.chat} <button type="button" className="secondary small" disabled={busy} onClick={() => void run(async () => { const next = await api<Status>("group_remove", { label: group.label }); if (mounted.current) { setStatus(next); setNotice("Grupo removido da lista; nada foi enviado."); } })}>Remover da lista</button></li>)}</ul>
+      <fieldset disabled={blocked || status?.connection !== "connected"}><legend>Acrescentar grupo</legend><label>Nome do grupo (seu apelido)<input value={groupLabel} maxLength={60} onChange={event => setGroupLabel(event.target.value)} /></label><label>ID numérico do grupo (negativo)<input value={groupChat} maxLength={21} inputMode="numeric" onChange={event => setGroupChat(event.target.value.trim())} /></label><button disabled={!groupLabel.trim() || !groupChat} onClick={() => void prepare("add_group", { label: groupLabel, chat_id: groupChat })}>Revisar grupo</button></fieldset>
+      <fieldset disabled={blocked || status?.connection !== "connected"}><legend>Mensagens (uma por linha, até 5)</legend><label>Destino<select value={target} onChange={event => setTarget(event.target.value)}><option value="">Chat configurado</option>{(status?.groups ?? []).map(group => <option key={group.label} value={group.label}>Grupo: {group.label}</option>)}</select></label><label>Texto<textarea maxLength={20480} value={batchText} onChange={event => setBatchText(event.target.value)} /></label><button disabled={!batchText.trim()} onClick={() => void prepareBatch()}>Revisar mensagens, uma a uma</button></fieldset>
+    </details>
     <details><summary>Conectar ou substituir o bot</summary><p>Crie um bot no BotFather do Telegram, envie uma mensagem a ele e informe o token e o ID numérico do seu chat. O token é validado no Telegram e guardado só no cofre do Windows/macOS/Secret Service, por projeto; nunca em arquivo, backup ou histórico. Sem cofre disponível, a conexão é recusada.</p>
       <fieldset disabled={blocked}><legend>Bot e chat</legend><label>Token do bot<input type="password" value={token} maxLength={80} autoComplete="new-password" onChange={event => setToken(event.target.value)} /></label><label>ID numérico do chat<input value={chatId} maxLength={21} inputMode="numeric" autoComplete="off" onChange={event => setChatId(event.target.value)} /></label>
         <button disabled={!token.trim() || !chatId.trim()} onClick={() => void prepare("connect", { token, chat_id: chatId })}>Revisar conexão do bot</button></fieldset>
@@ -92,7 +108,8 @@ export function Telegram({ projectId, onUseText }: { projectId: string; onUseTex
       {status?.connection !== "connected" && <p>Conecte o bot ou consulte a conexão guardada para liberar esta autorização.</p>}
       {status?.auto.armed && <button className="danger" disabled={busy} onClick={() => void run(async () => { const next = await api<Status>("auto_stop"); if (mounted.current) { setStatus(next); setNotice("Envio automático parado. Mensagens já enviadas não são desfeitas."); } })}>Parar envio automático</button>}
     </details>
-    {review && <div className="proposal" aria-label="Revisão do Telegram"><h3>{actions[review.preview.action]}</h3>
+    {review && <div className="proposal" aria-label="Revisão do Telegram"><h3>{actions[review.preview.action]}{review.preview.batch ? ` · mensagem ${review.preview.batch}` : ""}</h3>
+      {review.preview.group && <p role="alert">Grupo: <strong>{review.preview.group}</strong></p>}
       {review.preview.chat && <p>Chat: {review.preview.chat}{review.preview.token ? ` · token ${review.preview.token}` : ""}</p>}
       {review.preview.text && <pre className="note-content">{review.preview.text}</pre>}
       {review.preview.file && <ul aria-label="Arquivo revisado"><li>Arquivo: {review.preview.file.name}</li><li>Caminho: {review.preview.file.path}</li><li>Tamanho: {review.preview.file.size.toLocaleString()} bytes</li><li>SHA-256: <code>{review.preview.file.sha256}</code></li></ul>}
@@ -102,7 +119,7 @@ export function Telegram({ projectId, onUseText }: { projectId: string; onUseTex
       <p>{expired ? "Revisão expirada. Descarte e prepare outra." : `Validade aproximada: ${Math.max(0, Math.ceil((deadline - now) / 1000))} segundos.`}</p>
       {!approval && <button disabled={busy || expired || uncertain} onClick={() => void run(async () => { const next = await api<NoteProposal>("propose", { request_id: review.request_id, payload_hash: review.payload_hash }); if (mounted.current) setApproval(next); })}>Preparar confirmação</button>}
       {approval && <><p>{approval.summary}</p><button className={review.preview.action === "disconnect" ? "danger" : ""} disabled={busy || expired || uncertain} onClick={() => void run(async () => {
-        try { const receipt = await confirmNote(approval.approval_id); if (!mounted.current) return; setNotice(`${receipt.state === "confirmed" ? "Confirmado" : receipt.state === "failed" ? "Não concluído" : "Incerto"}: ${receipt.message}`); setReview(null); setApproval(null); await refresh(); }
+        try { const receipt = await confirmNote(approval.approval_id); if (!mounted.current) return; setNotice(`${receipt.state === "confirmed" ? "Confirmado" : receipt.state === "failed" ? "Não concluído" : "Incerto"}: ${receipt.message}`); setReview(receipt.state === "confirmed" && queue.length ? queue[0] : null); setQueue(receipt.state === "confirmed" ? queue.slice(1) : []); setApproval(null); await refresh(); }
         catch { if (mounted.current) { setUncertain(true); setNotice("Resposta perdida: a operação pode ter sido executada. Confira o chat antes de repetir; essa confirmação não será reenviada."); } }
       })}>Confirmar somente esta operação no Telegram</button></>}
     </div>}

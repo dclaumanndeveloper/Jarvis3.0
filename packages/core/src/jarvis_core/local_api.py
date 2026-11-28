@@ -886,7 +886,7 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_ai_review", "message": "Revisão de IA recusada. Confira campos, destino local/fixo, modelo e validade; nenhuma chave é retornada."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
-                if route.path in {"/v1/telegram/preview", "/v1/telegram/proposals", "/v1/telegram/discard", "/v1/telegram/check", "/v1/telegram/auto-stop", "/v1/telegram/messages-clear"}:
+                if route.path in {"/v1/telegram/preview", "/v1/telegram/proposals", "/v1/telegram/discard", "/v1/telegram/check", "/v1/telegram/auto-stop", "/v1/telegram/messages-clear", "/v1/telegram/group-remove"}:
                     payload = self._body()
                     if payload is None: return
                     service = outer._telegram
@@ -904,6 +904,8 @@ class LocalApiServer:
                             return self._json(HTTPStatus.OK, service.auto_stop())
                         if route.path.endswith("/messages-clear"):
                             return self._json(HTTPStatus.OK, service.clear_messages())
+                        if route.path.endswith("/group-remove"):
+                            return self._json(HTTPStatus.OK, service.remove_group(payload.get("label")))
                         if route.path.endswith("/check"):
                             return self._json(HTTPStatus.OK, service.check())
                         if route.path.endswith("/preview"):
