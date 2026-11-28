@@ -292,3 +292,16 @@ caso com o `ProductivityHub` real e outro pela API local com o agendador do
 core, conferindo que texto e token não chegam à auditoria. O painel passou por
 checagem de tipos e build. **Nenhuma conexão ou envio real foi feito**: bot,
 cofre do sistema, rede e interface nativa não foram validados.
+
+## Desfazer um envio (fase 16.3)
+
+Em Telegram → **Enviadas nesta sessão** aparecem as mensagens que o bot mandou daqui (teste, resumo, texto, arquivo
+ou grupo), só na memória e até 20. **Revisar exclusão** prepara uma revisão própria, que começa com
+**ATENÇÃO — APAGA PARA TODOS**, e só ao confirmar o bot apaga aquela mensagem no chat configurado ou no grupo da
+lista (o worker confere o grupo de novo).
+
+- O Telegram só deixa o bot apagar as próprias mensagens por 48 horas; depois disso o botão fica desabilitado.
+- Quem já leu pode ter visto, e uma notificação já entregue não volta.
+- Os envios automáticos de pendências não entram na lista. Desconectar o bot, trocar de projeto ou restaurar um backup
+  esquece a lista.
+- Uma tentativa, sem repetição; resposta perdida é incerta.
