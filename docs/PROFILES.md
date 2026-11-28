@@ -44,12 +44,61 @@ trocar ou remover a senha pede a atual.
 - **Tentativas:** depois de 5 senhas erradas para um perfil, ele espera um minuto.
 - **Na abertura:** se o perfil escolhido tem senha, o core **não inicia**: nada da pasta é lido até
   você digitar a senha no aviso que aparece no topo (ou escolher outro perfil).
-- **Limite honesto:** a senha separa pessoas que usam a mesma conta do sistema dentro do Jarvis. Ela
-  **não criptografa** os arquivos, que continuam legíveis para quem usa a conta, e quem edita
-  `profiles.json` à mão pode remover a proteção. Para sigilo de verdade, use contas separadas no
-  sistema ou criptografia de disco.
+- **Limite honesto:** sozinha, a senha separa pessoas que usam a mesma conta do sistema dentro do
+  Jarvis. Ela **não criptografa** os arquivos, que continuam legíveis para quem usa a conta, e quem
+  edita `profiles.json` à mão pode remover a proteção. Para sigilo dos arquivos, ative
+  [Criptografar arquivos](#criptografar-arquivos) ou use contas separadas no sistema ou
+  criptografia de disco.
 - **Esqueceu a senha:** não há recuperação pelo aplicativo. Remover o campo `lock` (ou
   `main_lock`) de `profiles.json` com o Jarvis fechado tira a proteção; os dados não são afetados.
+
+## Criptografar arquivos
+
+**Criptografar arquivos…** (Fase 16.6) aparece em um perfil com senha, inclusive o Principal, e guarda
+os arquivos dele criptografados **sempre que o perfil não está aberto**.
+
+- **Como funciona:** uma chave de dados aleatória de 256 bits cifra a pasta. Ela fica em
+  `.jarvis-vault/key.json`, protegida por uma chave derivada da senha (PBKDF2-HMAC-SHA256, 600.000
+  iterações, sal de 16 bytes) com AES-256-GCM. Fechar o perfil (**trocar de perfil** ou **sair do
+  Jarvis**) empacota a pasta em `.jarvis-vault/data.bin`: AES-256-GCM em blocos de 1 MiB, subchave
+  nova a cada gravação (HKDF-SHA256) e contador e marca de último bloco no nonce, o que faz
+  qualquer bloco alterado, trocado, cortado ou acrescentado ser recusado. Abrir o perfil com a senha
+  decifra tudo de volta. Tudo roda no próprio aplicativo (biblioteca `ring`, que já vinha com ele);
+  nada sai do computador.
+- **Ordem segura:** a cópia criptografada nova é **decifrada e conferida** (SHA-256 do conteúdo)
+  antes de substituir a anterior, que fica guardada como `data.bin.prev`. Só depois a cópia aberta
+  é apagada. Ao abrir, os arquivos são decifrados em uma pasta temporária e só então colocados no
+  lugar. Se a cópia mais recente estiver danificada, a anterior é aberta com aviso e a danificada
+  fica guardada no cofre.
+- **Ativar:** pede a senha e a confirmação de que, sem ela, os dados não voltam. Em um perfil
+  fechado, criptografa na hora; se algo falhar (link simbólico na pasta, arquivo em uso, disco
+  cheio), a criptografia é desfeita e a pasta fica como estava. No perfil em uso, a criptografia
+  acontece quando você troca de perfil ou fecha o Jarvis.
+- **Voltar atrás:** **Desativar criptografia…** decifra os arquivos de volta para a pasta e apaga o
+  cofre e a chave; o perfil fica exatamente como antes e a senha continua valendo.
+- **Trocar a senha:** a chave de dados é reembrulhada pela senha nova (primeiro em
+  `key.json.next`, depois no lugar), sem cifrar os dados de novo; um corte no meio termina na
+  próxima abertura. **Remover a senha** é recusado enquanto a criptografia estiver ativa.
+- **Exportar e excluir:** exportar um perfil criptografado exige que ele esteja aberto. Excluir
+  decifra antes, porque a limpeza do cofre do sistema precisa da lista de projetos.
+- **Fica de fora (sem criptografia):** modelos baixados (`models/`), instaladores de atualização
+  (`updates/`) e, no Principal, o catálogo `profiles.json`, as pastas dos outros perfis e as
+  preferências e arquivos de voz, que são do computador. As credenciais do cofre do sistema já
+  ficam no gerenciador de credenciais.
+
+**Limites honestos:**
+
+- **Sem a senha, nada volta.** Não há recuperação, e remover a senha de `profiles.json` à mão não
+  abre os arquivos (o perfil passa a se recusar a abrir).
+- **Enquanto o perfil está aberto**, os arquivos ficam sem criptografia na pasta, como sempre. Se o
+  Jarvis fechar sem encerrar (queda, falta de energia, processo encerrado à força), a pasta fica
+  sem criptografia até você abrir e fechar esse perfil de novo; o painel mostra "aberto sem
+  criptografia" nesse caso, e a próxima abertura usa a cópia aberta, que é a mais nova.
+- Apagar a cópia aberta é uma remoção comum: em SSD, com restauração do sistema ou com backup do
+  Windows, restos podem continuar no disco. Para isso, use criptografia de disco (BitLocker).
+- Fechar e abrir ficam mais lentos em perfis grandes (gravações de reunião, backups), e o disco
+  precisa de espaço para até três cópias criptografadas (a nova, a atual e a anterior).
+- Com um core externo (`JARVIS_CORE_URL`), ativar é recusado.
 
 ## Trocar agora
 
@@ -131,12 +180,20 @@ leva as credenciais).
 - **Core externo (`JARVIS_CORE_URL`):** o painel avisa que a escolha não muda os dados
   dele, pois ele define a própria pasta.
 - Perfis separam dados dentro da mesma conta do sistema: a senha barra o acesso pelo
-  Jarvis, mas não é criptografia nem barreira contra outro processo da mesma conta. A identificação facial
+  Jarvis, mas sozinha não é criptografia nem barreira contra outro processo da mesma conta (veja
+  [Criptografar arquivos](#criptografar-arquivos)). A identificação facial
   não escolhe perfil.
 - Remover a pasta de um perfil à mão **não** apaga os segredos dele no cofre do sistema;
   use **Excluir…**.
 
 ## Evidências
+
+Fase 16.6: testes Rust do cofre (ida e volta byte a byte com arquivo de vários blocos e arquivo
+vazio, nada pessoal sem criptografia depois de fechar, senha errada, bit trocado em várias posições,
+arquivo cortado ou com dados a mais, cópia anterior usada quando a nova está danificada, sessão que
+caiu e fechamento interrompido, link simbólico recusado sem perder a cópia aberta, caminhos maliciosos
+no pacote, Principal sem tocar catálogo, outros perfis e voz, troca de senha cortada no meio,
+desativar devolvendo a pasta igual e arquivo de chave fraco ou desconhecido recusado).
 
 Testes Rust do catálogo (nome, limites, catálogo inválido, pasta ausente, links
 simbólicos, criação vazia, escolha só para a próxima abertura e a exclusão: recusas,

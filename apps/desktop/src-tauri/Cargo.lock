@@ -1802,6 +1802,7 @@ name = "jarvis-desktop"
 version = "0.1.0"
 dependencies = [
  "reqwest 0.12.28",
+ "ring",
  "serde",
  "serde_json",
  "tauri",

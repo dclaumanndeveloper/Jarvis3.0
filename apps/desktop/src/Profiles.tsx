@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { profiles, switchProfile } from "./core";
 
-type Entry = { id: string; name: string; pending_delete?: boolean; locked?: boolean };
+type Entry = { id: string; name: string; pending_delete?: boolean; locked?: boolean; encrypted?: boolean; exposed?: boolean };
 type View = { active: Entry; next: Entry; profiles: Entry[]; restart_required: boolean; external_core: boolean; session_open: boolean; message: string };
-type Panel = { kind: "choice" | "switch" | "export" | "delete" | "password" | "unprotect"; item: Entry } | null;
+type Panel = { kind: "choice" | "switch" | "export" | "delete" | "password" | "unprotect" | "encrypt" | "decrypt"; item: Entry } | null;
 
 /** Shown above everything while the profile chosen at opening waits for its password. */
 export function ProfileUnlock() {
@@ -27,10 +27,10 @@ export function Profiles() {
   const [panel, setPanel] = useState<Panel>(null);
   const [folder, setFolder] = useState(""), [typed, setTyped] = useState("");
   const [secret, setSecret] = useState(""), [fresh, setFresh] = useState(""), [repeat, setRepeat] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [aware, setAware] = useState(false);
   const [error, setError] = useState("");
 
-  function open(kind: NonNullable<Panel>["kind"], item: Entry) { setPanel({ kind, item }); setTyped(""); setSecret(""); setFresh(""); setRepeat(""); setError(""); }
+  function open(kind: NonNullable<Panel>["kind"], item: Entry) { setPanel({ kind, item }); setAware(false); setTyped(""); setSecret(""); setFresh(""); setRepeat(""); setError(""); }
   function close() { setPanel(null); setSecret(""); setFresh(""); setRepeat(""); setTyped(""); }
   async function run(action: string, parameters: object = {}) {
     setBusy(true); setError("");
@@ -50,7 +50,7 @@ export function Profiles() {
 
   return <section className="profiles" aria-labelledby="profiles-title">
     <h2 id="profiles-title">Perfis — uma pasta de dados por pessoa</h2>
-    <p>Cada perfil tem os próprios projetos, notas, tarefas, agenda, memória, histórico e credenciais do cofre. Começa vazio: nada é copiado de outro perfil. Você pode escolher o perfil da <strong>próxima abertura</strong> ou <strong>trocar agora</strong>, o que fecha o core deste perfil e descarta os pedidos e aprovações pendentes dele. Um perfil pode ter <strong>senha</strong>: ela é pedida para abrir, trocar, exportar ou excluir esse perfil e só um hash com sal fica guardado. A senha separa pessoas na mesma conta do sistema, mas <strong>não criptografa</strong> os arquivos. Perfis não autorizam ações. Preferências de voz e modelos baixados são do computador e ficam compartilhados.</p>
+    <p>Cada perfil tem os próprios projetos, notas, tarefas, agenda, memória, histórico e credenciais do cofre. Começa vazio: nada é copiado de outro perfil. Você pode escolher o perfil da <strong>próxima abertura</strong> ou <strong>trocar agora</strong>, o que fecha o core deste perfil e descarta os pedidos e aprovações pendentes dele. Um perfil pode ter <strong>senha</strong>: ela é pedida para abrir, trocar, exportar ou excluir esse perfil e só um hash com sal fica guardado. Sozinha, a senha só separa pessoas na mesma conta do sistema; com <strong>Criptografar arquivos…</strong>, os arquivos do perfil ficam criptografados com ela sempre que ele não está aberto. Perfis não autorizam ações. Preferências de voz e modelos baixados são do computador e ficam compartilhados.</p>
     {error && <p role="alert">{error}</p>}
     {view && <>
       {view.external_core && <p role="note">Este aplicativo está usando um core externo: a escolha de perfil não muda os dados dele.</p>}
@@ -58,12 +58,13 @@ export function Profiles() {
       {view.restart_required && <p role="status">“{view.next.name}” será usado na próxima abertura; use “Trocar agora” para mudar já.</p>}
       {view.message && !error && <p role="status">{view.message}</p>}
       <ul className="profile-list">{view.profiles.map(item => <li key={item.id}>
-        <span>{item.name}{item.locked ? " · com senha" : ""}{item.id === view.active.id ? " · em uso" : ""}{item.id === view.next.id ? " · próxima abertura" : ""}{item.pending_delete ? " · em exclusão" : ""}</span>
+        <span>{item.name}{item.locked ? " · com senha" : ""}{item.id === view.active.id ? " · em uso" : ""}{item.id === view.next.id ? " · próxima abertura" : ""}{item.pending_delete ? " · em exclusão" : ""}{item.encrypted ? " · arquivos criptografados" : ""}{item.exposed ? " · aberto sem criptografia (a última sessão não fechou)" : ""}</span>
         <span className="row-actions">
           {(item.id !== view.active.id || !view.session_open) && !item.pending_delete && !view.external_core && <button type="button" className="secondary small" disabled={busy} onClick={() => open("switch", item)}>{item.id === view.active.id ? "Desbloquear…" : "Trocar agora…"}</button>}
           {item.id !== view.next.id && !item.pending_delete && <button type="button" className="secondary small" disabled={busy} onClick={() => open("choice", item)}>Usar na próxima abertura…</button>}
           {!item.pending_delete && <button type="button" className="secondary small" disabled={busy} onClick={() => open("password", item)}>{item.locked ? "Trocar senha…" : "Definir senha…"}</button>}
-          {item.locked && !item.pending_delete && <button type="button" className="secondary small" disabled={busy} onClick={() => open("unprotect", item)}>Remover senha…</button>}
+          {item.locked && !item.pending_delete && !item.encrypted && <button type="button" className="secondary small" disabled={busy} onClick={() => open("unprotect", item)}>Remover senha…</button>}
+          {item.locked && !item.pending_delete && !view.external_core && <button type="button" className="secondary small" disabled={busy} onClick={() => open(item.encrypted ? "decrypt" : "encrypt", item)}>{item.encrypted ? "Desativar criptografia…" : "Criptografar arquivos…"}</button>}
           <button type="button" className="secondary small" disabled={busy} onClick={() => open("export", item)}>Exportar…</button>
           {item.id !== "main" && item.id !== view.active.id && item.id !== view.next.id && <button type="button" className="secondary small" disabled={busy} onClick={() => open("delete", item)}>{item.pending_delete ? "Concluir exclusão…" : "Excluir…"}</button>}
         </span>
@@ -74,7 +75,7 @@ export function Profiles() {
       {panel?.kind === "choice" && <aside className="proposal" aria-label="Confirmar perfil da próxima abertura"><h3>Usar “{panel.item.name}” na próxima abertura?</h3><p>Nada é apagado nem copiado. Esta sessão continua em “{view.active.name}”.{panel.item.locked ? " A senha dele será pedida ao abrir." : ""}</p>
         <button type="button" disabled={busy} onClick={() => void run("select", { id: panel.item.id }).then(close)}>Confirmar escolha</button> <button type="button" className="secondary" disabled={busy} onClick={close}>Cancelar</button></aside>}
       {panel?.kind === "password" && <aside className="proposal" aria-label="Senha do perfil"><h3>{panel.item.locked ? "Trocar a senha" : "Definir uma senha"} de “{panel.item.name}”</h3>
-        <p>De 8 a 256 caracteres. Sem ela não há como abrir, trocar para, exportar ou excluir este perfil pelo aplicativo; guarde-a bem. Ela não criptografa os arquivos: quem usa a mesma conta do sistema ainda lê a pasta.</p>
+        <p>De 8 a 256 caracteres. Sem ela não há como abrir, trocar para, exportar ou excluir este perfil pelo aplicativo; guarde-a bem. {panel.item.encrypted ? " Os arquivos deste perfil estão criptografados: a nova senha passa a abri-los e a antiga deixa de abrir." : " Sozinha, ela não criptografa os arquivos: quem usa a mesma conta do sistema ainda lê a pasta."}</p>
         {password("Senha atual")}
         <label>Nova senha<input type="password" value={fresh} maxLength={256} autoComplete="new-password" disabled={busy} onChange={event => setFresh(event.target.value)} /></label>
         <label>Repita a nova senha<input type="password" value={repeat} maxLength={256} autoComplete="new-password" disabled={busy} onChange={event => setRepeat(event.target.value)} /></label>
@@ -83,6 +84,15 @@ export function Profiles() {
       {panel?.kind === "unprotect" && <aside className="proposal" aria-label="Remover senha do perfil"><h3>Remover a senha de “{panel.item.name}”?</h3><p>Depois disso o perfil abre sem pedir senha.</p>
         {password("Senha atual")}
         <button type="button" disabled={busy || needs} onClick={() => void run("remove_password", { id: panel.item.id, current: secret }).then(ok => { if (ok) close(); })}>Remover senha</button> <button type="button" className="secondary" disabled={busy} onClick={close}>Cancelar</button></aside>}
+      {panel?.kind === "encrypt" && <aside className="proposal" aria-label="Criptografar arquivos do perfil" role="alertdialog"><h3>Criptografar os arquivos de “{panel.item.name}”?</h3>
+        <p>Enquanto o perfil não estiver aberto, projetos, notas, tarefas, agenda, memória, histórico e configurações dele ficam em um único arquivo criptografado (AES-256-GCM) com uma chave protegida pela senha. Abrir o perfil decifra os arquivos e fechar (trocar de perfil ou sair do Jarvis) criptografa de novo; a cópia aberta só é apagada depois que a criptografada é lida de volta e confere.{panel.item.id === view.active.id && view.session_open ? " Este perfil está em uso: a criptografia acontece quando você trocar de perfil ou fechar o Jarvis." : ""}</p>
+        <p><strong>Sem a senha, os dados não voltam:</strong> não há recuperação. Modelos baixados e instaladores de atualização ficam de fora{panel.item.id === "main" ? ", assim como o catálogo de perfis, as pastas dos outros perfis e os arquivos de voz do computador" : ""}. Se o Jarvis fechar sem encerrar (queda de energia, por exemplo), a pasta fica sem criptografia até você abrir e fechar o perfil de novo. Apagar a cópia aberta é uma remoção comum: em SSD ou com backup do sistema, restos podem continuar no disco. Fechar fica mais lento em perfis grandes, e o disco precisa de espaço para até três cópias criptografadas.</p>
+        <label><input type="checkbox" checked={aware} disabled={busy} onChange={event => setAware(event.target.checked)} /> Entendo que, se eu esquecer a senha, os dados deste perfil não poderão ser recuperados.</label>
+        {password()}
+        <button type="button" disabled={busy || needs || !aware} onClick={() => void run("encrypt", { id: panel.item.id, password: secret }).then(ok => { if (ok) close(); })}>Criptografar</button> <button type="button" className="secondary" disabled={busy} onClick={close}>Cancelar</button></aside>}
+      {panel?.kind === "decrypt" && <aside className="proposal" aria-label="Desativar criptografia do perfil"><h3>Desativar a criptografia de “{panel.item.name}”?</h3><p>Os arquivos são decifrados e voltam para a pasta do perfil sem criptografia, como antes; o arquivo criptografado e a chave são apagados. A senha continua valendo para abrir o perfil pelo Jarvis.</p>
+        {password()}
+        <button type="button" disabled={busy || needs} onClick={() => void run("decrypt", { id: panel.item.id, password: secret }).then(ok => { if (ok) close(); })}>Desativar criptografia</button> <button type="button" className="secondary" disabled={busy} onClick={close}>Cancelar</button></aside>}
       {panel?.kind === "export" && <aside className="proposal" aria-label="Exportar perfil"><h3>Exportar “{panel.item.name}”</h3>
         <p>Gera um ZIP com um backup de cada projeto do perfil e um <code>profile.json</code>, usando o mesmo backup dos projetos. <strong>Os dados ficam sem criptografia</strong> e as credenciais do cofre <strong>não</strong> são incluídas (configure-as de novo ao restaurar). Guarde o arquivo em local protegido. Nada é sobrescrito, e a pasta precisa ficar fora das pastas de dados do Jarvis.{panel.item.id === view.active.id ? " Este é o perfil em uso: só o que já foi gravado em disco entra, e o ideal é exportar sem tarefas em andamento." : ""}</p>
         <label>Pasta de destino (caminho absoluto, já existente)<input value={folder} maxLength={300} disabled={busy} onChange={event => setFolder(event.target.value)} placeholder="C:\Users\voce\Documentos\Backups" /></label>
