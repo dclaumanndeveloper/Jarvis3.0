@@ -27,7 +27,7 @@ import { Telegram } from "./Telegram";
 import { MemoryMaintenance } from "./MemoryMaintenance";
 import { MemoryGraphPanel } from "./MemoryGraph";
 import { KnowledgeGraphPanel } from "./KnowledgeGraph";
-import { TimerCountdown } from "./TimerCountdown";
+import { TimerCountdown } from "./TimerCountdownPanel";
 import { SemanticMemory } from "./SemanticMemory";
 import { Workouts } from "./Workouts";
 import { AppleHealth } from "./AppleHealth";
