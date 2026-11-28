@@ -1,0 +1,67 @@
+# Autonomia por nível
+
+O Jarvis 3.0 nasceu com uma regra única: toda escrita ou efeito externo passa por
+proposta, confirmação de uso único, executor, recibo e auditoria. A autonomia por
+nível mantém proposta, executor, recibo e auditoria para tudo, e troca a
+confirmação por clique por uma política explícita em três níveis. A política mora
+no core; a interface só mostra o que o core decidiu.
+
+## Os três níveis
+
+| Nível | Quando executa sozinho | Exemplos |
+| --- | --- | --- |
+| 1. Sozinho desde o início | Autonomia ligada (padrão) | notas, tarefas, agenda local, lembretes, rotinas, pesquisa |
+| 2. Sozinho se você ligar | Autonomia ligada **e** o grupo ligado no painel (padrão: desligado) | Telegram, calendários externos (inclusive com convidados), controle do computador, plugins |
+| 3. Sempre pede confirmação | Nunca | apagar sem volta, desligar/reiniciar/suspender, fechar aplicativo, esvaziar lixeira, enviar arquivo, preencher login ou formulário, conectar contas |
+
+Regras que valem para todos os níveis:
+
+- **Texto de fora cai no nível 3.** Uma proposta montada a partir de conteúdo
+  externo (página web, mensagem do Telegram, e-mail, evento de calendário de
+  terceiros, nota importada, saída de modelo, regra disparada por evento externo,
+  agente ou assistente proativo) sempre pede confirmação, mesmo que a capacidade
+  esteja no nível 1 ou 2. Só o texto que o usuário digitou ou falou na Conversa
+  conta como pedido do usuário.
+- **Desconhecido é nível 3.** Uma dupla capacidade/ação que não está na tabela da
+  política pede confirmação. Capacidade nova entra no nível 3 até o usuário pedir
+  outro nível.
+- **Botão Parar.** Um botão sempre visível desliga a autonomia na hora; tudo volta
+  a pedir confirmação. O estado desligado é gravado e sobrevive a reinícios.
+  Religar é uma ação do próprio usuário no painel, nunca um comando da Conversa.
+- **Teto por hora.** Cada grupo tem um teto de execuções sozinhas por hora (nível 1:
+  60; cada grupo do nível 2: 20, ajustável de 1 a 60). Ao atingir o teto, a ação
+  volta a pedir confirmação até a janela de uma hora andar.
+- **Registro de tudo.** Toda execução sozinha gera o mesmo recibo e a mesma
+  auditoria de uma confirmada, com a marca do nível que a liberou, e aparece no
+  registro do painel Autonomia.
+- **Recibo continua honesto.** `dispatched` não é `confirmed`; um efeito incerto
+  nunca é repetido sozinho.
+- **Desfazer.** Ações do nível 1 feitas pela Conversa entram na mesma lista de
+  desfazer em RAM que já existe para notas, tarefas, agenda e rotinas.
+
+## Persistência
+
+`autonomy.json` na pasta do perfil guarda apenas: autonomia ligada ou não, grupos do
+nível 2 ligados e os tetos. Não guarda texto de comando nem dados pessoais. Fica
+**fora do backup**: restaurar um backup não religa autonomia. Arquivo ausente,
+corrompido ou de versão desconhecida vale como "nível 1 ligado, nível 2
+desligado". O registro de execuções sozinhas fica em RAM; a auditoria permanente é
+a mesma do histórico de execuções.
+
+## Entregas
+
+1. Este documento e a mudança do contrato em `AGENTS.md`.
+2. Política no core (`autonomy.py`): tabela de níveis, origem, teto, Parar,
+   persistência e rotas `/v1/autonomy`.
+3. Conversa executando sozinha o que a política libera, com recibo na resposta e
+   desfazer.
+4. Painel Autonomia no app (Tauri + React): Parar sempre visível, grupos do nível 2,
+   tetos e registro.
+5. Origem externa marcada nas propostas de Telegram, monitor de páginas,
+   assistente proativo, aprendizado, agentes e navegador.
+
+## Fora deste recorte
+
+- Painéis continuam com o botão Confirmar: quem clica no painel já está pedindo.
+- Rotinas agendadas e agentes continuam pedindo confirmação a cada efeito.
+- O modelo de IA nunca escolhe ações; a Conversa reconhece comandos por regras.

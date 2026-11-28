@@ -29,10 +29,17 @@ se impedirem uma verificação, registre a limitação, não invente aprovação
 ## Invariantes obrigatórios
 
 - Core inicia sem Ollama, microfone, câmera, cloud, MCP ou rede externa.
-- Modelo, conversa, documento, catálogo MCP e conteúdo externo são dados não
-  confiáveis, nunca autorização. Nada de ferramentas executadas automaticamente.
-- Escrita/efeito externo exige proposta, confirmação de uso único, executor,
-  recibo e auditoria. `dispatched` não é `confirmed`; timeout pode ser `uncertain`.
+- Modelo, documento, catálogo MCP e conteúdo externo são dados não confiáveis,
+  nunca autorização. Só texto digitado ou falado pelo usuário na Conversa conta
+  como pedido; o modelo nunca escolhe nem dispara ferramentas.
+- Escrita/efeito externo exige proposta, executor, recibo e auditoria. A
+  confirmação de uso único é a regra, com uma exceção: a
+  [política de autonomia](docs/AUTONOMY.md) do core pode executar sozinha ações do
+  nível 1 e, se o usuário ligou o grupo, do nível 2, dentro do teto por hora e com
+  o botão Parar ligado. Nível 3, dupla desconhecida e qualquer proposta montada a
+  partir de texto de fora sempre pedem confirmação. Não amplie a tabela de níveis
+  sem pedido explícito do usuário; capacidade nova entra no nível 3.
+  `dispatched` não é `confirmed`; timeout pode ser `uncertain`.
 - Preserve isolamento por projeto e invalidação de aprovações ao trocar projeto.
 - Não exponha token/URL do handshake no JavaScript ou em variáveis `VITE_*`.
 - Persistência nova exige contrato, limites, compatibilidade e revisão do backup.
