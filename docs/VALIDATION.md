@@ -171,6 +171,7 @@ interface nativa:
   sem tocar outros apps da Store. `abrir no menu iniciar Spotify` (ou outro app seu) deve abrir o app certo, e
   `abrir no menu iniciar prompt de comando` deve ser recusado. `abrir site github no firefox` deve abrir no Firefox.
 - **15.7 Telegram em grupo:** crie um grupo de teste com o bot, acrescente-o pelo ID e mande uma mensagem pelo nome.
+- **15.8 Áudio do sistema:** no Windows, grave 1 minuto com "Microfone e áudio do sistema" durante um vídeo ou chamada de teste; confira que o seletor pede a tela inteira com áudio, que a transcrição traz as duas vozes e que parar o compartilhamento pela barra do sistema encerra a gravação.
   Prepare um lote de 3 mensagens e confira que cada uma pede a sua própria confirmação.
 
 ## Limites desta validação

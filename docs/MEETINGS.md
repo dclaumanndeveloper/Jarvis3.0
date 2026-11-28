@@ -22,8 +22,9 @@ Reuniões ficam em `meetings` no workspace e acompanham o backup ZIP do projeto.
 Salvamento e geração aprovados produzem recibos na auditoria. Título, transcrição
 e rascunho permanecem após reiniciar e são isolados por projeto.
 
-Esta entrega captura somente o microfone e não grava o áudio de outros
-aplicativos. Opcionalmente, você pode ativar **Rotular locutores localmente**
+A captura ao vivo pode usar o microfone, o áudio do sistema (o que toca no
+computador, como a outra ponta de uma chamada) ou os dois juntos; veja
+[Áudio do sistema](#áudio-do-sistema-fase-158). Opcionalmente, você pode ativar **Rotular locutores localmente**
 para segmentar pausas e prefixar trechos como `[Locutor 1]`, `[Locutor 2]`… (2 a 6
 rótulos acústicos aproximados, **nunca identificação biométrica**; vetores da
 sessão ficam apenas em RAM durante os trechos e o áudio nunca é persistido).
@@ -151,3 +152,32 @@ Teste: confirme uma tarefa sugerida, abra-a pelo acompanhamento, revise seu
 responsável e pause-a. Volte pelo botão da reunião de origem e confira o estado.
 Retome/conclua a tarefa, teste exclusão e reinicie o aplicativo. Confira também
 que trocar de projeto não mantém a seleção da reunião ou tarefa anterior.
+
+## Áudio do sistema (fase 15.8)
+
+Em Reuniões → Capturar pelo microfone, o campo **Fonte do áudio** oferece:
+
+- **Microfone**, como antes;
+- **Áudio do sistema**, o que toca no computador (a outra ponta de uma chamada,
+  um vídeo);
+- **Microfone e áudio do sistema**, somados numa única faixa mono de 16 kHz.
+
+Para o áudio do sistema o aplicativo pede o compartilhamento de tela do próprio
+WebView. No Windows, o WebView2 tira esse som do loopback WASAPI do dispositivo
+de saída, sem driver nem programa extra. O seletor é o consentimento do sistema
+operacional: escolha a **tela inteira** e marque **compartilhar o áudio do
+sistema**. A faixa de vídeo é parada no instante em que chega e nunca é lida nem
+gravada; só o som entra nos mesmos trechos de 30 segundos do microfone, com os
+mesmos checkpoints, transcrição pelo Whisper.cpp e revisão antes de salvar.
+
+Se nenhum áudio for compartilhado, nada é gravado e tudo é liberado, com a
+explicação de como marcar a opção. Se você recusar o compartilhamento depois de
+o microfone já ter sido aberto, o microfone também é liberado. Encerrar o
+compartilhamento pela barra do sistema para a gravação e preserva o que já foi
+capturado. O indicador fixo mostra qual fonte está ativa.
+
+Gravar outras pessoas exige que elas saibam: a tela lembra de avisar a reunião.
+O som do sistema inclui também notificações e qualquer outro aplicativo que
+tocar durante a gravação. Em macOS e Linux o WebView pode não oferecer áudio do
+sistema; nesse caso o aplicativo diz que a plataforma não oferece e nada é
+gravado. Ainda não foi validado no Windows real (Fase 15).
