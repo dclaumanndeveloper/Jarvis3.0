@@ -60,6 +60,7 @@ from .learning_proposals import LearningProposals
 from .proactive_assistant import ProactiveAssistant
 from .reviewed_agents import ReviewedAgents
 from .system_info import SystemInfo
+from .autonomy import Autonomy
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
 
 
@@ -311,6 +312,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         window_capture=WindowCapture(),
         app_update=app_update,
         legacy_import=legacy_import,
+        autonomy=Autonomy(settings.data_dir),
         commands=commands,
     )
     server.start()
