@@ -164,6 +164,9 @@ interface nativa:
   do provedor e sincronize de novo: só a mudança deve aparecer. Faça o mesmo com o Outlook.
 - **15.4 Convites:** com contas de teste suas, crie um evento convidando um segundo endereço de teste. A revisão
   deve listar o endereço e exigir a contagem; o convite deve chegar só depois de confirmar, nos dois provedores.
+- **15.5 Segundo plano:** arme com intervalo de 15 min, prazo de 1 h e teto de 3 leituras. Mude um evento pelo site;
+  na leitura seguinte a mudança aparece sem você consultar. Confira que para sozinho no teto, que **Parar agora**
+  funciona e que reiniciar o app não volta a ler.
 
 ## Limites desta validação
 
