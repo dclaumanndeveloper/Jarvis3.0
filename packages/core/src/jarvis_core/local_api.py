@@ -37,6 +37,7 @@ from .project_notebook import ProjectNotebook
 from .ollama import OllamaError
 from .meetings import Meetings
 from .panel_undo import PANEL_CLEARING
+from . import external_briefing
 from .productivity import ProductivityHub
 from .memory_maintenance import MemoryMaintenance
 from .workouts import Workouts
@@ -663,6 +664,20 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, ProductivityHub(outer._backups.data_dir, outer._tasks, page_alerts=outer._page_monitors.schedules.alerts if outer._page_monitors else None, rules=rules).snapshot())
                     except (ValueError, OSError, KeyError, TypeError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_productivity_data"})
+                if route.path == "/v1/productivity/external":
+                    # Read only and offline: last confirmed calendar query and Telegram messages already read.
+                    if outer._backups is None or outer._tasks is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "productivity_unavailable"})
+                    try:
+                        focus = ProductivityHub(outer._backups.data_dir, outer._tasks).snapshot()["focus"]
+                        report = external_briefing.build(
+                            outer._calendars.briefing_sources() if outer._calendars is not None else {},
+                            outer._telegram.recent_messages() if outer._telegram is not None else [],
+                            focus, now=time.time(), zone=parse_qs(route.query).get("zone", ["UTC"])[0],
+                        )
+                    except (ValueError, OSError, KeyError, TypeError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_external_briefing"})
+                    return self._json(HTTPStatus.OK, report)
                 if route.path == "/v1/meetings":
                     service = outer._meetings_service()
                     if service is None:

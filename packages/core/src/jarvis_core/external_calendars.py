@@ -880,6 +880,19 @@ class ExternalCalendars:
                 callback(*self._receipts[0])
                 self._receipts.popleft()
 
+    def briefing_sources(self):
+        """RAM only, no network: the last confirmed query of each loaded account (phase 15.2)."""
+        with self._lock:
+            self._expire()
+            return {
+                provider: {
+                    "account": session["connection"]["label"],
+                    "snapshot": deepcopy(self._snapshots[provider]["public"]),
+                }
+                for provider, session in self._sessions.items()
+                if provider in self._snapshots
+            }
+
     def reconcile(self, provider, snapshot_id, local_items, *, clock=time.time):
         with self._lock:
             self._expire()

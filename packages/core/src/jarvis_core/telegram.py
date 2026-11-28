@@ -234,6 +234,10 @@ class Telegram:
         self._messages = [item for item in self._messages if now - item["at"] < MESSAGE_TTL]
         return [{key: item[key] for key in ("id", "date", "text")} for item in self._messages]
 
+    def recent_messages(self):
+        """RAM only, no network: the messages already read, still untrusted (phase 15.2)."""
+        return self._visible_messages()
+
     def clear_messages(self):
         """Forget what was read; removing data needs no confirmation."""
         self._require()
