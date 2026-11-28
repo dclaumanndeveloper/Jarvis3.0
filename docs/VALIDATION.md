@@ -199,6 +199,10 @@ interface nativa:
   criptografia" e a abertura seguinte. Troque a senha e abra com a nova. Por fim, Desativar criptografia… e confira
   que a pasta voltou igual. Só depois considere usar no Principal.
 
+## Fase 17: o que validar
+
+- **17.1 Leitor passivo de PDF:** abra **Memória → Leitor passivo de PDF** no Windows e teste um `.pdf` real não protegido (verificando texto e contagem de páginas), um `.pdf` protegido por senha (deve recusar) e um arquivo corrompido (deve recusar sem travar).
+
 ## Autonomia por nível: o que validar
 
 Use um perfil **de teste**. Veja [Autonomia por nível](AUTONOMY.md).
