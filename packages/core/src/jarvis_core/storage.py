@@ -39,6 +39,7 @@ class RuntimeStore(Protocol):
     def invalidate_pending_approvals(self) -> None: ...
     def recent_activity(self, limit: int = 100) -> tuple["AuditEntry", ...]: ...
     def activity_rows(self, since: str, limit: int = 5000) -> tuple["ActivityRow", ...]: ...
+    def execution_history(self, since: str, limit: int = 500) -> tuple["HistoryRow", ...]: ...
 
 
 class InMemoryRuntimeStore:
@@ -51,6 +52,7 @@ class InMemoryRuntimeStore:
         self.messages: list[ConversationMessage] = []
         self.activity: list[AuditEntry] = []
         self.approval_rows: dict[str, dict[str, str]] = {}
+        self.receipt_rows: list[tuple[str, ExecutionReceipt, str]] = []
 
     def save_turn(self, turn: Turn) -> None:
         self.turns[turn.id] = turn
@@ -61,7 +63,9 @@ class InMemoryRuntimeStore:
     def complete_turn(self, turn: Turn, receipt: ExecutionReceipt) -> None:
         self.turns[turn.id] = turn
         self.receipts.setdefault(turn.id, []).append(receipt)
-        self.activity.append(AuditEntry("receipt", receipt.state, receipt.message, datetime.now(timezone.utc).isoformat()))
+        moment = datetime.now(timezone.utc).isoformat()
+        self.receipt_rows.append((turn.id, receipt, moment))
+        self.activity.append(AuditEntry("receipt", receipt.state, receipt.message, moment))
 
     def complete_conversation(self, turn: Turn, messages: tuple[ConversationMessage, ...]) -> None:
         self.turns[turn.id] = turn
@@ -106,6 +110,42 @@ class InMemoryRuntimeStore:
             receipts = self.receipts.get(row["turn_id"], [])
             rows.append(ActivityRow(row["capability"], row["action"], self.approvals.get(approval_id, "issued"), receipts[-1].state if receipts else None, row["at"]))
         return tuple(sorted(rows, key=lambda item: item.occurred_at)[:limit])
+
+    def execution_history(self, since: str, limit: int = 500) -> tuple["HistoryRow", ...]:
+        if not 1 <= limit <= 500: raise StorageError("Limite de histórico inválido.")
+        approvals = {row["turn_id"]: (approval_id, row) for approval_id, row in self.approval_rows.items()}
+        rows = []
+        for turn_id, receipt, moment in self.receipt_rows:
+            if moment < since:
+                continue
+            found = approvals.get(turn_id)
+            turn = self.turns.get(turn_id)
+            rows.append(HistoryRow(
+                receipt.id, moment, str(receipt.state), receipt.message, dict(receipt.evidence),
+                found[1]["capability"] if found else None, found[1]["action"] if found else None,
+                self.approvals.get(found[0], "issued") if found else None,
+                turn.text if turn is not None and found is None else "",
+            ))
+        return tuple(sorted(rows, key=lambda item: (item.occurred_at, item.receipt_id), reverse=True)[:limit])
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryRow:
+    """One execution attempt (a receipt) and, when it had one, the approval it came from.
+
+    ``summary`` is only filled for effects recorded without an approval (scheduled or background
+    effects), whose turn text is written by the program; an approved turn's text can hold what the
+    person typed and is never copied here.
+    """
+    receipt_id: str
+    occurred_at: str
+    state: str
+    message: str
+    evidence: dict
+    capability: str | None
+    action: str | None
+    approval_state: str | None
+    summary: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,6 +396,30 @@ class SQLiteRuntimeStore:
                 FROM approval_audit a WHERE a.updated_at >= ? ORDER BY a.updated_at, a.id LIMIT ?
             """, (since, limit)).fetchall()
         return tuple(ActivityRow(row["capability"], row["action"], row["approval_state"], row["outcome"], row["occurred_at"]) for row in rows)
+
+    def execution_history(self, since: str, limit: int = 500) -> tuple[HistoryRow, ...]:
+        if not 1 <= limit <= 500: raise StorageError("Limite de histórico inválido.")
+        with self._connection() as connection:
+            rows = connection.execute("""
+                SELECT r.id, r.state, r.message, r.evidence_json, r.created_at,
+                    a.capability, a.action, a.state AS approval_state,
+                    CASE WHEN a.id IS NULL THEN t.text ELSE '' END AS summary
+                FROM receipts r
+                JOIN turns t ON t.id = r.turn_id
+                LEFT JOIN approval_audit a ON a.turn_id = r.turn_id
+                WHERE r.created_at >= ? ORDER BY r.created_at DESC, r.id DESC LIMIT ?
+            """, (since, limit)).fetchall()
+        result = []
+        for row in rows:
+            try:
+                evidence = json.loads(row["evidence_json"])
+            except json.JSONDecodeError:
+                evidence = {}
+            result.append(HistoryRow(
+                row["id"], row["created_at"], row["state"], row["message"], evidence if isinstance(evidence, dict) else {},
+                row["capability"], row["action"], row["approval_state"], row["summary"] or "",
+            ))
+        return tuple(result)
 
     def recent_activity(self, limit: int = 100) -> tuple[AuditEntry, ...]:
         if not 1 <= limit <= 100: raise StorageError("Limite de auditoria inválido.")
