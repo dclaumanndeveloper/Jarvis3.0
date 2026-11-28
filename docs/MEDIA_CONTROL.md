@@ -131,3 +131,15 @@ filho é exercitado sem efeito no Linux e, no Windows da CI, apenas em leitura
 (volume e listagem de sessões). **As chamadas reais de áudio, de sessões de
 mídia e de teclas no Windows não foram validadas em hardware**; valide no
 computador alvo antes de confiar.
+
+## Abrir um vídeo escolhido (fase 16.5)
+
+`tocar o vídeo <link do YouTube>` (também `reproduzir o vídeo …`) prepara a abertura de **um vídeo exato**: o
+Jarvis tira do link só o identificador de 11 caracteres e, após a confirmação, o navegador padrão abre
+`https://www.youtube.com/watch?v=<identificador>`. Nada mais do link é usado (tempo, lista, rastreio), e um texto com
+dois vídeos diferentes é recusado.
+
+- Valem links `youtube.com/watch?v=`, `m.youtube.com`, `youtube.com/shorts/` e `youtu.be/`, só em HTTPS.
+- Para escolher entre resultados: faça uma [pesquisa web](WEB_RESEARCH.md); cada resultado que é vídeo do YouTube
+  mostra o comando para colar na Conversa. O Jarvis não consulta o YouTube nem escolhe o vídeo por você.
+- O worker confere de novo o identificador e o endereço é fixo. A reprodução não é verificada.

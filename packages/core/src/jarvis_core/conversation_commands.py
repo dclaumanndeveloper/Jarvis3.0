@@ -15,6 +15,7 @@ from .panel_undo import PanelUndoMixin
 from .desktop_more import BROWSERS, CLOSABLE_PACKAGED, url_argument
 from .desktop import APPS, CLOSABLE, FOLDERS, POWER_DELAYS, SITES, SLEEP_DELAY, site_url
 from .receipts import EffectState, ExecutionReceipt
+from .media import youtube_video_id
 from .system_info import format_report
 from .turns import ActionProposal
 
@@ -745,6 +746,9 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
                 },
                 extra={} if state is None else {"previous_muted": state["muted"]},
             )
+        video = youtube_video_id(text)
+        if video and re.match(r"(?:toque|tocar|reproduza|reproduzir|abra|abrir)\s", text.strip(), re.I):
+            return self._media_video(video)
         search = re.fullmatch(
             r"(?:toque|tocar|reproduza|reproduzir)\s+([^\n]+?)\s+no\s+youtube",
             text.rstrip(".!? "),
@@ -1054,6 +1058,21 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
                 "effect": note
                 + "Tecla de mídia do Windows; o aplicativo que a recebe e o "
                 "resultado não são verificados.",
+            },
+        )
+
+    def _media_video(self, video_id):
+        """Phase 16.5: one exact video from a link you typed; the browser opens only that address."""
+        self._require("media")
+        return self._seal(
+            "media",
+            "open_video",
+            {"video_id": video_id},
+            {
+                "operation": "Abrir um vídeo do YouTube no navegador padrão",
+                "url": "https://www.youtube.com/watch?v=" + video_id,
+                "effect": "Abre exatamente este vídeo no seu navegador. Nada mais do link é usado; a "
+                "reprodução não é verificada.",
             },
         )
 

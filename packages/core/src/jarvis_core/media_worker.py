@@ -7,6 +7,7 @@ take notes, tasks or the conversation down.
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,8 @@ COMMANDS = ("play", "pause", "next", "previous")
 STATES = {"Playing", "Paused", "Stopped", "Closed", "Opened", "Changing"}
 REASONS = {"ambiguous", "missing", "unsupported", "unavailable", "context_changed"}
 SEARCH_URL = "https://www.youtube.com/results?search_query="
+WATCH_URL = "https://www.youtube.com/watch?v="  # phase 16.5: one exact video, fixed host
+VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _STATE = {"applied": False}
 
 
@@ -63,6 +66,13 @@ def validate(value):
     ):
         return value
     if action == "open_search" and set(value) == {"action", "query"} and _line(value["query"], 200):
+        return value
+    if (
+        action == "open_video"
+        and set(value) == {"action", "video_id"}
+        and isinstance(value["video_id"], str)
+        and VIDEO_ID.fullmatch(value["video_id"])
+    ):
         return value
     raise ValueError("Pedido inválido.")
 
@@ -362,6 +372,10 @@ def operate(value):
         # Default browser only; the fixed host and the encoded query are the whole URL.
         _STATE["applied"] = True
         os.startfile(SEARCH_URL + quote_plus(value["query"]))
+        return {"ok": True}
+    if value["action"] == "open_video":
+        _STATE["applied"] = True
+        os.startfile(WATCH_URL + value["video_id"])
         return {"ok": True}
     read, set_volume, set_mute = _endpoint()
     if value["action"] == "set_volume":
