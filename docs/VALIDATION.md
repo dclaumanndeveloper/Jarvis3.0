@@ -162,6 +162,8 @@ interface nativa:
   aparecer no consentimento) e liste os calendários. Numa série de teste, exclua uma ocorrência e confira que as
   outras continuam; leia outra série de teste e exclua-a inteira. Sincronize o principal, mude um evento pelo site
   do provedor e sincronize de novo: só a mudança deve aparecer. Faça o mesmo com o Outlook.
+- **15.4 Convites:** com contas de teste suas, crie um evento convidando um segundo endereço de teste. A revisão
+  deve listar o endereço e exigir a contagem; o convite deve chegar só depois de confirmar, nos dois provedores.
 
 ## Limites desta validação
 

@@ -15,7 +15,7 @@ from threading import Event, RLock, Thread
 
 from .agenda import wall_stamp
 from .calendar_auth import OAuthCallback, validate_connection
-from .calendar_providers import PROVIDERS, RESPONSES, scopes, valid_calendar_id
+from .calendar_providers import PROVIDERS, RESPONSES, invitees, scopes, valid_calendar_id
 from .calendar_reconcile import reconcile_events
 from . import calendar_sync
 from .capabilities import CapabilityState, CapabilityStatus
@@ -23,7 +23,7 @@ from .receipts import EffectState, ExecutionReceipt
 from .web_research import digest
 
 ACCOUNT_ACTIONS = {"connect", "restore", "disconnect", "clear_history"}
-REMOTE_ACTIONS = {"list", "calendars", "series", "create", "update", "delete", "respond", "sync"}
+REMOTE_ACTIONS = {"list", "calendars", "series", "create", "invite", "update", "delete", "respond", "sync"}
 
 
 def run_calendar_worker(value, cancel):
@@ -360,6 +360,22 @@ class ExternalCalendars:
                 if action == "list":
                     value["query"] = query_spec(parameters)
                     value["calendar"] = self._calendar(provider, parameters.get("calendar"))
+                if action == "invite":
+                    # Phase 15.4: the one path that e-mails other people. Principal calendar only,
+                    # every address listed in the review, and the count typed again to confirm.
+                    if parameters.get("calendar") not in (None, "", "primary"):
+                        raise ValueError("Convites só pelo calendário principal.")
+                    value["attendees"] = invitees(
+                        parameters.get("attendees"), session["connection"]["label"]
+                    )
+                    count = parameters.get("confirm_count")
+                    if type(count) is not int or count != len(value["attendees"]):
+                        raise ValueError(
+                            "Para revisar o envio, digite o número exato de convidados "
+                            f"({len(value['attendees'])})."
+                        )
+                    value["spec"] = event_spec(parameters)
+                    value["zone"] = parameters["zone"]
                 if action == "create" or (action == "update" and parameters.get("series_id") is None):
                     value["spec"] = event_spec(parameters)
                     value["zone"] = parameters["zone"]
@@ -604,6 +620,15 @@ class ExternalCalendars:
                     "e recibo incerto sem retry. Ocorrências já alteradas à parte podem manter os "
                     "seus próprios valores, conforme o provedor."
                 )
+            if value["action"] == "invite":
+                names = ", ".join(value["attendees"])
+                return (
+                    f"ATENÇÃO — ENVIA CONVITE POR E-MAIL A {len(value['attendees'])} PESSOA(S): "
+                    f"{names}. Calendário {value['provider']}: criar o evento revisado no calendário "
+                    "principal com esses convidados; o provedor manda o convite a cada um e eles "
+                    "veem título, horário, local e descrição. Sem retry; resposta perdida é incerta "
+                    "e pode já ter sido enviada."
+                )
             if value["action"] == "sync":
                 kind = (
                     "só as mudanças desde a última sincronização desta sessão"
@@ -705,7 +730,7 @@ class ExternalCalendars:
                     "state": "claimed",
                     "at": datetime.now(timezone.utc).isoformat(),
                     "remote_id": identifier
-                    if value["action"] == "create"
+                    if value["action"] in {"create", "invite"}
                     else value.get("original", {}).get("id", ""),
                 }
                 writing = True
@@ -857,13 +882,13 @@ class ExternalCalendars:
                             "partial": result.get("partial") is True,
                         },
                     }
-                elif action in {"create", "update", "delete", "respond", "disconnect"}:
+                elif action in {"create", "invite", "update", "delete", "respond", "disconnect"}:
                     self._snapshots.pop(provider, None)
                     self._sync.pop(provider, None)  # our own write: resync from scratch
                     if action in {"update", "delete"} and value.get("scope") == "series":
                         self._series.pop(provider, None)
                 if (
-                    action in {"create", "update", "delete", "respond"}
+                    action in {"create", "invite", "update", "delete", "respond"}
                     and result.get("verified") is not True
                 ):
                     raise ValueError("Efeito externo não verificado.")
@@ -891,7 +916,7 @@ class ExternalCalendars:
                 )
         except Exception:
             with self._lock:
-                if action in {"create", "update", "delete", "respond", "disconnect"}:
+                if action in {"create", "invite", "update", "delete", "respond", "disconnect"}:
                     self._snapshots.pop(provider, None)
                     self._sync.pop(provider, None)
                     if action in {"update", "delete"} and value.get("scope") == "series":

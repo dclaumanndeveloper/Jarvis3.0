@@ -193,6 +193,27 @@ no evento-mestre, então são duas etapas revisadas:
   próprios valores; como cada provedor trata essas exceções não foi validado com contas reais.
 - Histórico/auditoria registram só as ações `series` e `update`, o estado e o ID remoto.
 
+### Criar evento com convidados (fase 15.4)
+
+É o **único caminho que manda e-mail a outras pessoas**, por isso a revisão é reforçada:
+
+- Em **Convidar pessoas (envia e-mail a elas)**, informe de 1 a 20 e-mails, um por linha, e
+  **digite de novo quantos são**. Sem o número exato, a revisão nem é preparada. Endereços
+  inválidos, repetidos ou o da própria conta são recusados.
+- A revisão abre com **"ATENÇÃO — ENVIA CONVITE POR E-MAIL A N PESSOA(S)"** e lista **cada
+  endereço**, além do título, horário, local e descrição que eles vão ver.
+- Só no **calendário principal** e com conta de leitura e escrita. No Google o evento é criado com
+  `sendUpdates=all`; no Outlook, o Graph envia o convite sempre que o evento tem convidados
+  (tipo "obrigatório").
+- Releitura posterior confere título, horário, local, descrição **e a lista de convidados**;
+  divergência, perda de resposta ou erro é recibo **incerto**, sem reenvio, e o convite pode já ter
+  saído. Não há cancelar envio pelo Jarvis.
+- Depois de criado, o evento tem convidados e fica **somente consulta** por aqui: alterar, excluir
+  ou remover convidados continua só no site do provedor (assim nenhuma mudança avisa as pessoas
+  sem você ver).
+- O histórico registra só a ação `invite`, o estado e o ID remoto; os e-mails não vão ao histórico,
+  ao backup nem à auditoria.
+
 ### Excluir a série inteira (fase 15.3)
 
 Depois da **leitura da série**, **Revisar exclusão da série inteira** prepara um `DELETE` do
