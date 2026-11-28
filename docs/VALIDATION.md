@@ -100,6 +100,11 @@ ambiente de desenvolvimento em nuvem. Veja [EARTH_PANEL.md](EARTH_PANEL.md).
   depois de usar notas, tarefas e agenda em sequência, consulte Visão geral → Estado e autoconhecimento e
   confira o índice de integração e a conta mostrada; envie `estado operacional` e `reflexões` na Conversa e
   confira que cada frase mostra a regra e que nenhuma afirma sentimento.
+- **Interface e utilitários** ([APP_UPDATES_AND_WINDOWS.md](APP_UPDATES_AND_WINDOWS.md)): com dois monitores,
+  abra Tarefas e Conversa em janelas na outra tela e confirme uma proposta numa delas; gere um par Ed25519, fixe
+  a chave pública, assine um manifesto de teste e instale pela revisão (e confira a recusa com um instalador
+  trocado); baixe a voz Piper pelo instalador de modelos; aprove um plugin de teste que tenta ler, escrever, abrir
+  rede e iniciar programas e confira que tudo é negado e que o resultado lista `job_object`.
 
 ### 5. Contas externas (use contas de teste)
 

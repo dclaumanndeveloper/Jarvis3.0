@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 
 from jarvis_core.backups import LocalBackupService
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
+from jarvis_core.app_update import AppUpdate
 from jarvis_core.face_identity import FaceIdentity
 from jarvis_core.geo import GeoPanel
 from jarvis_core.gguf_models import GGUFModels
@@ -34,6 +35,7 @@ from test_gguf_models import gguf_bytes
 from test_llama_server import FakeProcess
 from test_plugins import GOOD
 from test_face_identity import samples as face_samples
+from update_signing import public_key, signed_folder
 
 CAPABILITIES = (
     "geo",
@@ -47,6 +49,7 @@ CAPABILITIES = (
     "proactive",
     "learning",
     "face_identity",
+    "app_update",
 )
 DISCARDED = {
     "geo": "Revisões do Olho de Deus descartadas. Os dados já consultados continuam na tela.",
@@ -60,6 +63,7 @@ DISCARDED = {
     "proactive": "Revisões proativas descartadas. Nenhuma sugestão foi executada.",
     "learning": "Revisões de aprendizado e plugins descartadas. Nada foi salvo nem executado.",
     "face_identity": "Revisões da identificação facial descartadas. Nenhum modelo facial foi alterado.",
+    "app_update": "Revisões de atualização descartadas. Nenhum instalador foi iniciado.",
 }
 PATHS = {
     "geo": "/v1/geo",
@@ -73,6 +77,7 @@ PATHS = {
     "proactive": "/v1/proactive",
     "learning": "/v1/learning",
     "face_identity": "/v1/face_identity",
+    "app_update": "/v1/app_update",
 }
 
 
@@ -131,6 +136,9 @@ class ReviewedRoutesTests(DeveloperCase):
         )
         self.addCleanup(self.services["learning"].close)
         self.services["face_identity"] = FaceIdentity(self.data)
+        self.services["app_update"] = AppUpdate(
+            self.data, keys={"teste": public_key(b"\x01" * 32)}, launcher=lambda path: None
+        )
         self.registry = CapabilityRegistry()
         self.runtime = CoreRuntime(
             self.registry, store=SQLiteRuntimeStore(self.root / "runtime.sqlite3")
@@ -223,6 +231,8 @@ class ReviewedRoutesTests(DeveloperCase):
                 "action": "propose_preference",
                 "name": f"Jarvis {tag or '0'}",
             }
+        if name == "app_update":
+            return {"action": "install", "folder": str(signed_folder(self.root / f"update{tag or '0'}"))}
         if name == "face_identity":
             return {
                 "action": "enroll",

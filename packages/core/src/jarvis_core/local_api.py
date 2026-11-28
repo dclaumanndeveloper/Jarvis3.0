@@ -113,7 +113,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -160,6 +160,7 @@ class LocalApiServer:
         self._geo = geo
         self._identity = identity
         self._face_identity = face_identity
+        self._app_update = app_update
         self._window_capture = window_capture
         self._gguf = gguf
         self._llama_server = llama_server
@@ -471,6 +472,10 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, outer._runtime.usage_insights(days, query.get("zone", ["UTC"])[0]))
                     except ValueError as error:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_insights_request", "message": str(error)[:200] if isinstance(error, UsageInsightsError) else "Escolha de 7 a 90 dias e um fuso válido."})
+                if route.path == "/v1/models/catalog":
+                    from .model_catalog import catalog
+
+                    return self._json(HTTPStatus.OK, catalog())
                 if route.path == "/v1/observability":
                     return self._json(HTTPStatus.OK, outer._runtime.observability_report())
                 if route.path == "/v1/history":
