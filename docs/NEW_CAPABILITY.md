@@ -8,9 +8,11 @@ do 2.0, o código de lá é referência, não autorização para importar seu ac
 ## 1. Decida o contrato antes do código
 
 - **Há efeito persistente ou externo?** Então precisa de **proposta → revisão → confirmação de uso único →
-  executor → recibo → auditoria**. Leitura pura, sob consulta, pode ser uma rota `GET`.
+  executor → recibo → auditoria**. Leitura pura, sob consulta, pode ser uma rota `GET`. Capacidade nova
+  entra no **nível 3** da [autonomia](AUTONOMY.md) (sempre confirma) até o usuário pedir outro nível.
 - **De onde vêm os dados?** Modelo, conversa, documento, página e plugin são **dado não confiável**: nunca
-  autorização. Nada executa sozinho, nada roda ao iniciar, nada faz polling sem pedido explícito.
+  autorização. Só a política de autonomia do core executa sem clique, e nunca a partir de texto de fora;
+  nada roda ao iniciar, nada faz polling sem pedido explícito.
 - **Há persistência nova?** Escreva o contrato (formato, limites, compatibilidade, backup) e use escrita
   atômica com releitura. Prefira RAM quando o dado puder ser descartado.
 - **Há rede?** Hosts fixos, HTTPS, sem redirecionamento, tamanho e prazo limitados, e a revisão mostra o
