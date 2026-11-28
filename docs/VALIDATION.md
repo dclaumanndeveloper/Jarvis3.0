@@ -155,6 +155,9 @@ interface nativa:
 - **15.1 Desfazer nos painéis:** crie, cancele e reagende um compromisso de teste na Agenda; crie e exclua uma
   rotina; exclua um item em Memória; salve uma reunião de teste. Depois de cada ação, `o que posso desfazer` na
   Conversa deve listá-la como "pelo painel", e `desfazer` deve abrir um cartão que só altera algo ao confirmar.
+- **15.2 Fontes externas no resumo:** com uma conta de teste, confirme uma consulta de hoje em Calendários externos,
+  leia mensagens do bot em Telegram e, em até 5 minutos, clique **Incluir fontes externas** em Produtividade.
+  Os eventos devem aparecer no seu fuso; com um foco em andamento, um evento dentro dele deve gerar o aviso.
 
 ## Limites desta validação
 

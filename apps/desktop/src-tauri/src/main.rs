@@ -844,6 +844,15 @@ async fn productivity_hub(state: State<'_, AppState>, action: String, parameters
         let proposal = task_proposal(state, "/v1/productivity-proposals", parameters.ok_or("Parâmetros ausentes.")?).await?;
         return serde_json::to_value(proposal).map_err(|_| "Proposta inválida.".into());
     }
+    if action == "external" {
+        // Phase 15.2: read only and offline in the core (last confirmed calendar query, Telegram already read).
+        let zone = parameters.as_ref().and_then(|value| value.get("zone")).and_then(|value| value.as_str()).unwrap_or("UTC");
+        if zone.is_empty() || zone.len() > 100 || !zone.chars().all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c)) { return Err("Fuso inválido.".into()); }
+        let client = state.core.lock().map_err(|_| "Core indisponível.")?.clone().ok_or("Core ausente.")?;
+        let mut url = endpoint(&client, "/v1/productivity/external")?;
+        url.query_pairs_mut().append_pair("zone", zone);
+        return client.client.get(url).bearer_auth(&client.token).send().await.map_err(|_| "Core indisponível.")?.error_for_status().map_err(|_| "Fontes externas indisponíveis.")?.json().await.map_err(|_| "Resposta inválida.".into());
+    }
     if action != "read" { return Err("Ação inválida.".into()); }
     let client = state.core.lock().map_err(|_| "Core indisponível.")?.clone().ok_or("Core ausente.")?;
     client.client.get(endpoint(&client, "/v1/productivity-hub")?).bearer_auth(&client.token).send().await.map_err(|_| "Core indisponível.")?.error_for_status().map_err(|_| "Produtividade indisponível.")?.json().await.map_err(|_| "Resposta inválida.".into())
