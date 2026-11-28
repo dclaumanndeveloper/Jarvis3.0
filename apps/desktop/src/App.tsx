@@ -390,7 +390,14 @@ export function App() {
       setText("");
       if (turn.context_consumed !== false) setConfirmedContextId(null);
       setCommand(turn.command ? { ...turn.command, origin_epoch: epoch, expires_at: Date.now() + turn.command.expires_in * 1000 } : null);
-      setNotice(turn.command ? "Comando local preparado; revise o cartão. Nenhuma ação executada." : turn.routing ? "Consulta/esclarecimento local; nenhuma alteração executada. Contexto selecionado não foi usado." : `Turno ${turn.id.slice(0, 8)} respondido; sem ações automáticas.`);
+      if (turn.autonomy?.auto) {
+        // The core already ran it under the autonomy policy; show the result and refresh the panels.
+        const receipt = turn.autonomy.receipt;
+        await onCommandFinished(receipt ? { ...receipt, message: `Feito sozinho (nível ${turn.autonomy.level}): ${receipt.message}` } : null, epoch);
+        if (!receipt) setNotice(turn.autonomy.receipt_error ?? "Resultado indisponível; confira os dados e a auditoria antes de repetir.");
+        return;
+      }
+      setNotice(turn.command ? (turn.autonomy && !turn.autonomy.auto && turn.autonomy.reason !== "level_3" ? `${turn.autonomy.message} Revise o cartão.` : "Comando local preparado; revise o cartão. Nenhuma ação executada.") : turn.routing ? "Consulta/esclarecimento local; nenhuma alteração executada. Contexto selecionado não foi usado." : `Turno ${turn.id.slice(0, 8)} respondido; sem ações automáticas.`);
     } catch {
       if (epoch === conversationEpoch.current) setNotice("Não foi possível enviar o turno ao core local. Confira o histórico antes de repetir.");
     } finally {

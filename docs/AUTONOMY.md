@@ -61,6 +61,17 @@ A decisão (`Autonomy.decide`) recebe capacidade, ação, subação e a origem (
 ou `external`). O teto é reservado no momento da decisão, para que dois pedidos ao
 mesmo tempo não passem juntos de um teto que só tem lugar para um.
 
+## Na Conversa
+
+A rota da Conversa consulta a política para cada comando revisado com origem
+`user`. Quando libera, o core confirma e executa na hora, pelo mesmo
+`confirm_and_execute`, e a resposta traz `autonomy` com a decisão e o recibo; o
+recibo ganha `autonomy_level` e `autonomy_group` na evidência, e o histórico de
+execuções mostra a origem "Conversa, sozinho". Quando não libera, o cartão de
+sempre aparece, e `autonomy.reason` diz por quê (`stopped`, `group_off`,
+`cap_reached`, `level_3`). Para a agenda, a subação é a operação revisada
+(`create`, `cancel`, `remove`...).
+
 ## Entregas
 
 1. Este documento e a mudança do contrato em `AGENTS.md`.

@@ -374,6 +374,37 @@ class LocalApiServer:
             try: self._telegram.drain_audit(self._runtime.record_scheduled_effect)
             except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
 
+    def _autonomy_decision(self, review):
+        """What the autonomy policy says about a Conversa review typed or spoken by the user."""
+        if self._autonomy is None:
+            return None
+        data = review.get("data") if isinstance(review.get("data"), dict) else {}
+        sub = data.get("operation") if review.get("capability") == "agenda" else None
+        return self._autonomy.decide(
+            review["capability"], review["action"], sub if isinstance(sub, str) else None,
+            origin="user", undo=review.get("undo") is True,
+        )
+
+    def _autonomous_command(self, request, review, decision, result, routing):
+        """Run a review the policy allowed, through the same runtime, receipt and audit."""
+        mark = {"autonomy_level": decision.level, "autonomy_group": decision.group}
+        try:
+            receipt = self._runtime.confirm_and_execute(request, autonomy=mark)
+        except (ValueError, OSError, sqlite3.Error):
+            receipt = None
+        finally:
+            self._commands.discard(request.proposal.parameters)
+        recorded = receipt is not None
+        if receipt is not None:
+            try: self._runtime.command_feedback(result.turn.id, receipt)
+            except (ValueError, OSError, sqlite3.Error): recorded = False
+            self._autonomy.record(decision, review["capability"], review["action"], str(receipt.state), receipt.message)
+        public = decision.public()
+        public["receipt"] = None if receipt is None else {"id": receipt.id, "state": receipt.state, "message": receipt.message, "history_recorded": recorded}
+        if receipt is None:
+            public["receipt_error"] = "Resultado indisponível; confira os dados e a auditoria antes de repetir."
+        return {"id": result.turn.id, "status": result.turn.status, "routing": routing, "context_consumed": False, "command": None, "autonomy": public, "response": {"id": result.response.id, "turn_id": result.turn.id, "role": result.response.role, "content": result.response.content, "kind": result.response.kind}}
+
     def _expire_commands(self):
         if self._commands is None: return
         self._commands._expire()
@@ -1418,14 +1449,21 @@ class LocalApiServer:
                 timer = outer._runtime.observability.stages.timer()
                 with timer.stage("route"):
                     outcome = outer._commands.prepare(text, zone)
-                request, review = None, outcome.get("review")
+                request, review, decision = None, outcome.get("review"), None
                 try:
                     if review:
                         with timer.stage("approval"):
                             parameters = {"request_id": review["request_id"], "payload_hash": review["payload_hash"]}
                             turn = outer._runtime.receive("Ação local revisada na conversa")
                             request = outer._runtime.request_approval(turn.id, ActionProposal("commands", "apply", parameters, outer._commands.summary(parameters)))
-                    result = outer._runtime.process_local_reply(text, outcome["message"], timer=timer)
+                            decision = outer._autonomy_decision(review)
+                    message = outcome["message"]
+                    if decision is not None and decision.auto:
+                        doing = f"fazendo sozinho (autonomia, nível {decision.level}); o resultado vem logo abaixo e 'desfazer' volta."
+                        step = "preparei uma proposta para revisão. Nada foi executado. Confirme no cartão; 'sim' não confirma."
+                        # A routine step keeps its "Passo N de M" and what to send next.
+                        message = message.replace(step, doing) if step in message else doing[:1].upper() + doing[1:]
+                    result = outer._runtime.process_local_reply(text, message, timer=timer)
                 except (ValueError, OSError, sqlite3.Error):
                     if review: outer._commands.discard({"request_id": review["request_id"]})
                     if request:
@@ -1433,11 +1471,14 @@ class LocalApiServer:
                         except (ValueError, OSError, sqlite3.Error): pass
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "native_command_unavailable"})
                 command = None
+                if request and decision is not None and decision.auto:
+                    return self._json(HTTPStatus.CREATED, outer._autonomous_command(request, review, decision, result, outcome["routing"]))
                 if request:
                     outer._note_requests[request.approval_id] = request
                     outer._command_requests[request.approval_id] = {"request": request, "turn_id": result.turn.id, "expires": time.monotonic() + 300}
                     command = {"approval": self._approval_payload(request), "preview": {key: review[key] for key in ("capability", "action", "data")}, "project_id": outer._commands.project_id, "expires_in": 300}
-                return self._json(HTTPStatus.CREATED, {"id": result.turn.id, "status": result.turn.status, "routing": outcome["routing"], "context_consumed": False, "command": command, "response": {"id": result.response.id, "turn_id": result.turn.id, "role": result.response.role, "content": result.response.content, "kind": result.response.kind}})
+                autonomy = decision.public() if decision is not None else None
+                return self._json(HTTPStatus.CREATED, {"id": result.turn.id, "status": result.turn.status, "routing": outcome["routing"], "context_consumed": False, "command": command, "autonomy": autonomy, "response": {"id": result.response.id, "turn_id": result.turn.id, "role": result.response.role, "content": result.response.content, "kind": result.response.kind}})
 
             def _conversation_command(self, path):
                 payload = self._body()

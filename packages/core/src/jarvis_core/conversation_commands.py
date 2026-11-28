@@ -1981,6 +1981,8 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
             "action": action,
             "data": deepcopy(display),
             "expires_in": 300,
+            # Undoing a just-made local action is level 1 in the autonomy policy.
+            "undo": bool(extra and extra.get("undo") is True),
         }
 
     def summary(self, parameters):
