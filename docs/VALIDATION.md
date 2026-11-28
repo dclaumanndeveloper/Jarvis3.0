@@ -177,6 +177,12 @@ interface nativa:
 - **15.10 Navegador passo a passo:** entre numa conta de teste de um site simples sem JavaScript (por exemplo um fórum ou biblioteca), confira que a revisão mascara a senha, que a página da conta aparece depois e que encerrar a sessão pede login de novo.
 - **15.11 Plugins na máquina virtual:** num Windows Pro com a Área Restrita do Windows ativada, rode um plugin de teste com "Máquina virtual descartável"; confira que a janela do Sandbox abre e fecha sozinha, que o resultado volta, que sem `network` o plugin não acessa a rede e que um plugin que grava arquivos não deixa nada no seu computador.
 
+## Fase 16: o que validar
+
+- **16.1 Reuniões com convidados:** com contas de teste, crie uma reunião com um segundo endereço, consulte, altere o
+  horário (o convidado deve receber a atualização) e depois cancele (o convidado deve receber o cancelamento), no
+  Google e no Outlook.
+
 ## Limites desta validação
 
 Nada aqui substitui o CI: depois que o runner voltar, o `Agentic gate` precisa ficar verde em Linux e Windows

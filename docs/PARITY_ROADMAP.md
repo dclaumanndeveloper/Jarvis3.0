@@ -73,6 +73,23 @@ Depois da fase 14, onze lacunas do inventário foram atacadas, uma por PR, na or
 
 Fora desta fase: acompanhamento contínuo de treino (não há sensores).
 
+## Fase 16: até a paridade total
+
+Pedido do dono depois da fase 15: seguir até a paridade total. As lacunas de código que restavam no inventário, uma
+por PR:
+
+| Item | Entrega | Estado |
+| --- | --- | --- |
+| 16.1 | Calendários: alterar e cancelar reuniões que você organiza, avisando os convidados com revisão reforçada | Feito no código e nos testes offline; falta conta real |
+| 16.2 | Regras por evento com mensagem lida do Telegram e mudança da sincronização de calendário (só sugerem) | Pendente |
+| 16.3 | Telegram: desfazer um envio apagando a mensagem do bot (até 48 h) | Pendente |
+| 16.4 | Temporizador com contagem regressiva visível, som e aviso | Pendente |
+| 16.5 | YouTube: escolher um vídeo da busca e abrir aquele vídeo | Pendente |
+
+Fora por não depender de código: webhooks de calendário (exigem servidor público), Brasil no painel geoespacial (sem API
+oficial), chave de assinatura das atualizações (do dono), Edge TTS (decisão), treino contínuo (sem sensores).
+Aguarda decisão do dono: criptografar os arquivos do perfil com a senha.
+
 ## O que ainda precisa de decisão ou de você
 
 - **Identificação facial** (Fase 10): implementada como **recurso local, opt-in e sem nuvem**, com cadastro por consentimento explícito, indicador visível quando a câmera está ativa e as salvaguardas biométricas descritas em [visão avançada](ADVANCED_VISION.md#3-identificação-facial-local-por-consentimento-10c). O limite de similaridade não foi calibrado com pessoas reais.

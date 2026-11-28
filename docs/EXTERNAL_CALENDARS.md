@@ -404,3 +404,17 @@ Referências oficiais consultadas:
 - [Microsoft loopback redirects](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url)
 - [Graph calendarView](https://learn.microsoft.com/en-us/graph/api/calendar-list-calendarview?view=graph-rest-1.0)
 - [Graph criar evento](https://learn.microsoft.com/en-us/graph/api/user-post-events?view=graph-rest-1.0)
+
+## Alterar ou cancelar uma reunião que você organiza (fase 16.1)
+
+Um evento do calendário principal que **você organiza** e que tem convidados agora pode ser alterado (título,
+descrição, local, horário) ou excluído. Como o provedor avisa cada convidado por e-mail, a revisão é reforçada:
+
+- A consulta mostra a lista de convidados só dos eventos que você organiza (nunca de convites de outras pessoas).
+- Para revisar, marque que os convidados serão avisados e digite o **número exato** de convidados.
+- A revisão começa com **ATENÇÃO — ALTERA (ou CANCELA) A REUNIÃO E AVISA POR E-MAIL N PESSOA(S)** e lista cada
+  endereço.
+- A lista de convidados nunca muda por aqui: a releitura confere que é a mesma; se mudou, o recibo é incerto.
+- Google recebe `sendUpdates=all` só neste caminho; o Outlook avisa os convidados sozinho.
+- Fora: séries, reuniões online (Meet/Teams), calendários não principais e eventos com mais de 20 convidados.
+- Com ETag, releitura antes e depois e recibo incerto sem nova tentativa.
