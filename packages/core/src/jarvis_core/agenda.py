@@ -272,6 +272,14 @@ class LocalAgenda:
         with self._lock:
             self._drafts.clear()
 
+    def undo_snapshot(self, parameters):
+        """RAM only, for the panel undo: the reviewed action and the item as it is now."""
+        with self._lock:
+            value = self._draft(parameters)
+            identifier = value["item"].get("id")
+            before = self.read()["items"].get(identifier) if identifier else None
+            return {"action": value["action"], "id": identifier, "before": deepcopy(before)}
+
     def discard_review(self, parameters):
         """Revoke only the review owned by a caller, not another panel's drafts."""
         with self._lock:

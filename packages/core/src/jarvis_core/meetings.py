@@ -537,7 +537,38 @@ class Meetings:
             raise ValueError("Arquivo inválido.")
         return json.loads(path.read_text(encoding="utf-8"))
 
+    @classmethod
+    def transcript_digest(cls, transcript: str, speaker_labels: dict | None = None) -> str:
+        return cls._transcript_digest(transcript, speaker_labels)
+
+    def remove(self, proposal):
+        """Undo of a panel save only: delete the meeting file if nothing changed since."""
+        parameters = proposal.parameters
+        try:
+            item = self.get(parameters.get("meeting_id"))
+        except (OSError, ValueError):
+            return ExecutionReceipt(
+                EffectState.FAILED, "Reunião não encontrada.", {"execution_skipped": True}
+            )
+        digest = hashlib.sha256(
+            json.dumps(item, sort_keys=True, allow_nan=False).encode()
+        ).hexdigest()
+        if digest != parameters.get("meeting_digest"):
+            return ExecutionReceipt(
+                EffectState.FAILED,
+                "Reunião alterada desde a revisão; nada foi excluído.",
+                {"execution_skipped": True},
+            )
+        (self.directory / f"{item['id']}.json").unlink()
+        return ExecutionReceipt(
+            EffectState.CONFIRMED,
+            "Reunião excluída.",
+            {"state_verified": True, "meeting_id": item["id"]},
+        )
+
     def __call__(self, proposal):
+        if proposal.capability == "meetings" and proposal.action == "remove":
+            return self.remove(proposal)
         if proposal.capability != "meetings" or proposal.action not in {
             "save",
             "draft",

@@ -51,6 +51,28 @@ Ordem pensada para entregar valor cedo e deixar as fases de maior risco para dep
 | **13. Dados e perfis** | Importador de dados do 2.0, formatos de backup restantes, autenticação e troca de identidade em perfis | Importação revisada, só leitura da origem; senha nunca em texto | Roundtrip com dados sintéticos do 2.0 |
 | **14. Validação real e fechamento** | Roteiro de [VALIDATION.md](VALIDATION.md) executado em Windows com hardware e modelos reais; inventário final | Resultados reais substituem as ressalvas | Cada linha do inventário com estado verificado |
 
+## Fase 15: lacunas restantes
+
+Depois da fase 14, onze lacunas do inventário foram atacadas, uma por PR, na ordem abaixo. Itens marcados
+"só Windows" ou que dependem de contas reais vão até onde dá para testar offline e entram em
+[VALIDATION.md](VALIDATION.md#fase-15-o-que-validar).
+
+| Item | Conteúdo | Estado |
+| --- | --- | --- |
+| 15.1 | Desfazer em Agenda, Rotinas, Memória e Reuniões | Feito no código e nos testes offline |
+| 15.2 | Foco e resumo do dia com calendários externos e Telegram (só leitura) | Pendente |
+| 15.3 | Calendários: listar calendários, excluir ocorrência/série, sincronização incremental | Pendente |
+| 15.4 | Calendários: eventos com convidados, com revisão reforçada | Pendente |
+| 15.5 | Agenda sincronizada em segundo plano, opt-in com prazo e teto | Pendente |
+| 15.6 | Controle do computador: apps da Store, menu Iniciar, escolha do navegador (só Windows) | Pendente |
+| 15.7 | Telegram: grupo pelo nome e envio em lote, cada mensagem revisada | Pendente |
+| 15.8 | Reuniões com áudio do sistema (loopback WASAPI, só Windows) | Pendente |
+| 15.9 | Grafo de conhecimento: entidades e relações propostas para revisão | Pendente |
+| 15.10 | Navegador com login e formulários, passo a passo revisado, sem guardar senha | Pendente |
+| 15.11 | Plugins em VM (Windows Sandbox/AppContainer, só Windows) | Pendente |
+
+Fora desta fase: acompanhamento contínuo de treino (não há sensores).
+
 ## O que ainda precisa de decisão ou de você
 
 - **Identificação facial** (Fase 10): implementada como **recurso local, opt-in e sem nuvem**, com cadastro por consentimento explícito, indicador visível quando a câmera está ativa e as salvaguardas biométricas descritas em [visão avançada](ADVANCED_VISION.md#3-identificação-facial-local-por-consentimento-10c). O limite de similaridade não foi calibrado com pessoas reais.
