@@ -18,6 +18,11 @@ export type TurnCreated = {
   command?: ConversationCommand | null;
   routing?: "query" | "proposal" | "clarification" | null;
   context_consumed?: boolean;
+  autonomy?: AutonomyDecision | null;
+};
+export type AutonomyDecision = {
+  auto: boolean; level: number; group: string | null; reason: string; message: string;
+  receipt?: (NoteReceipt & { id: string }) | null; receipt_error?: string;
 };
 
 export type ConversationCommand = { approval: NoteProposal; preview: { capability: string; action: string; data: Record<string, unknown> }; project_id: string; expires_in: number };

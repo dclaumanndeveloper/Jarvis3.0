@@ -200,7 +200,13 @@ class CoreRuntime:
         self._store.record_approval(approval_id, turn.id, proposal)
         return ApprovalRequest(turn.id, proposal, approval_id, token)
 
-    def confirm_and_execute(self, request: ApprovalRequest) -> ExecutionReceipt:
+    def confirm_and_execute(self, request: ApprovalRequest, *, autonomy=None) -> ExecutionReceipt:
+        """Consume the approval and dispatch once.
+
+        ``autonomy`` is set only when the autonomy policy (docs/AUTONOMY.md) released the
+        proposal without a click: its level and group join the receipt's evidence, so the
+        permanent audit shows which runs happened on their own.
+        """
         timer = self.observability.stages.timer()
         turn = self._turn(request.turn_id, TurnStatus.AWAITING_APPROVAL)
         with timer.stage("confirm"):
@@ -216,6 +222,16 @@ class CoreRuntime:
         else:
             with timer.stage("dispatch"):
                 receipt = self._dispatch(authorized.proposal)
+        if autonomy:
+            level, group = autonomy.get("autonomy_level"), autonomy.get("autonomy_group")
+            if level not in (1, 2) or not isinstance(group, str) or not group.isidentifier():
+                raise RuntimeError("Marca de autonomia inválida.")
+            receipt = ExecutionReceipt(
+                receipt.state,
+                receipt.message,
+                {**receipt.evidence, "autonomy_level": level, "autonomy_group": group},
+                receipt.id,
+            )
         self._turns[turn.id] = Turn(turn.text, TurnStatus.RESPONDED, turn.id)
         with timer.stage("persist"):
             self._store.complete_turn(self._turns[turn.id], receipt)

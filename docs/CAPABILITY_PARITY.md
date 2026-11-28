@@ -91,7 +91,8 @@ acrescenta cobertura dos contratos recentes, sem declarar paridade integral.
 2. Texto de conversa, conteúdo externo, modelos e plugins nunca são uma
    autorização para executar ações.
 3. Ações com efeito persistente ou externo precisam de proposta, confirmação
-   explícita, recibo verificável e auditoria.
+   explícita, recibo verificável e auditoria. A única exceção à confirmação é a
+   [autonomia por nível](AUTONOMY.md), decidida no core, nunca para texto de fora.
 4. Dados locais existentes devem ter cópia/migração segura e caminhos absolutos
    validados; uma falha não pode apagar ou substituir dados silenciosamente.
 5. Uma capability pode falhar sem derrubar conversa, notas, tarefas ou o

@@ -42,7 +42,14 @@ Listas mostram até dez itens e informam quando existem mais. Comandos de agenda
 reutilizam os formatos de [agenda local](LOCAL_AGENDA.md), incluindo criar,
 cancelar, adiar, reagendar e retomar compromisso.
 
-Escritas não acontecem ao enviar a mensagem. Um cartão mostra a operação e os
+Com a [autonomia por nível](AUTONOMY.md) ligada (padrão), o que a política libera
+roda ao enviar a mensagem: notas e tarefas novas, agenda, lembretes, timers,
+rotinas e o desfazer de uma dessas ações (nível 1), e controle do computador ou
+plugins se você ligou o grupo (nível 2). A resposta diz "Fazendo sozinho", o
+resultado vem logo abaixo e `desfazer` volta. O resto, e tudo enquanto a autonomia
+estiver parada ou no teto por hora, segue o cartão descrito a seguir.
+
+Fora da autonomia, escritas não acontecem ao enviar a mensagem. Um cartão mostra a operação e os
 dados completos; **Confirmar somente este comando** autoriza uma única ação.
 **Descartar comando** invalida a aprovação. `sim` e `confirmo` nunca autorizam
 ações. Para alterar o pedido, descarte e envie uma nova mensagem. Consultas e
@@ -71,9 +78,11 @@ Conversa, com a revisão e a confirmação de uso único de sempre.
 
 ## Desfazer
 
-`desfazer`, `desfaz isso` ou `desfazer a última ação` não desfaz nada sozinho:
-prepara uma **nova proposta revisada**, com o mesmo cartão, confirmação de uso
-único, recibo e auditoria dos demais comandos. `sim` não confirma.
+`desfazer`, `desfaz isso` ou `desfazer a última ação` prepara uma **nova proposta
+revisada**, com o mesmo recibo e auditoria dos demais comandos. Com a autonomia
+ligada, desfazer uma ação local (nota, tarefa, agenda, rotina) roda sozinho no
+nível 1; os demais casos, ou com a autonomia parada, mostram o cartão de
+confirmação de uso único. `sim` não confirma.
 
 | Última ação confirmada | A proposta de desfazer |
 | --- | --- |
