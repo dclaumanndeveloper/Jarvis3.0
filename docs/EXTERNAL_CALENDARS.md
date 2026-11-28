@@ -242,8 +242,35 @@ e é **só leitura** (vale também para contas somente leitura):
 - Dos links do provedor (`nextLink`/`deltaLink`) o Jarvis guarda **só o valor do token**; a URL
   é sempre montada no próprio host fixo, nunca seguida.
 - O resultado vira a consulta da tela (até 50 eventos, 5 minutos), e serve para editar,
-  comparar com a agenda local e o resumo do dia, como uma consulta comum. Não há sincronização
-  em segundo plano, webhook ou escrita na agenda local.
+  comparar com a agenda local e o resumo do dia, como uma consulta comum. Não há webhook nem
+  escrita na agenda local; a leitura automática só existe pelo opt-in abaixo.
+
+### Sincronização em segundo plano, opt-in (fase 15.5)
+
+Em **Sincronização em segundo plano (opcional)**, uma única revisão confirmada arma leituras
+automáticas do **calendário principal** daquela conta, sem nova confirmação a cada leitura:
+
+| Escolha | Limite |
+| --- | --- |
+| Janela | 1 a 14 dias a partir do momento em que você arma (fixa) |
+| Intervalo | 15 a 240 minutos |
+| Prazo | 1 a 72 horas |
+| Teto de leituras | 1 a 48 |
+
+- Cada leitura é a mesma **sincronização incremental só leitura** acima. Nada é escrito no
+  provedor nem na agenda local; contas somente leitura também podem armar.
+- Armar não lê nada. A primeira leitura acontece no próximo ciclo do core; uma leitura nunca
+  roda junto de outra operação de calendário.
+- **Só nesta sessão:** a autorização fica na memória. Fechar o app, trocar ou desconectar a conta,
+  descartar as revisões, atingir o prazo ou o teto **encerra**. **Qualquer falha** também encerra,
+  sem nova tentativa; o painel mostra o motivo e é preciso armar de novo.
+- **Parar agora** não pede confirmação (`POST /v1/calendars/background-stop`).
+- Leituras automáticas não entram no histórico de operações (`external-calendars.json`), que é
+  para efeitos; cada leitura e o encerramento aparecem no registro de execução como automáticas,
+  só com as contagens.
+- O resultado atualiza a consulta da tela e fica válido até a próxima leitura prevista, então o
+  [resumo do dia](PRODUCTIVITY.md#fontes-externas-no-resumo-e-no-foco-fase-152) e a comparação com a
+  agenda local usam dados frescos sem você consultar de novo.
 
 ### Responder a convites (RSVP)
 

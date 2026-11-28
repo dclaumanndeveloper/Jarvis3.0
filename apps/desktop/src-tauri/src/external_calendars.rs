@@ -41,6 +41,7 @@ pub async fn external_calendars(
         "preview" => client.client.post(endpoint(&client, "/v1/calendars/preview")?).json(&parameters),
         "discard" => client.client.post(endpoint(&client, "/v1/calendars/discard")?).json(&parameters),
         "open" => client.client.post(endpoint(&client, "/v1/calendars/auth-url")?).json(&parameters),
+        "background_stop" => client.client.post(endpoint(&client, "/v1/calendars/background-stop")?).json(&parameters),
         _ => return Err("Ação de calendário inválida.".into()),
     };
     let response = request.bearer_auth(&client.token).send().await

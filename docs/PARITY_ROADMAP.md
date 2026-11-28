@@ -63,7 +63,7 @@ Depois da fase 14, onze lacunas do inventário foram atacadas, uma por PR, na or
 | 15.2 | Foco e resumo do dia com calendários externos e Telegram (só leitura) | Feito no código e nos testes offline |
 | 15.3 | Calendários: listar calendários, excluir ocorrência/série, sincronização incremental | Feito no código e nos testes offline |
 | 15.4 | Calendários: eventos com convidados, com revisão reforçada | Feito no código e nos testes offline |
-| 15.5 | Agenda sincronizada em segundo plano, opt-in com prazo e teto | Pendente |
+| 15.5 | Agenda sincronizada em segundo plano, opt-in com prazo e teto | Feito no código e nos testes offline |
 | 15.6 | Controle do computador: apps da Store, menu Iniciar, escolha do navegador (só Windows) | Pendente |
 | 15.7 | Telegram: grupo pelo nome e envio em lote, cada mensagem revisada | Pendente |
 | 15.8 | Reuniões com áudio do sistema (loopback WASAPI, só Windows) | Pendente |

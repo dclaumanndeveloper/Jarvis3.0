@@ -255,7 +255,9 @@ class LocalApiServer:
             if self._ai_providers is not None:
                 self._ai_providers.drain_audit(self._runtime.record_scheduled_effect)
             if self._calendars is not None:
-                try: self._calendars.drain_audit(self._runtime.record_scheduled_effect)
+                try:
+                    self._calendars.tick_background()  # phase 15.5: only if armed by a confirmed opt-in
+                    self._calendars.drain_audit(self._runtime.record_scheduled_effect)
                 except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
             if self._telegram is not None:
                 try:
@@ -798,6 +800,16 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_project"})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, self._approval_payload(request))
+                if route.path == "/v1/calendars/background-stop":
+                    # Removing a permission needs no confirmation (phase 15.5).
+                    payload = self._body()
+                    if payload is None: return
+                    service = outer._calendars
+                    if service is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "calendars_unavailable"})
+                    if payload.get("project_id") != service.project_id: return self._json(HTTPStatus.CONFLICT, {"error": "calendar_project_changed"})
+                    if payload.get("provider") not in {"google", "outlook"}: return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_provider"})
+                    stopped = service.stop_background(payload["provider"])
+                    return self._json(HTTPStatus.OK, {"stopped": stopped, "message": "Sincronização em segundo plano parada." if stopped else "Nada estava armado."})
                 if route.path in {"/v1/calendars/preview", "/v1/calendars/proposals", "/v1/calendars/discard", "/v1/calendars/auth-url"}:
                     payload = self._body()
                     if payload is None: return
