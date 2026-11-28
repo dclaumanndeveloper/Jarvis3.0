@@ -99,7 +99,8 @@ limites documentados. Veja o estado verificado em
 - perfis de IA por projeto para Ollama/llama.cpp/OpenAI/NVIDIA NIM, com escolha
   explícita na conversa, revisão por envio e chave cloud somente no cofre;
 - notas, tarefas locais, prazos, agenda por data, alertas e rotinas simples,
-  sempre com proposta e confirmação antes da escrita;
+  sempre com proposta; pela Conversa, executadas sozinhas pela
+  [autonomia por nível](docs/AUTONOMY.md), com botão Parar e desfazer;
 - memória local textual de notas, tarefas e conversas: busca, seleção,
   prévia, confirmação e uso único como contexto para a IA;
 - backup ZIP, prévia de restauração, cópia de segurança antes de restaurar e

@@ -21,8 +21,13 @@ from .usage_insights import label, safe_key, zone_of
 MIN_DAYS, MAX_DAYS, DEFAULT_DAYS = 1, 90, 7
 MAX_LIMIT, DEFAULT_LIMIT = 200, 100
 STATES = frozenset({"all", "confirmed", "failed", "uncertain", "dispatched"})
-ORIGINS = frozenset({"all", "conversation", "panel", "automatic"})
-ORIGIN_LABELS = {"conversation": "Conversa", "panel": "Painel", "automatic": "Automático"}
+ORIGINS = frozenset({"all", "conversation", "autonomy", "panel", "automatic"})
+ORIGIN_LABELS = {
+    "conversation": "Conversa",
+    "autonomy": "Conversa, sozinho",
+    "panel": "Painel",
+    "automatic": "Automático",
+}
 STATE_LABELS = {
     "confirmed": "confirmada",
     "failed": "não concluída",
@@ -49,7 +54,7 @@ def validate(days, state, origin, include_skipped, limit):
     if state not in STATES:
         raise HistoryError("Estado inválido. Use all, confirmed, failed, uncertain ou dispatched.")
     if origin not in ORIGINS:
-        raise HistoryError("Origem inválida. Use all, conversation, panel ou automatic.")
+        raise HistoryError("Origem inválida. Use all, conversation, autonomy, panel ou automatic.")
     if type(include_skipped) is not bool:
         raise HistoryError("include_skipped deve ser verdadeiro ou falso.")
     if type(limit) is not int or not 1 <= limit <= MAX_LIMIT:
@@ -59,7 +64,10 @@ def validate(days, state, origin, include_skipped, limit):
 def _origin(row):
     if row.capability is None:
         return "automatic"
-    return "conversation" if row.capability == "commands" else "panel"
+    if row.capability == "commands":
+        # Released by the autonomy policy without a click (docs/AUTONOMY.md).
+        return "autonomy" if row.evidence.get("autonomy_level") in (1, 2) else "conversation"
+    return "panel"
 
 
 def _action(row):
