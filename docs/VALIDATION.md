@@ -172,6 +172,7 @@ interface nativa:
   `abrir no menu iniciar prompt de comando` deve ser recusado. `abrir site github no firefox` deve abrir no Firefox.
 - **15.7 Telegram em grupo:** crie um grupo de teste com o bot, acrescente-o pelo ID e mande uma mensagem pelo nome.
 - **15.8 Áudio do sistema:** no Windows, grave 1 minuto com "Microfone e áudio do sistema" durante um vídeo ou chamada de teste; confira que o seletor pede a tela inteira com áudio, que a transcrição traz as duas vozes e que parar o compartilhamento pela barra do sistema encerra a gravação.
+- **15.9 Grafo de conhecimento:** escreva uma nota com "A Ana trabalha na Acme. Minha irmã é a Beatriz.", sugira os fatos, confirme um, edite a nota e veja o outro ser recusado; confira que um backup restaurado traz o fato.
   Prepare um lote de 3 mensagens e confira que cada uma pede a sua própria confirmação.
 
 ## Limites desta validação

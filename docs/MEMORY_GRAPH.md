@@ -38,9 +38,9 @@ explorar, não um fato sobre o conteúdo. Por isso a tela repete esse aviso.
 ## Diferença em relação ao 2.0
 
 O 2.0 guardava um grafo de conhecimento com relações extraídas de frases por padrões ("trabalho na Google", "Ana é
-irmã de Carlos") e persistido, e na prática nada o alimentava. O 3.0 **não** extrai fatos nem guarda um grafo: só mostra
-a sobreposição de palavras dos itens que você já tem. Extrair relações de pessoas e lugares criaria **dados pessoais
-derivados** que você não escreveu, e exigiria persistência, revisão e backup próprios; fica como decisão à parte.
+irmã de Carlos") e persistido, e na prática nada o alimentava. O mapa acima continua sem extrair fatos nem guardar nada.
+Extrair relações cria **dados pessoais derivados**; por isso, na fase 15.9, isso virou uma função separada, em que
+cada fato é revisado antes de ser guardado: veja [Grafo de conhecimento](#grafo-de-conhecimento-fase-159).
 
 ## Interface
 
@@ -65,3 +65,26 @@ acessível e os títulos como texto. A captura de um grafo de 34 itens foi confe
 
 **Não validado:** memória real e grande, a qualidade das ligações em português real (sinônimos, flexões e gírias não
 são tratados), GUI nativa, leitor de tela real, CI e Windows.
+
+## Grafo de conhecimento (fase 15.9)
+
+Em **Memória → Grafo de conhecimento**, **Sugerir fatos das notas** lê as suas notas locais e propõe fatos sobre
+pessoas, lugares e organizações. Ao contrário do 2.0, **nada é guardado sem a sua confirmação, fato por fato**.
+
+| Regra | Valor |
+| --- | --- |
+| De onde vem | Só das **notas** do projeto (até 200), nunca de conversas, e-mails ou páginas |
+| Como | Frases fixas em português, sem modelo e sem rede: "X trabalha na Y", "X mora em Y", "X estuda na Y", "X faz parte da Y", "X é irmão/mãe/amiga/chefe… de Y", "(Eu) trabalho/moro/estudo em Y", "Minha irmã é a X" |
+| Nomes | Palavras com inicial maiúscula (até 4, aceitando "da", "de", "do"); "Hoje", "Ontem" e afins no começo são descartados; "eu" vira **Você** |
+| Relações | Lista fixa: trabalha em, mora em, estuda em, faz parte de e cerca de 30 laços (irmão de, mãe de, colega de, chefe de, cliente de…) |
+| Sugestões | Até 50 por vez, cada uma com a **frase literal** de origem; sugerir não grava nada |
+| Confirmar | Cada fato é uma proposta revisada com a frase de origem. A confirmação relê a nota: se ela mudou (SHA-256), se a frase sumiu ou se as frases fixas não dão mais o mesmo fato, nada é gravado |
+| Guardado em | `knowledge-graph.json` no projeto, até 500 fatos, com o backup ZIP (como as notas) |
+| Remover | Um clique, sem confirmação: só apaga um fato que você mesmo guardou |
+| Arquivo inválido | Preservado como está; a tela mostra o erro e não regrava nada |
+
+A tela lista os fatos guardados e deixa filtrar por pessoa, lugar ou organização. O grafo não entra sozinho na
+conversa nem no contexto da IA.
+
+As frases fixas **deixam passar** fatos escritos de outro jeito e podem **ler errado** uma frase ("Ana trabalha na
+Acme e Pedro…" vira só Ana → Acme). Por isso cada sugestão mostra a frase de origem e espera a sua revisão.
