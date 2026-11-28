@@ -14,15 +14,19 @@ from urllib.request import Request, urlopen
 
 from jarvis_core.backups import LocalBackupService
 from jarvis_core.capabilities import CapabilityRegistry, CapabilityState, CapabilityStatus
+from jarvis_core.agenda import LocalAgenda
 from jarvis_core.app_update import AppUpdate
 from jarvis_core.face_identity import FaceIdentity
 from jarvis_core.geo import GeoPanel
 from jarvis_core.gguf_models import GGUFModels
 from jarvis_core.identity import DEFAULT, IdentityStore
 from jarvis_core.learning_proposals import LearningProposals
+from jarvis_core.legacy_import import LegacyImport
 from jarvis_core.llama_server import LlamaServer
 from jarvis_core.screen_time import ScreenTime
 from jarvis_core.local_api import LocalApiServer
+from jarvis_core.notes import LocalNoteExecutor
+from jarvis_core.productivity import ProductivityHub
 from jarvis_core.plugins import PluginCatalog
 from jarvis_core.proactive_assistant import ProactiveAssistant
 from jarvis_core.projects import ProjectCatalog
@@ -30,11 +34,13 @@ from jarvis_core.reviewed_agents import ReviewedAgents
 from jarvis_core.runtime import CoreRuntime
 from jarvis_core.storage import SQLiteRuntimeStore
 from jarvis_core.tasks import LocalTaskExecutor
+from jarvis_core.workouts import Workouts
 from test_developer import DeveloperCase
 from test_gguf_models import gguf_bytes
 from test_llama_server import FakeProcess
 from test_plugins import GOOD
 from test_face_identity import samples as face_samples
+from legacy_samples import NOW, legacy_folder
 from update_signing import public_key, signed_folder
 
 CAPABILITIES = (
@@ -50,6 +56,7 @@ CAPABILITIES = (
     "learning",
     "face_identity",
     "app_update",
+    "legacy_import",
 )
 DISCARDED = {
     "geo": "Revisões do Olho de Deus descartadas. Os dados já consultados continuam na tela.",
@@ -64,6 +71,7 @@ DISCARDED = {
     "learning": "Revisões de aprendizado e plugins descartadas. Nada foi salvo nem executado.",
     "face_identity": "Revisões da identificação facial descartadas. Nenhum modelo facial foi alterado.",
     "app_update": "Revisões de atualização descartadas. Nenhum instalador foi iniciado.",
+    "legacy_import": "Revisões de importação do Jarvis 2.0 descartadas. Nada foi gravado.",
 }
 PATHS = {
     "geo": "/v1/geo",
@@ -78,6 +86,7 @@ PATHS = {
     "learning": "/v1/learning",
     "face_identity": "/v1/face_identity",
     "app_update": "/v1/app_update",
+    "legacy_import": "/v1/legacy_import",
 }
 
 
@@ -138,6 +147,14 @@ class ReviewedRoutesTests(DeveloperCase):
         self.services["face_identity"] = FaceIdentity(self.data)
         self.services["app_update"] = AppUpdate(
             self.data, keys={"teste": public_key(b"\x01" * 32)}, launcher=lambda path: None
+        )
+        tasks = LocalTaskExecutor(self.data / "tasks")
+        self.services["legacy_import"] = LegacyImport(
+            self.data,
+            notes=LocalNoteExecutor(self.data / "notes"),
+            agenda=LocalAgenda(self.data, ProductivityHub(self.data, tasks)),
+            workouts=Workouts(self.data),
+            now=lambda: NOW,
         )
         self.registry = CapabilityRegistry()
         self.runtime = CoreRuntime(
@@ -231,6 +248,8 @@ class ReviewedRoutesTests(DeveloperCase):
                 "action": "propose_preference",
                 "name": f"Jarvis {tag or '0'}",
             }
+        if name == "legacy_import":
+            return {"action": "import", "path": str(legacy_folder(self.root / f"legado{tag or '0'}", tag or "0"))}  # noqa: E501
         if name == "app_update":
             return {"action": "install", "folder": str(signed_folder(self.root / f"update{tag or '0'}"))}
         if name == "face_identity":
