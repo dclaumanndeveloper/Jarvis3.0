@@ -40,6 +40,13 @@ python scripts/dev.py check --tests        # core, frontend (com navegador) e ru
 Relate o sistema operacional, as versões que o `doctor` imprimiu e qualquer teste que falhe (com a saída).
 No Windows, falhas em testes de caminho, fim de linha ou processo são esperadas como as primeiras a aparecer.
 
+**Atalho da Fase 14:** depois do `setup`, `python scripts/windows_validation.py` roda o `doctor` e o
+`check --tests` de cada parte, mais três sondas só de leitura do Windows (nome do aplicativo em primeiro
+plano, cofre do Windows disponível e Job Object no isolamento de um plugin de teste), e grava um relatório em
+`.artifacts/validacao-windows-<data>.md` com o roteiro manual abaixo em forma de lista para marcar. O script
+não instala nada, não lê dados pessoais e não envia nada; o relatório mostra os comandos sem os caminhos das
+suas pastas. Envie esse arquivo preenchido.
+
 ### 2. Olho de Deus de ponta a ponta
 
 ```sh
@@ -124,6 +131,21 @@ ambiente de desenvolvimento em nuvem. Veja [EARTH_PANEL.md](EARTH_PANEL.md).
 Para cada etapa: passou, falhou ou não testou; versão do sistema; e a saída de qualquer falha. Com isso, as
 linhas correspondentes do inventário podem ser promovidas de "não validado" para "validado em <sistema>", e só
 então para **Migrada**, conforme o critério do próprio inventário.
+
+## Fase 14: o que falta e só você pode fazer
+
+O código das fases 1 a 13 está na `main`, verificado só em Linux. Para fechar a paridade faltam:
+
+1. **CI:** liberar a cobrança do GitHub Actions e rodar *Development checks* no `main`, até o `Agentic gate`
+   ficar verde em Linux e Windows.
+2. **Windows real:** rodar `python scripts/windows_validation.py` e o roteiro manual acima.
+3. **Chave de atualização:** decidir se fixa uma chave pública Ed25519 em `update_keys.json`; sem ela,
+   toda atualização é recusada ([APP_UPDATES_AND_WINDOWS.md](APP_UPDATES_AND_WINDOWS.md)).
+4. **Dados reais do 2.0:** importar uma cópia de `%APPDATA%\Jarvis2.0` num projeto de teste
+   ([LEGACY_IMPORT.md](LEGACY_IMPORT.md)).
+5. **Contas e hardware:** modelos locais, microfone, câmera, dois monitores e contas de teste (seções 4 e 5).
+
+Só depois disso cada linha do inventário pode passar de "não validado" para "validado em <sistema>".
 
 ## Limites desta validação
 
