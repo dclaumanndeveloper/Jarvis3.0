@@ -48,7 +48,9 @@ class LocalAISettings:
                 result = self.test(self.value)
                 if not result["selected_available"]:
                     raise OllamaError("Modelo selecionado não está instalado no Ollama.")
-                responder = LocalAIResponder(responder, OllamaClient(self.value["url"], self.value["model"]))
+                observability = getattr(self.runtime, "observability", None)
+                breaker = None if observability is None else observability.breakers.get("local_ai_conversation", enforced=True)
+                responder = LocalAIResponder(responder, OllamaClient(self.value["url"], self.value["model"]), breaker=breaker)
                 state, self.detail = CapabilityState.READY, f"Ollama local: {self.value['model']}."
             except (OllamaError, ValueError) as exc:
                 state, self.detail = CapabilityState.DEGRADED, str(exc)

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import ipaddress
 import json
 import socket
+import sys
 from pathlib import Path
 import zipfile
 from secrets import compare_digest, token_urlsafe
@@ -85,6 +86,15 @@ class _LocalHTTPServer(HTTPServer):
             pass
         finally:
             self.close_request(request)
+
+    def handle_error(self, request, client_address):
+        # Count the failure in the program's own log by exception type only, then keep the
+        # standard behaviour (the traceback goes to the sidecar's stderr, as before).
+        events = getattr(self, "observability_events", None)
+        if events is not None:
+            kind = sys.exc_info()[0]
+            events.record("error", "api", "unhandled_" + (kind.__name__.casefold() if kind else "exception"))
+        super().handle_error(request, client_address)
 
     def service_actions(self):
         callback = getattr(self, "scheduler_tick", None)
@@ -231,6 +241,8 @@ class LocalApiServer:
         if self._server is not None:
             raise LocalApiError("API local já está iniciada.")
         server = _LocalHTTPServer((self._host, self._port), self._handler())
+        observability = getattr(self._runtime, "observability", None)
+        server.observability_events = None if observability is None else observability.events
         def tick():
             self._expire_commands()
             self._expire_ai_reviews()
@@ -457,6 +469,8 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, outer._runtime.usage_insights(days, query.get("zone", ["UTC"])[0]))
                     except ValueError as error:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_insights_request", "message": str(error)[:200] if isinstance(error, UsageInsightsError) else "Escolha de 7 a 90 dias e um fuso válido."})
+                if route.path == "/v1/observability":
+                    return self._json(HTTPStatus.OK, outer._runtime.observability_report())
                 if route.path == "/v1/history":
                     query = parse_qs(route.query)
                     try:
@@ -1276,14 +1290,17 @@ class LocalApiServer:
                 if not isinstance(text, str) or not text.strip() or len(text) > 10_000:
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_turn"})
                 outer._expire_commands()
-                outcome = outer._commands.prepare(text, zone)
+                timer = outer._runtime.observability.stages.timer()
+                with timer.stage("route"):
+                    outcome = outer._commands.prepare(text, zone)
                 request, review = None, outcome.get("review")
                 try:
                     if review:
-                        parameters = {"request_id": review["request_id"], "payload_hash": review["payload_hash"]}
-                        turn = outer._runtime.receive("Ação local revisada na conversa")
-                        request = outer._runtime.request_approval(turn.id, ActionProposal("commands", "apply", parameters, outer._commands.summary(parameters)))
-                    result = outer._runtime.process_local_reply(text, outcome["message"])
+                        with timer.stage("approval"):
+                            parameters = {"request_id": review["request_id"], "payload_hash": review["payload_hash"]}
+                            turn = outer._runtime.receive("Ação local revisada na conversa")
+                            request = outer._runtime.request_approval(turn.id, ActionProposal("commands", "apply", parameters, outer._commands.summary(parameters)))
+                    result = outer._runtime.process_local_reply(text, outcome["message"], timer=timer)
                 except (ValueError, OSError, sqlite3.Error):
                     if review: outer._commands.discard({"request_id": review["request_id"]})
                     if request:
@@ -1686,6 +1703,19 @@ class LocalApiServer:
                 return value
 
             def _json(self, status: HTTPStatus, payload: dict[str, Any]) -> None:
+                observability = getattr(outer._runtime, "observability", None)
+                if status >= 400 and observability is not None:
+                    # The program's own log keeps only the route group and the error code, never
+                    # the message, the query or the body (see observability).
+                    # Unknown or unauthenticated paths are arbitrary text: they are logged as "api".
+                    parts = urlparse(self.path).path.split("/")
+                    known = len(parts) > 2 and status not in {401, 404, 405, 413}
+                    code = payload.get("error") if isinstance(payload, dict) else None
+                    observability.events.record(
+                        "error" if status >= 500 else "warning",
+                        parts[2].replace("-", "_") if known else "api",
+                        code if isinstance(code, str) else f"http_{int(status)}",
+                    )
                 body = json.dumps(payload, separators=(",", ":")).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json; charset=utf-8")

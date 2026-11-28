@@ -87,6 +87,10 @@ ambiente de desenvolvimento em nuvem. Veja [EARTH_PANEL.md](EARTH_PANEL.md).
   `gravar rotina`, crie uma regra para lembretes e confira a sugestão na caixa de entrada; crie e exclua uma
   nota pelo painel e use `desfazer`; abra Visão geral → Histórico de execução e confira origem, filtros e que
   nenhum texto digitado aparece.
+- **Observabilidade** ([OBSERVABILITY.md](OBSERVABILITY.md)): envie algumas mensagens e um comando com cartão,
+  confirme-o e abra Visão geral → Observabilidade do Jarvis; confira as etapas e que nenhum texto aparece. Com a
+  IA local ligada, pare o Ollama, mande três mensagens e confira o disjuntor aberto, a resposta avisando a pausa
+  e, depois de 60 s com o Ollama de volta, o disjuntor fechado.
 
 ### 5. Contas externas (use contas de teste)
 
