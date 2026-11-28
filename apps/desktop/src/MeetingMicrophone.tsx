@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { captureMicrophone } from "./microphoneCapture";
+import { captureMicrophone, type CaptureSource } from "./microphoneCapture";
 import { captureSegments, storeSegment, discardCapture } from "./meetingCaptureStore";
 import { transcribeVoice, transcribeVoiceLabeled } from "./core";
+
+const sourceLabels: Record<CaptureSource, string> = { microphone: "Microfone", system: "Áudio do sistema", both: "Microfone e áudio do sistema" };
 
 export function MeetingMicrophone({
   projectId,
@@ -23,6 +25,7 @@ export function MeetingMicrophone({
   const [seconds, setSeconds] = useState(0);
   const [count, setCount] = useState(0);
   const [notice, setNotice] = useState("");
+  const [source, setSource] = useState<CaptureSource>("microphone");
   const stopCapture = useRef<(() => Promise<void>) | null>(null);
   const active = useRef(true), cancelled = useRef(false), locked = useRef(false);
   useEffect(() => {
@@ -53,10 +56,10 @@ export function MeetingMicrophone({
       const release = await captureMicrophone(async audio => {
         await storeSegment({ key: `${projectId}:${session}:${String(index++).padStart(6, "0")}`, project: projectId, audio, text: null });
         if (active.current) setCount(index);
-      }, error => { if (active.current) { setNotice(`Falha ao preservar áudio: ${String(error)}`); void stop(); } });
+      }, error => { if (active.current) { setNotice(`Falha ao preservar áudio: ${String(error)}`); void stop(); } }, source);
       if (!active.current) { await release(); locked.current = false; return; }
       stopCapture.current = release; setSeconds(0); setRecording(true);
-      setNotice("Microfone ativo. Trechos de 30 segundos são preservados neste computador.");
+      setNotice(`${sourceLabels[source]} ativo. Trechos de 30 segundos são preservados neste computador.`);
     } catch (error) { locked.current = false; if (active.current) { setNotice(String(error)); onBusy(false); } }
   }
   async function transcribe() {
@@ -90,7 +93,9 @@ export function MeetingMicrophone({
     finally { locked.current = false; if (active.current) { setProcessing(false); onBusy(false); } }
   }
   return <section className="wide"><h2>Capturar pelo microfone</h2><p>Áudio temporário é salvo localmente por projeto a cada 30 segundos. Ao sair desta tela a gravação para. Trechos ainda não transcritos ficam disponíveis para recuperação.</p>
-    <p role="status">{recording ? `● MICROFONE ATIVO · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "Microfone desligado"} · {count} trechos preservados</p>
+    <p role="status">{recording ? `● ${sourceLabels[source].toUpperCase()} ATIVO · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "Microfone desligado"} · {count} trechos preservados</p>
+    <label>Fonte do áudio<select value={source} disabled={recording || processing} onChange={event => setSource(event.target.value as CaptureSource)}><option value="microphone">Microfone</option><option value="system">Áudio do sistema (o que toca no computador)</option><option value="both">Microfone e áudio do sistema</option></select></label>
+    {source !== "microphone" && <p role="note">O sistema pede para escolher uma tela: escolha a tela inteira e marque a opção de compartilhar o áudio. A imagem da tela é descartada na hora e nunca é gravada; só o som entra nos trechos. Avise as pessoas da reunião que você está gravando.</p>}
     <div className="row-actions"><button disabled={disabled || recording || processing || count > 0} onClick={() => void start()}>Iniciar gravação</button><button disabled={!recording} onClick={() => void stop()}>Parar gravação</button><button disabled={disabled || recording || processing || !count} onClick={() => void transcribe()}>Transcrever / retomar captura</button>{processing && <button onClick={() => { cancelled.current = true; }}>Cancelar após trecho atual</button>}
     <button className="danger" disabled={disabled || recording || processing || !count} onClick={() => { void discardCapture(projectId).then(() => { setCount(0); setNotice("Áudio e textos temporários desta captura foram apagados. A transcrição no formulário permanece para revisão."); }).catch(error => setNotice(String(error))); }}>Apagar captura temporária</button></div><p role="status">{notice}</p>
   </section>;
