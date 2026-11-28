@@ -49,6 +49,7 @@ import { ScreenTimePanel } from "./ScreenTime";
 import { ReviewedAgentsPanel } from "./ReviewedAgentsPanel";
 import { ProactivePanel } from "./ProactivePanel";
 import { LearningProposalsPanel } from "./LearningProposalsPanel";
+import { PdfReaderPanel } from "./PdfReaderPanel";
 import { VoiceDictation } from "./VoiceDictationPanel";
 import { appendDictationDraft } from "./voiceDictation";
 import { selectRemindersToSpeak, type ReminderCandidate } from "./voiceReminders";
@@ -484,6 +485,7 @@ export function App() {
       {activeView === "memory" && <MemoryMaintenance key={activeProjectId} onChanged={async () => { setMemoryEntries(null); setSelectedMemory(new Set()); setContextProposal(null); await refreshManagedMemory(); }} />}
       {activeView === "memory" && <details><summary>Mapa de relações — itens que falam das mesmas coisas</summary><MemoryGraphPanel key={`graph-${activeProjectId}`} /></details>}
       {activeView === "memory" && <details><summary>Grafo de conhecimento — fatos das suas notas, cada um revisado</summary><KnowledgeGraphPanel key={`knowledge-${activeProjectId}`} /></details>}
+      {activeView === "memory" && <details><summary>Leitor passivo de PDF — extrair texto local sem executar scripts</summary><PdfReaderPanel /></details>}
       {activeView === "memory" && <details open={semanticOpen} onToggle={event => setSemanticOpen(event.currentTarget.open)}><summary>Busca por significado — embeddings locais opcionais</summary>{semanticOpen && <SemanticMemory key={activeProjectId} contextLocked={!!contextProposal || confirmedContextId !== null} onResults={entries => { setMemoryEntries(entries); setSelectedMemory(new Set()); setContextProposal(null); setNotice("Resultados disponíveis na seleção de contexto. Selecione até oito e revise antes de confirmar."); }} />}</details>}
       {activeView === "health" && <div key={activeProjectId}><AppleHealth /><Workouts /></div>}
 
