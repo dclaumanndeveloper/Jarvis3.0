@@ -159,7 +159,7 @@ mensagem, já que o canal é entrada não confiável.
 
 | Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
 | --- | --- | --- | --- |
-| Scanner de segredos e dados pessoais | Detecta e mascara chaves, senhas, cartões e e-mails na entrada e na saída do modelo | Não (há recusas pontuais, como termos sensíveis na rota de nuvem) | P |
+| Scanner de segredos e dados pessoais | Detecta e mascara chaves, senhas, cartões e e-mails na entrada e na saída do modelo | Parcial: [secret_scanner.py](../packages/core/src/jarvis_core/secret_scanner.py) conectado à entrada/saída de IA e rota `/v1/security/scan-secrets`; falta cobertura global para plugins/logs externos | P |
 | Scanner de injeção de prompt | Procura padrões maliciosos em conteúdo lido | Não: o 3.0 trata todo conteúdo como não confiável, sem detector | P |
 | Rastreio de contaminação (taint) e guarda de saída | Marca dados sensíveis e bloqueia que saiam do dispositivo | Parcial: revisão do que vai para a nuvem | M |
 | Proteção SSRF | Bloqueia IPs privados e metadados de nuvem | Parcial: leitura só de HTTPS público | P |

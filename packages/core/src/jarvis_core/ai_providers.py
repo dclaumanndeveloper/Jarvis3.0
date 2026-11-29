@@ -276,6 +276,21 @@ class AIProviders:
                 preview.update(mode=mode, source_label=source_label)
             else:
                 request["text"] = text(payload.get("text")) if action == "chat" else TEST_TEXT
+            from .secret_scanner import mask_secrets, scan_secrets
+
+            if selected["provider"] in CLOUD and action in {"chat", "compose"}:
+                masked_text, scan_findings = mask_secrets(request["text"], include_pii=True)
+                request["text"] = masked_text
+            else:
+                scan_findings = scan_secrets(
+                    request["text"],
+                    include_pii=(selected["provider"] in CLOUD),
+                )
+            preview["secret_scan"] = {
+                "has_findings": bool(scan_findings),
+                "count": len(scan_findings),
+                "kinds": sorted({str(item["kind"]) for item in scan_findings}),
+            }
             preview.update(
                 text=request["text"],
                 system=SYSTEM,

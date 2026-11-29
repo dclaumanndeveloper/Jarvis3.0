@@ -779,6 +779,34 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, read_pdf(payload.get("path"), max_pages=max_pages))
                     except PdfError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_pdf", "message": str(exc)[:300]})
+                if route.path == "/v1/security/scan-secrets":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    text_value = payload.get("text")
+                    if not isinstance(text_value, str) or len(text_value) > 200_000:
+                        return self._json(
+                            HTTPStatus.UNPROCESSABLE_ENTITY,
+                            {"error": "invalid_text", "message": "Texto deve ser string até 200.000 caracteres."},
+                        )
+                    include_pii = bool(payload.get("include_pii", True))
+                    want_mask = bool(payload.get("mask", True))
+                    from .secret_scanner import mask_secrets, scan_secrets
+                    if want_mask:
+                        masked_text, findings = mask_secrets(text_value, include_pii=include_pii)
+                        return self._json(
+                            HTTPStatus.OK,
+                            {
+                                "masked_text": masked_text,
+                                "findings": findings,
+                                "has_findings": bool(findings),
+                            },
+                        )
+                    findings = scan_secrets(text_value, include_pii=include_pii)
+                    return self._json(
+                        HTTPStatus.OK,
+                        {"findings": findings, "has_findings": bool(findings)},
+                    )
                 if route.path in {"/v1/local-ai/settings", "/v1/local-ai/test"}:
                     if outer._local_ai is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "settings_unavailable"})
