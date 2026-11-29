@@ -31,6 +31,7 @@ ALLOWED_CHANNELS = frozenset(
         "slack",
         "signal",
         "matrix",
+        "teams",
     }
 )
 ALLOWED_ROLES = frozenset({"user", "assistant"})
