@@ -31,6 +31,7 @@ from threading import Lock
 from urllib.parse import urlencode, urljoin, urlsplit
 
 from .receipts import EffectState, ExecutionReceipt
+from .ssrf_guard import validate_redirect_target
 from .web_fetch import html_text, public_url
 
 IDLE_SECONDS = 15 * 60
@@ -549,17 +550,11 @@ class BrowserForms:
                         True,
                     )
                 try:
-                    target = public_url(urljoin(url, location).split("#", 1)[0])
+                    target = validate_redirect_target(url, location, same_host_only=True)
                 except ValueError as error:
                     raise _StepError(
                         f"O site redirecionou para um endereço não permitido ({error}).", sent_any
                     ) from error
-                if urlsplit(target).hostname != host:
-                    raise _StepError(
-                        f"O site quis levar para outro site ({urlsplit(target).hostname}); parei. "
-                        "Abra-o numa sessão nova se quiser.",
-                        sent_any,
-                    )
                 method, url, body = "GET", target, None
                 continue
             if result.get("binary"):

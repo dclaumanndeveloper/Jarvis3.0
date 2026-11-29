@@ -4,73 +4,30 @@ Run through web_fetch_worker so DNS, connect and slow bodies have a hard deadlin
 """
 
 import http.client
-import ipaddress
 import json
 import re
 import socket
-import ssl
 from datetime import datetime, timezone
 from html.parser import HTMLParser
-from urllib.parse import quote, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlencode, urlsplit, urlunsplit
+
+from .ssrf_guard import (
+    create_pinned_https_connection,
+    resolve_public_addresses,
+    validate_public_https_url,
+    validate_public_ip,
+)
 
 MAX_BYTES = 512 * 1024
 TEXT_EXTRACTION_VERSION = 1
 
 
 def public_address(value):
-    if "%" in value:
-        return False
-    address = ipaddress.ip_address(value)
-    if address.version == 6 and address.ipv4_mapped:
-        address = address.ipv4_mapped
-    if address.version == 6 and (
-        address not in ipaddress.ip_network("2000::/3")
-        or address.sixtofour is not None
-        or address.teredo is not None
-    ):
-        return False  # No NAT64/transition routes to embedded private IPv4.
-    return address.is_global and not address.is_multicast
+    return validate_public_ip(value)
 
 
 def public_url(value):
-    if not isinstance(value, str) or not 1 <= len(value) <= 2048:
-        raise ValueError("Use uma URL HTTPS pública de até 2.048 caracteres.")
-    if re.search(r"[\x00-\x20\x7f\\]", value):
-        raise ValueError("URL contém caracteres não permitidos.")
-    parsed = urlsplit(value)
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.port not in (None, 443)
-        or parsed.fragment
-    ):
-        raise ValueError("Somente HTTPS na porta 443, sem credenciais ou fragmento.")
-    host = parsed.hostname.encode("idna").decode("ascii").lower()
-    if (
-        len(host) > 253
-        or "." not in host
-        or host.endswith(".")
-        or any(
-            not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", p) for p in host.split(".")
-        )
-        or host.endswith((".localhost", ".local", ".internal", ".home", ".test", ".invalid"))
-        or re.fullmatch(r"[0-9.]+", host)
-    ):
-        raise ValueError("Use um nome DNS público; endereços IP e redes locais são bloqueados.")
-    canonical = urlunsplit(
-        (
-            "https",
-            host,
-            quote(parsed.path or "/", safe="/%:@!$&'()*+,;=-._~"),
-            quote(parsed.query, safe="=&?/%:@!$'()*+,;~-._"),
-            "",
-        )
-    )
-    if len(canonical) > 2048:
-        raise ValueError("URL codificada excede 2.048 caracteres.")
-    return canonical
+    return validate_public_https_url(value)
 
 
 class TextPage(HTMLParser):
@@ -146,17 +103,13 @@ def fetch(url, expected, mark_sent):
     url = public_url(url)
     parsed = urlsplit(url)
     # Resolve once, reject mixed private/public answers, pin the checked IP.
-    answers = socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)
-    addresses = list(dict.fromkeys(item[4][0] for item in answers))
-    if not addresses or any(not public_address(item) for item in addresses):
-        raise ValueError("Destino DNS não público; acesso bloqueado.")
-    connection = http.client.HTTPSConnection(
-        parsed.hostname, timeout=5, context=ssl.create_default_context()
-    )
-    connection._create_connection = (
-        lambda _address, timeout, source_address=None: socket.create_connection(
-            (addresses[0], 443), timeout, source_address
-        )
+    addresses = resolve_public_addresses(parsed.hostname, 443, resolver=socket.getaddrinfo)
+    connection = create_pinned_https_connection(
+        parsed.hostname,
+        addresses,
+        timeout=5,
+        connect=socket.create_connection,
+        https_connection_cls=http.client.HTTPSConnection,
     )
     try:
         mark_sent()
