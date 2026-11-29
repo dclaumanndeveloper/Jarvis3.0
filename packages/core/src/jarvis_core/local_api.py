@@ -1078,6 +1078,26 @@ class LocalApiServer:
                         )
                     except (ValueError, OutlookMailError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_outlook_summary", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/gdrive/files":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_gdrive_query"})
+                    from .gdrive_connector import GDriveConnectorError, list_synced_drive_files
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            list_synced_drive_files(
+                                outer._connectors,
+                                str(payload.get("connector_id") or ""),
+                                limit=payload.get("limit", 50),
+                            ),
+                        )
+                    except (ValueError, GDriveConnectorError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_gdrive_query", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
