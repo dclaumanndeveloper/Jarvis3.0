@@ -753,6 +753,9 @@ class LocalApiServer:
                         )
                     except (ValueError, MorningBriefingError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_briefing", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/templates":
+                    from .agent_templates import list_templates
+                    return self._json(HTTPStatus.OK, {"templates": list_templates()})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -1397,6 +1400,22 @@ class LocalApiServer:
                         return self._json(HTTPStatus.CREATED, entry)
                     except (ValueError, MorningBriefingError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_briefing", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/templates/plan":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_agent_template"})
+                    from .agent_templates import AgentTemplateError, build_template_plan
+                    try:
+                        plan = build_template_plan(
+                            payload.get("template_id", ""),
+                            goal=payload.get("goal", ""),
+                            context=payload.get("context", ""),
+                        )
+                        return self._json(HTTPStatus.OK, plan)
+                    except (ValueError, AgentTemplateError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_agent_template", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
