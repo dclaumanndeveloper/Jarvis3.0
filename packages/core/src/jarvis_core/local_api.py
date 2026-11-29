@@ -1058,6 +1058,26 @@ class LocalApiServer:
                         )
                     except (ValueError, GmailConnectorError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_gmail_summary", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/outlook/summary":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_outlook_summary"})
+                    from .outlook_mail_connector import OutlookMailError, summarize_outlook_inbox
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            summarize_outlook_inbox(
+                                outer._connectors,
+                                str(payload.get("connector_id") or ""),
+                                limit=payload.get("limit", 20),
+                            ),
+                        )
+                    except (ValueError, OutlookMailError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_outlook_summary", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:

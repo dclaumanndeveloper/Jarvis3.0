@@ -223,6 +223,7 @@ interface nativa:
 
 - **19.1 Motor incremental de conectores:** cadastre um conector revisado via `/v1/connectors/preview`, sincronize múltiplas páginas simulando queda na segunda página e confira retomada sem duplicatas, mascaramento, inclusão no backup ZIP e limpeza total ao remover o conector.
 - **19.2 Gmail / IMAP:** valide em conta de teste apenas com `gmail.readonly` ou IMAPS (porta 993), confirme recusa de hosts internos/porta 143 e confira resumo + alerta de injection em `POST /v1/connectors/gmail/summary`.
+- **19.3 Outlook Mail:** valide em conta Microsoft 365 apenas com `Mail.Read`, confirme recusa de `Mail.Send`/URLs fora de `graph.microsoft.com/v1.0/` e confira resumo + delta cursor em `POST /v1/connectors/outlook/summary`.
 
 ## Autonomia por nível: o que validar
 
