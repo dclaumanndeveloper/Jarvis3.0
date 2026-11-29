@@ -20,7 +20,7 @@ MAX_FILE_BYTES = 524_288
 MAX_SESSIONS = 50
 MAX_MESSAGES = 100
 MAX_CONTEXTS = 20
-ALLOWED_CHANNELS = frozenset({"desktop", "telegram", "webchat", "webhook"})
+ALLOWED_CHANNELS = frozenset({"desktop", "telegram", "webchat", "webhook", "whatsapp"})
 ALLOWED_ROLES = frozenset({"user", "assistant"})
 PROFILE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
