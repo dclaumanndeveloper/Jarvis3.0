@@ -1221,6 +1221,26 @@ class LocalApiServer:
                         )
                     except (ValueError, WorkConnectorError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_work_query", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/music/snapshot":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_music_snapshot"})
+                    from .music_connectors import MusicConnectorError, music_snapshot
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            music_snapshot(
+                                outer._connectors,
+                                str(payload.get("connector_id") or ""),
+                                limit=payload.get("limit", 20),
+                            ),
+                        )
+                    except (ValueError, MusicConnectorError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_music_snapshot", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:

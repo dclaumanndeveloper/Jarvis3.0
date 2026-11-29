@@ -99,3 +99,12 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
   `GET /v1/connectors/feeds/digest`.
 - **Segurança:** valida URLs via `ssrf_guard`, bloqueia DTD/ENTITY em XML RSS/Atom, remove tags
   HTML/scripts e marca todos os itens com `untrusted_content: true` e alertas de injection.
+
+## 20.6 Spotify e Apple Music somente leitura (`music_connectors`)
+
+- **Módulo e rota:** `packages/core/src/jarvis_core/music_connectors.py`
+  (`validate_spotify_scopes`, `validate_music_url`, `sync_music_history`, `music_snapshot`) e
+  `POST /v1/connectors/music/snapshot`.
+- **Segurança:** aceita apenas escopos de leitura (`user-read-recently-played`,
+  `user-read-currently-playing`, `user-read-playback-state`) e URLs oficiais
+  `api.spotify.com/v1/` ou `api.music.apple.com/v1/` sem controle de reprodução.
