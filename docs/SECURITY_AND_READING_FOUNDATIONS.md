@@ -30,3 +30,15 @@ todos os invariantes do [AGENTS.md](../AGENTS.md) e dos [níveis de autonomia](A
   substituição — o valor bruto nunca entra nos achados. Integrado no pré-envio e retorno de
   `ai_worker.infer`, `meeting_worker.execute_request` (preservando JSON válido quando
   `json_mode=True`), `LocalAIResponder.reply_with_context` e `AIProviders.prepare`.
+
+## 17.3 Detector heurístico de injeção de prompt
+
+- **Módulo:** `packages/core/src/jarvis_core/prompt_injection.py` (`inspect_untrusted_text`) e
+  endpoint `POST /v1/security/scan-injection`.
+- **Cobertura:** detecção determinística por peso em pt-BR e inglês para substituição de
+  instruções, falsificação de delimitadores de papel, exfiltração de chaves/segredos, tentativas de
+  aprovação/execução automática sem confirmação, diretivas ocultas em comentários HTML, ofuscação
+  por caracteres invisíveis e payloads Base64 decodificáveis.
+- **Invariante e fluxos:** sempre marca a saída com `untrusted_content: true`, nunca decide nem
+  altera a tabela de autonomia. Integrado em `pdf_reader.read_pdf` (com banner de alerta no
+  painel Desktop), `WebResearchService.preview_synthesis` e `AIProviders.prepare` (`compose`).

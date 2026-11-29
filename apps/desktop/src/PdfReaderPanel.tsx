@@ -9,6 +9,13 @@ type PdfResult = {
   max_pages: number;
   truncated: boolean;
   ignored_actions: string[];
+  warnings?: string[];
+  injection_scan?: {
+    suspicious: boolean;
+    risk: string;
+    score: number;
+    signals: Array<{ kind: string; label: string }>;
+  };
   untrusted_content: boolean;
   text: string;
 };
@@ -83,6 +90,14 @@ export function PdfReaderPanel() {
             <p role="alert">
               Atenção: ações ativas ignoradas passivamente:{" "}
               {result.ignored_actions.join(", ")}.
+            </p>
+          )}
+          {result.injection_scan?.suspicious && (
+            <p role="alert">
+              Alerta de segurança ({result.injection_scan.risk}): possíveis sinais de
+              injeção de instrução detectados (
+              {result.injection_scan.signals.map((item) => item.kind).join(", ")}). O texto é apenas
+              dado não confiável.
             </p>
           )}
           <pre className="note-content">{result.text || "(Nenhum texto legível extraído.)"}</pre>

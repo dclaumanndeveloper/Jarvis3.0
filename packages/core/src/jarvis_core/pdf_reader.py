@@ -379,6 +379,18 @@ def read_pdf(path: str | Path, *, max_pages: int = DEFAULT_MAX_PAGES) -> dict:
             break
 
     full_text = "\n\n".join(p["text"] for p in pages_out if p["text"])
+    from .prompt_injection import inspect_untrusted_text
+
+    injection_scan = inspect_untrusted_text(full_text, source="pdf")
+    warnings: list[str] = []
+    if ignored_actions:
+        warnings.append(
+            "Ações ativas ignoradas passivamente: " + ", ".join(ignored_actions) + "."
+        )
+    if injection_scan["suspicious"]:
+        warnings.append(
+            "Sinais de injeção de instrução detectados no PDF; conteúdo tratado apenas como dado."
+        )
     return {
         "file_name": resolved.name,
         "bytes": size,
@@ -387,6 +399,8 @@ def read_pdf(path: str | Path, *, max_pages: int = DEFAULT_MAX_PAGES) -> dict:
         "max_pages": max_pages,
         "truncated": truncated,
         "ignored_actions": ignored_actions,
+        "warnings": warnings,
+        "injection_scan": injection_scan,
         "untrusted_content": True,
         "pages": pages_out,
         "text": full_text,
