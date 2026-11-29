@@ -206,6 +206,7 @@ class LocalApiServer:
         self._confirmed_contexts: dict[str, str] = {}
         self._memory_exclusion_requests: dict[str, _MemoryExclusionRequest] = {}
         self._always_on = None
+        self._telegram_channel = None
 
     @property
     def token(self) -> str:
@@ -289,6 +290,18 @@ class LocalApiServer:
             from .always_on_service import AlwaysOnService
             self._always_on = AlwaysOnService(self._backups.data_dir, autonomy=self._autonomy)
         return self._always_on
+
+    def _telegram_channel_service(self):
+        if self._backups is None:
+            return None
+        if self._telegram_channel is None:
+            from .telegram_channel import TelegramConversationChannel
+            self._telegram_channel = TelegramConversationChannel(
+                self._backups.data_dir,
+                autonomy=self._autonomy,
+                responder=getattr(self._runtime, "_responder", None),
+            )
+        return self._telegram_channel
 
     def start(self) -> None:
         if self._server is not None:
@@ -774,6 +787,15 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.status())
                     except AlwaysOnServiceError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_always_on", "message": str(exc)[:300]})
+                if route.path == "/v1/channels/telegram":
+                    service = outer._telegram_channel_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "telegram_channel_unavailable"})
+                    from .telegram_channel import TelegramChannelError
+                    try:
+                        return self._json(HTTPStatus.OK, service.status())
+                    except TelegramChannelError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": str(exc)[:300]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -1478,6 +1500,41 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.stop_all(reason))
                     except (ValueError, AlwaysOnServiceError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_always_on", "message": str(exc)[:300]})
+                if route.path == "/v1/channels/telegram/configure":
+                    service = outer._telegram_channel_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "telegram_channel_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel"})
+                    from .telegram_channel import TelegramChannelError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.configure(
+                                owner_chat_id=payload.get("owner_chat_id", ""),
+                                enabled=payload.get("enabled", True),
+                                owner_autonomy_enabled=payload.get("owner_autonomy_enabled", False),
+                            ),
+                        )
+                    except (ValueError, TelegramChannelError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": str(exc)[:300]})
+                if route.path == "/v1/channels/telegram/inbound":
+                    service = outer._telegram_channel_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "telegram_channel_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel"})
+                    from .telegram_channel import TelegramChannelError
+                    try:
+                        return self._json(HTTPStatus.OK, service.handle_inbound(payload))
+                    except (ValueError, TelegramChannelError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
