@@ -227,6 +227,10 @@ interface nativa:
 - **19.4 Google Drive:** autorize apenas pastas/arquivos específicos em `drive.readonly`, verifique que itens fora da allowlist, nomes secretos (`.env`) e arquivos `> 20 MiB` são pulados e confira `POST /v1/connectors/gdrive/files`.
 - **19.5 Google Contatos/Tasks e painel Desktop:** abra **Memória → Conectores pessoais**, cadastre um conector sob revisão, busque itens sincronizados via FTS5 e confirme que tarefas externas do Google Tasks aparecem separadas das tarefas locais.
 
+## Fase 20: o que validar
+
+- **20.1 Obsidian local:** informe um cofre Markdown real em `POST /v1/connectors/obsidian/sync` e confirme que `.obsidian/` e arquivos secretos foram pulados, `[[wikilinks]]` indexados e uma nova chamada deduplica arquivos inalterados.
+
 ## Autonomia por nível: o que validar
 
 Use um perfil **de teste**. Veja [Autonomia por nível](AUTONOMY.md).
