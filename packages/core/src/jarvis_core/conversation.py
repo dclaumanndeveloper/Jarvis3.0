@@ -129,7 +129,10 @@ class LocalAIResponder:
             return self._fallback.reply_with_kind(text)
         if self._breaker is not None:
             self._breaker.success()
-        return response, "local_ai"
+        from .secret_scanner import mask_secrets
+
+        masked_response, _ = mask_secrets(response, include_pii=False)
+        return masked_response, "local_ai"
 
     def reply(self, text: str) -> str:
         return self.reply_with_kind(text)[0]

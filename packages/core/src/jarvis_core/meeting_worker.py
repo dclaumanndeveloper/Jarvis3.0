@@ -86,16 +86,20 @@ def execute_request(request, *, vault=None, cloud_http=None) -> dict:
         }
     sent = False
     try:
+        from .secret_scanner import mask_secrets
+
+        masked_user, _ = mask_secrets(user, include_pii=True)
         sent = True
         text = (cloud_http or edit_model.cloud_complete)(
             profile,
             system,
-            user,
+            masked_user,
             key,
             max_tokens=max_tokens,
             timeout=165,
             json_mode=json_mode,
         )
+        text, _ = mask_secrets(text, include_pii=False)
         if json_mode:
             try:
                 parsed = json.loads(text)

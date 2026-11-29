@@ -49,7 +49,10 @@ def backend():
 
 
 def infer(value, prompt, key="", *, opener=None):
+    from .secret_scanner import mask_secrets
+
     value, prompt = profile(value), text(prompt)
+    prompt, _ = mask_secrets(prompt, include_pii=(value["provider"] in CLOUD))
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]
     payload = {"model": value["model"], "messages": messages, "stream": False}
     if value["provider"] == "ollama":
@@ -114,7 +117,9 @@ def infer(value, prompt, key="", *, opener=None):
         or message.get("role") != "assistant"
     ):
         raise OSError("Resposta incompleta, com ferramentas ou incompatível.")
-    return content.strip().replace(key, "[chave removida]") if key else content.strip()
+    cleaned = content.strip().replace(key, "[chave removida]") if key else content.strip()
+    masked, _ = mask_secrets(cleaned, include_pii=False)
+    return masked
 
 
 def operate(request, *, vault=None, http=infer):
