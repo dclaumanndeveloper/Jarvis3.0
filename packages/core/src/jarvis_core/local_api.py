@@ -207,6 +207,7 @@ class LocalApiServer:
         self._memory_exclusion_requests: dict[str, _MemoryExclusionRequest] = {}
         self._always_on = None
         self._telegram_channel = None
+        self._webchat_webhook = None
 
     @property
     def token(self) -> str:
@@ -302,6 +303,18 @@ class LocalApiServer:
                 responder=getattr(self._runtime, "_responder", None),
             )
         return self._telegram_channel
+
+    def _webchat_webhook_service(self):
+        if self._backups is None:
+            return None
+        if self._webchat_webhook is None:
+            from .webchat_webhook import WebchatWebhookService
+            self._webchat_webhook = WebchatWebhookService(
+                self._backups.data_dir,
+                host=self._host,
+                responder=getattr(self._runtime, "_responder", None),
+            )
+        return self._webchat_webhook
 
     def start(self) -> None:
         if self._server is not None:
@@ -796,6 +809,9 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.status())
                     except TelegramChannelError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": str(exc)[:300]})
+                if route.path == "/v1/webchat":
+                    from .webchat_webhook import render_webchat_html
+                    return self._html(HTTPStatus.OK, render_webchat_html())
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -1535,6 +1551,48 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.handle_inbound(payload))
                     except (ValueError, TelegramChannelError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": str(exc)[:300]})
+                if route.path == "/v1/webchat/message":
+                    service = outer._webchat_webhook_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "webchat_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_webchat_message"})
+                    from .webchat_webhook import WebchatWebhookError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.handle_webchat_message(
+                                payload.get("text", ""),
+                                session_id=str(payload.get("session_id") or "default"),
+                            ),
+                        )
+                    except (ValueError, WebchatWebhookError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_webchat_message", "message": str(exc)[:300]})
+                if route.path == "/v1/webhook/inbound":
+                    service = outer._webchat_webhook_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "webhook_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_webhook_payload"})
+                    from .webchat_webhook import WebchatWebhookError
+                    provided = self.headers.get("X-Webhook-Token") or payload.get("webhook_token") or outer._token
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.handle_webhook(
+                                payload,
+                                provided_token=str(provided),
+                                expected_token=outer._token,
+                            ),
+                        )
+                    except (ValueError, WebchatWebhookError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_webhook", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
@@ -2731,6 +2789,16 @@ class LocalApiServer:
                 body = json.dumps(payload, separators=(",", ":")).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _html(self, status: HTTPStatus, html_text: str) -> None:
+                body = html_text.encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'")
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
