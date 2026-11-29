@@ -35,6 +35,11 @@ MODES = {
     "research_multihop": "Pesquisa em sub-perguntas",
     "project_workflow": "Sequência de ações do projeto",
     "code_review": "Análise estruturada de código e tarefas",
+    "inbox_triage": "Triagem de caixa de entrada",
+    "meeting_prep": "Preparação de reunião",
+    "code_reviewer": "Revisor de código",
+    "fact_checker": "Checador de fatos",
+    "data_analyst": "Analista de dados",
 }
 STEP_KINDS = {
     "checkpoint_note": "Registrar nota local",
