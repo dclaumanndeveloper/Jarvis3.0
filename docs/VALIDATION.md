@@ -216,6 +216,7 @@ interface nativa:
 - **18.4 Sugestão revisada de contexto com teto de tokens:** consulte `POST /v1/memory/suggestions`, confirme um `document_chunk_id` em `/v1/context-proposals` e verifique que `/v1/turns` só consome o contexto quando `context_id` é informado explicitamente.
 - **18.5 Extração revisada de fatos:** envie mensagens do usuário na **Conversa**, liste candidatos em `POST /v1/facts/candidates`, aceite um fato e rejeite outro; confirme que segredos são pulados e o fato rejeitado não volta a ser proposto.
 - **18.6 Perfil do usuário:** em **Sistema → Perfil do usuário**, preencha nome, função e estilo, tente incluir uma chave fictícia (deve recusar), prepare/confirme sem segredos, confira `combined_preface` e a inclusão de `user-profile.json` no backup ZIP.
+- **18.7 SQL somente leitura e varredura local:** execute um `SELECT` limitado em `POST /v1/knowledge/sql`, tente `DELETE`/`PRAGMA`/múltiplas instruções (devem ser bloqueados) e consulte `POST /v1/knowledge/scan` confirmando a recusa de perfis cloud.
 
 ## Autonomia por nível: o que validar
 
