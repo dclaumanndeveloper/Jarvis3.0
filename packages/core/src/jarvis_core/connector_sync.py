@@ -70,6 +70,8 @@ _ALLOWED_KINDS = frozenset(
         "dropbox",
         "github_notifications",
         "feeds",
+        "spotify",
+        "apple_music",
         "other",
     }
 )
