@@ -210,6 +210,7 @@ class LocalApiServer:
         self._webchat_webhook = None
         self._whatsapp_channel = None
         self._owner_channels: dict[str, Any] = {}
+        self._tool_orchestrator = None
 
     @property
     def token(self) -> str:
@@ -363,6 +364,14 @@ class LocalApiServer:
         svc = factory(self._backups.data_dir, autonomy=self._autonomy, responder=responder)
         self._owner_channels[name] = svc
         return svc
+
+    def _tool_orchestrator_service(self):
+        if self._backups is None:
+            return None
+        if self._tool_orchestrator is None:
+            from .tool_orchestrator import ToolOrchestrator
+            self._tool_orchestrator = ToolOrchestrator(self._backups.data_dir, autonomy=self._autonomy)
+        return self._tool_orchestrator
 
     def start(self) -> None:
         if self._server is not None:
@@ -895,6 +904,15 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.status())
                     except MessagingChannelError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": f"invalid_{cname}_channel", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/orchestrator":
+                    service = outer._tool_orchestrator_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "orchestrator_unavailable"})
+                    from .tool_orchestrator import ToolOrchestratorError
+                    try:
+                        return self._json(HTTPStatus.OK, service.status())
+                    except ToolOrchestratorError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_orchestrator", "message": str(exc)[:300]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -1785,6 +1803,50 @@ class LocalApiServer:
                             return self._json(HTTPStatus.OK, service.handle_inbound(payload))
                         except (ValueError, MessagingChannelError) as exc:
                             return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": f"invalid_{cname}_channel", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/orchestrator/propose":
+                    service = outer._tool_orchestrator_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "orchestrator_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_orchestrator"})
+                    from .tool_orchestrator import ToolOrchestratorError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.propose_call(
+                                payload.get("session_id", ""),
+                                payload.get("tool_name", ""),
+                                payload.get("arguments"),
+                                rationale=str(payload.get("rationale") or ""),
+                                origin=str(payload.get("origin") or "user"),
+                            ),
+                        )
+                    except (ValueError, ToolOrchestratorError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_orchestrator", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/orchestrator/confirm":
+                    service = outer._tool_orchestrator_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "orchestrator_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_orchestrator"})
+                    from .tool_orchestrator import ToolOrchestratorError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.confirm_call(
+                                payload.get("session_id", ""),
+                                payload.get("request_id", ""),
+                                payload.get("payload_hash", ""),
+                            ),
+                        )
+                    except (ValueError, ToolOrchestratorError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_orchestrator", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
