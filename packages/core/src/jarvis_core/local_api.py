@@ -346,6 +346,9 @@ class LocalApiServer:
         if name == "discord":
             from .discord_channel import DiscordChannel
             factory = DiscordChannel
+        elif name == "slack":
+            from .slack_channel import SlackChannel
+            factory = SlackChannel
         if factory is None:
             return None
         svc = factory(self._backups.data_dir, autonomy=self._autonomy, responder=responder)
