@@ -20,3 +20,14 @@ e resumo de sessões longas, preservando todos os invariantes do [AGENTS.md](../
 - **Reindexação incremental e remoção:** compara SHA-256 por arquivo (pula inalterados, reindexa
   modificados, remove ausentes). Remover uma pasta apaga apenas registros e trechos do índice
   (`doc_folders`, `doc_files`, `doc_chunks` e `doc_chunks_fts`), sem tocar os arquivos originais.
+
+## 18.2 Busca híbrida BM25 + embeddings locais (RRF)
+
+- **Módulo e rota:** `packages/core/src/jarvis_core/hybrid_search.py` (`HybridSearch`, `rrf_fuse`,
+  `bm25_search_documents`) e rota somente leitura `POST /v1/documents/search`.
+- **Funcionamento:** combina escore léxico BM25 no SQLite FTS5 com similaridade por cosseno sobre
+  embeddings locais (`SemanticMemory` com Ollama ou `llama.cpp`), fundidos por Reciprocal Rank
+  Fusion com pesos configuráveis.
+- **Privacidade e degradação:** recusa explicitamente perfis cloud; quando embeddings locais estão
+  desativados, degrada para BM25 puro informando `degraded_reason`. Todo trecho retornado mantém
+  `untrusted_content: true`.
