@@ -20,3 +20,12 @@ Toda execução vencida passa por [autonomy.py](../packages/core/src/jarvis_core
 - `POST /v1/scheduler/tasks`: cria tarefa (`once`, `interval`, `cron`).
 - `POST /v1/scheduler/pause` / `POST /v1/scheduler/resume` / `POST /v1/scheduler/delete`: controla o ciclo de vida da tarefa.
 - `POST /v1/scheduler/tick`: avalia tarefas vencidas emitindo propostas revisáveis para qualquer ação que exija confirmação.
+
+## Briefing matinal com áudio (Fase 21.2)
+
+O módulo [morning_briefing.py](../packages/core/src/jarvis_core/morning_briefing.py) gera briefings matinais locais e opcionais sob demanda ou via tarefa `cron` registrada no `GenericScheduler`:
+
+- Consome qualquer subconjunto disponível entre `email`, `calendar`, `health`, `weather` e `news`, sempre sem rede própria e sem falhar quando fontes estão desconectadas (`status: "unavailable"`).
+- Aplica `mask_secrets` e `inspect_untrusted_text` em itens vindos de conectores externos (`untrusted_content: true`).
+- Sintetiza áudio `.wav` localmente quando o executável/modelo Piper configurados estão disponíveis (`audio_status: "generated"`), mantendo fallback textual (`"tts_not_configured"`) sem Piper.
+- Persiste até 30 execuções em `morning-briefings.json` (incluído no backup ZIP) e expõe `GET /v1/briefing/morning` e `POST /v1/briefing/morning/generate`.

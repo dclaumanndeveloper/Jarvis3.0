@@ -97,7 +97,7 @@ mensagem, já que o canal é entrada não confiável.
 
 | Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
 | --- | --- | --- | --- |
-| Briefing matinal com áudio | Agente agendado (cron) que junta e-mail, agenda, saúde e notícias, gera texto e MP3 com TTS e tem rotas de histórico | Parcial: briefing determinístico sob consulta, fala explícita e envio ao Telegram | M |
+| Briefing matinal com áudio | Agente agendado (cron) que junta e-mail, agenda, saúde e notícias, gera texto e MP3 com TTS e tem rotas de histórico | Parcial: [morning_briefing.py](../packages/core/src/jarvis_core/morning_briefing.py) (`/v1/briefing/morning*`) agrega qualquer subconjunto de e-mail, agenda, saúde, clima e notícias, gera áudio local via Piper (WAV), agenda cron em `scheduler.py` e persiste histórico | M |
 | Agendador genérico | Tarefas `once`, `interval` ou `cron` que mandam um prompt a um agente, com pausa, retomada e log | Parcial: [scheduler.py](../packages/core/src/jarvis_core/scheduler.py) persiste tarefas `once`, `interval` e `cron` em `scheduler.json` (`/v1/scheduler*`) com pausa, retomada, log e bloqueio por [autonomia](AUTONOMY.md) convertendo ações não liberadas em propostas | M |
 | Orquestrador com escolha de ferramentas | Agente que escolhe e chama ferramentas sozinho em vários turnos | Parcial: [agentes revisados](REVIEWED_AGENTS.md) com plano visível e confirmação por passo | M (versão revisada) |
 | ReAct e CodeAct | Laço pensamento-ação-observação; agente que escreve e roda Python | Parcial: Modo Desenvolvedor roda comandos revisados numa cópia Git | M |
