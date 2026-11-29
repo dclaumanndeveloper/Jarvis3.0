@@ -807,6 +807,26 @@ class LocalApiServer:
                         HTTPStatus.OK,
                         {"findings": findings, "has_findings": bool(findings)},
                     )
+                if route.path == "/v1/security/scan-injection":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    text_value = payload.get("text")
+                    source_name = payload.get("source", "external")
+                    if (
+                        not isinstance(text_value, str)
+                        or len(text_value) > 200_000
+                        or not isinstance(source_name, str)
+                    ):
+                        return self._json(
+                            HTTPStatus.UNPROCESSABLE_ENTITY,
+                            {"error": "invalid_text", "message": "Texto deve ser string até 200.000 caracteres."},
+                        )
+                    from .prompt_injection import inspect_untrusted_text
+                    return self._json(
+                        HTTPStatus.OK,
+                        inspect_untrusted_text(text_value, source=source_name or "external"),
+                    )
                 if route.path in {"/v1/local-ai/settings", "/v1/local-ai/test"}:
                     if outer._local_ai is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "settings_unavailable"})
