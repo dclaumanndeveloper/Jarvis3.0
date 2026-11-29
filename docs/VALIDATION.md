@@ -263,6 +263,7 @@ interface nativa:
 - **23.3 Operadores e TOML:** liste os 4 operadores em `GET /v1/agents/operators`, teste `/v1/agents/operators/run` confirmando `requires_confirmation: true` e recusa de `proposal_only = false` em `/v1/agents/operators/parse-toml`.
 - **23.4 Workflows DAG:** envie um grafo com ciclo em `/v1/workflows/dag/preview` (deve recusar), envie um DAG válido e execute `/v1/workflows/dag/confirm` conferindo histórico e inclusão no backup ZIP.
 - **23.5 Híbrido local + nuvem:** prepare envio em `/v1/agents/hybrid/preview` com PII/chave fictícia conferindo mascaramento no `sent_text`, alerta sensível e confirmação em `/confirm`.
+- **23.6 Delegação de código:** teste `/v1/agents/code-bridge/preview` apontando para o repositório principal (deve recusar) e para uma cópia `.git` isolada.
 
 ## Autonomia por nível: o que validar
 

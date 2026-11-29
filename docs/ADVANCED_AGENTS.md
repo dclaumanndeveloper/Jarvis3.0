@@ -49,3 +49,10 @@ O módulo [hybrid_agents.py](../packages/core/src/jarvis_core/hybrid_agents.py)
 (`/v1/agents/hybrid/preview` e `/confirm`) mascara segredos/PII via `mask_secrets`,
 avisa termos sensíveis antes do envio, exibe o `sent_text` exato para confirmação de
 uso único e inspeciona a resposta cloud com `inspect_untrusted_text`.
+
+## 23.6 Delegação a agentes de código em cópia Git isolada
+
+O módulo [code_agent_bridge.py](../packages/core/src/jarvis_core/code_agent_bridge.py)
+(`/v1/agents/code-bridge*`) prepara execuções para `claude_agent_sdk`, `opencode`
+e `openhands` exclusivamente numa cópia `.git` separada do repositório principal,
+sem `shell=True`, com timeout convertido em estado `uncertain` sem repetição automática.
