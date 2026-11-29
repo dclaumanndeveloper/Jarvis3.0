@@ -106,7 +106,7 @@ mensagem, já que o canal é entrada não confiável.
 | Modelos de agentes | Perfis prontos: triagem de caixa de entrada, preparação de reunião, revisor de código, checador de fatos, analista de dados | Parcial: [agent_templates.py](../packages/core/src/jarvis_core/agent_templates.py) + [reviewed_agents.py](../packages/core/src/jarvis_core/reviewed_agents.py) expõem os 5 perfis em `/v1/agents/templates*` com plano visível, sanitização e confirmação individual por etapa | P cada |
 | Workflows em grafo | Motor de DAG que encadeia agentes e ferramentas | Parcial: [dag_workflows.py](../packages/core/src/jarvis_core/dag_workflows.py) (`/v1/workflows/dag*`) valida nós/arestas, rejeita ciclos, exige confirmação de uso único do grafo e persiste `dag-workflows.json` no backup | M |
 | Agentes híbridos local + nuvem | Minions, Conductor, Advisors: modelo local faz o grosso e a nuvem só ajuda | Parcial: [hybrid_agents.py](../packages/core/src/jarvis_core/hybrid_agents.py) (`/v1/agents/hybrid/*`) mascara segredos/PII, exibe o texto exato enviado para confirmação de uso único e inspeciona retorno da nuvem | M |
-| Delegar a agentes de código | Ponte para Claude Agent SDK, OpenCode e OpenHands | Não | M |
+| Delegar a agentes de código | Ponte para Claude Agent SDK, OpenCode e OpenHands | Parcial: [code_agent_bridge.py](../packages/core/src/jarvis_core/code_agent_bridge.py) (`/v1/agents/code-bridge*`) valida cópia `.git` isolada, mascara prompts e exige confirmação prévia sem `shell=True` ou retry em timeout | M |
 | Protocolo A2A | Expõe agentes em `/.well-known/agent.json` para outros agentes | Não | M |
 
 ### 5. Aprendizado e ajuste fino
