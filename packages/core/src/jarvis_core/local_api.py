@@ -981,6 +981,8 @@ class LocalApiServer:
                     return self._create_note_proposal()
                 if route.path == "/v1/context-proposals":
                     return self._create_context_proposal()
+                if route.path == "/v1/memory/suggestions":
+                    return self._suggest_memory_context()
                 if route.path == "/v1/memory-exclusion-proposals":
                     return self._create_memory_exclusion_proposal()
                 if route.path == "/v1/memory/settings":
@@ -1665,33 +1667,85 @@ class LocalApiServer:
                 except (ValueError, OSError, sqlite3.Error): recorded = False
                 return self._json(HTTPStatus.OK, {"id": receipt.id, "state": receipt.state, "message": receipt.message, "history_recorded": recorded})
 
+            def _suggest_memory_context(self) -> None:
+                payload = self._body()
+                if payload is None:
+                    return
+                if not isinstance(payload, dict):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_suggestion_query"})
+                if outer._memory is not None and outer._notes is not None and outer._tasks is not None:
+                    try:
+                        outer._memory.refresh(
+                            outer._notes,
+                            outer._tasks,
+                            outer._runtime.recent_messages(100),
+                            notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None,
+                        )
+                    except MemoryError:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
+                from .context_suggestions import suggest_context
+
+                try:
+                    result = suggest_context(
+                        str(payload.get("query") or ""),
+                        memory=outer._memory,
+                        documents=outer._documents,
+                        max_tokens=payload.get("max_tokens", 1024),
+                        limit=payload.get("limit", 8),
+                    )
+                except ValueError as exc:
+                    return self._json(
+                        HTTPStatus.UNPROCESSABLE_ENTITY,
+                        {"error": "invalid_suggestion_query", "message": str(exc)[:200]},
+                    )
+                return self._json(HTTPStatus.OK, result)
+
             def _create_context_proposal(self) -> None:
                 payload = self._body()
-                entry_ids = payload.get("entry_ids") if isinstance(payload, dict) else None
+                raw_entry_ids = payload.get("entry_ids", []) if isinstance(payload, dict) else None
+                raw_chunk_ids = payload.get("document_chunk_ids", []) if isinstance(payload, dict) else None
                 if (
-                    outer._memory is None or outer._notes is None or outer._tasks is None
-                    or not isinstance(entry_ids, list) or not 1 <= len(entry_ids) <= 8
-                    or any(not isinstance(entry_id, str) or len(entry_id) > 100 for entry_id in entry_ids)
+                    not isinstance(raw_entry_ids, list)
+                    or not isinstance(raw_chunk_ids, list)
+                    or not 1 <= len(raw_entry_ids) + len(raw_chunk_ids) <= 8
+                    or any(not isinstance(eid, str) or not eid or len(eid) > 100 for eid in raw_entry_ids)
+                    or any(not isinstance(cid, str) or not cid or len(cid) > 100 for cid in raw_chunk_ids)
                 ):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
+                if raw_entry_ids and (outer._memory is None or outer._notes is None or outer._tasks is None):
+                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
+                if raw_chunk_ids and outer._documents is None:
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
                 if outer._capabilities.status("local_ai").state.value != "ready":
                     return self._json(HTTPStatus.CONFLICT, {"error": "local_ai_unavailable"})
-                try:
-                    outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
-                    selected = outer._memory.entries(entry_ids)
-                except MemoryError:
-                    return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
-                if len(selected) != len(set(entry_ids)):
-                    return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
-                context = "\n\n".join(f"[{entry.source}] {entry.title}:\n{entry.excerpt}" for entry in selected)
+                selected = ()
+                if raw_entry_ids:
+                    try:
+                        outer._memory.refresh(outer._notes, outer._tasks, outer._runtime.recent_messages(100), notebook=ProjectNotebook(outer._backups.data_dir) if outer._backups else None)
+                        selected = outer._memory.entries(raw_entry_ids)
+                    except MemoryError:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
+                    if len(selected) != len(set(raw_entry_ids)):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
+                doc_chunks = []
+                if raw_chunk_ids:
+                    doc_chunks = outer._documents.get_chunks(raw_chunk_ids)
+                    if len(doc_chunks) != len(set(raw_chunk_ids)):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
+                parts = [f"[{entry.source}] {entry.title}:\n{entry.excerpt}" for entry in selected]
+                parts.extend(f"[document] {chunk['title']}:\n{chunk['text']}" for chunk in doc_chunks)
+                context = "\n\n".join(parts)
                 if not context or len(context) > 6_000:
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
                 approval_id, token = token_urlsafe(16), token_urlsafe(32)
                 outer._context_requests[approval_id] = _ContextRequest(token, context)
+                entries_payload = [{"id": entry.id, "source": entry.source, "title": entry.title, "excerpt": entry.excerpt} for entry in selected]
+                for chunk in doc_chunks:
+                    entries_payload.append({"id": chunk["chunk_id"], "source": "document", "title": chunk["title"], "excerpt": chunk["text"][:1000]})
                 return self._json(HTTPStatus.CREATED, {
                     "approval_id": approval_id,
                     "token": token,
-                    "entries": [{"id": entry.id, "source": entry.source, "title": entry.title, "excerpt": entry.excerpt} for entry in selected],
+                    "entries": entries_payload,
                 })
 
             def _memory_list(self) -> None:
