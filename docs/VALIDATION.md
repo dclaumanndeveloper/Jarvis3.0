@@ -266,6 +266,14 @@ interface nativa:
 - **23.6 Delegação de código:** teste `/v1/agents/code-bridge/preview` apontando para o repositório principal (deve recusar) e para uma cópia `.git` isolada.
 - **23.7 Protocolo A2A:** consulte `GET /.well-known/agent.json` e `POST /v1/a2a/tasks` sem token (`401`) e com Bearer em loopback confirmando `loopback_only: true` e `status: "input-required"`.
 
+## Fase 24: o que validar
+
+- **24.1–24.4 Catálogo, importação, assinatura Ed25519 e benchmark:** registre um `SKILL.md` em `/v1/skills/catalog/register`, prepare/confirme importação em `/v1/skills/import/prepare` → `/confirm` (conferindo bloqueio SSRF e revisão do código inteiro), valide assinatura em `/v1/skills/manifest/verify`, registre benchmark em `/v1/skills/benchmarks` e confira `skills-catalog.json` no backup ZIP.
+- **24.5 HTTP e SQL:** valide bloqueio SSRF em `/v1/tools/http/request`, fluxo prévia/confirmação em `/v1/tools/http/prepare` → `/confirm` e recusa de escrita em `/v1/tools/sql/query` (SQLite/PostgreSQL).
+- **24.6 Git, arquivos e patches:** confirme bloqueio de travessia (`../`, `.git/`) em `/v1/tools/workspace/inspect` e trava otimista em `/v1/tools/workspace/patch/prepare` → `/confirm`.
+- **24.7–24.9 Código, imagem e voz:** confirme recusa de código sem Windows Sandbox ativo em `/v1/tools/code/*`, validação loopback/SSRF em `/v1/tools/image/*` e bloqueio antes de opt-in em `/v1/tools/voice/*`.
+- **24.10–24.11 Clima/câmbio e navegador a11y:** valide `GET /v1/tools/weather`, `GET /v1/tools/fx` e fluxo `/v1/browser/a11y/snapshot` → `/action/prepare` → `/action/confirm` confirmando recusa de campos sensíveis (`cc-number`, senha, CPF).
+
 ## Autonomia por nível: o que validar
 
 Use um perfil **de teste**. Veja [Autonomia por nível](AUTONOMY.md).
