@@ -56,3 +56,11 @@ O módulo [code_agent_bridge.py](../packages/core/src/jarvis_core/code_agent_bri
 (`/v1/agents/code-bridge*`) prepara execuções para `claude_agent_sdk`, `opencode`
 e `openhands` exclusivamente numa cópia `.git` separada do repositório principal,
 sem `shell=True`, com timeout convertido em estado `uncertain` sem repetição automática.
+
+## 23.7 Protocolo A2A em loopback com token
+
+O módulo [a2a_protocol.py](../packages/core/src/jarvis_core/a2a_protocol.py) expõe
+`GET /.well-known/agent.json` e `POST /v1/a2a/tasks` estritamente em loopback e
+com token Bearer: retorna `auto_execute: false`, lista os 5 perfis revisados como
+habilidades e devolve sempre planos em `status: "input-required"` aguardando
+confirmação humana.

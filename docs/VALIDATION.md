@@ -264,6 +264,7 @@ interface nativa:
 - **23.4 Workflows DAG:** envie um grafo com ciclo em `/v1/workflows/dag/preview` (deve recusar), envie um DAG válido e execute `/v1/workflows/dag/confirm` conferindo histórico e inclusão no backup ZIP.
 - **23.5 Híbrido local + nuvem:** prepare envio em `/v1/agents/hybrid/preview` com PII/chave fictícia conferindo mascaramento no `sent_text`, alerta sensível e confirmação em `/confirm`.
 - **23.6 Delegação de código:** teste `/v1/agents/code-bridge/preview` apontando para o repositório principal (deve recusar) e para uma cópia `.git` isolada.
+- **23.7 Protocolo A2A:** consulte `GET /.well-known/agent.json` e `POST /v1/a2a/tasks` sem token (`401`) e com Bearer em loopback confirmando `loopback_only: true` e `status: "input-required"`.
 
 ## Autonomia por nível: o que validar
 
