@@ -87,3 +87,14 @@ e resumo de sessões longas, preservando todos os invariantes do [AGENTS.md](../
   linhas e impõe teto de passos via `set_progress_handler`.
 - **Varredura local de trechos:** limitada a `<= 20` trechos, recusa perfis cloud e devolve
   cada trecho com `untrusted_content: true` e alertas de `prompt_injection`.
+
+## 18.8 Resumo de sessão longa preservando histórico (`session_summary`)
+
+- **Módulo, Tauri e UI:** `packages/core/src/jarvis_core/session_summary.py`
+  (`summarize_session`), rota `POST /v1/conversation/summary`, comando Tauri `session_summary`
+  (`response_feedback.rs`) e bloco recolhível **Resumo de sessão longa — preserva histórico**
+  acionado sob demanda na **Conversa**.
+- **Preservação do histórico e segurança:** estima os tokens da sessão e, acima de
+  `token_threshold` com mensagens além de `keep_recent`, resume apenas as anteriores mascarando
+  segredos/PII via `secret_scanner` enquanto mantém `keep_recent` verbatim. O histórico
+  completo no `messages` SQLite nunca é apagado nem editado (`history_preserved: true`).

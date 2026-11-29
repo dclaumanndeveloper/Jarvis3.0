@@ -119,3 +119,16 @@ export const setGlobalPushToTalk = (enabled: boolean) => invoke<void>("global_pt
 export const profiles = <T,>(action: string, parameters: object = {}) => invoke<T>("profiles", { action, parameters });
 /** Opens another profile now (or unlocks the one chosen at opening); the core restarts on its folder. */
 export const switchProfile = <T,>(id: string, password?: string) => invoke<T>("switch_profile", { id, password: password || null });
+export type SessionSummaryResult = {
+  history_preserved: boolean;
+  total_messages: number;
+  summarized_count: number;
+  kept_recent_count: number;
+  estimated_tokens: number;
+  token_threshold: number;
+  needs_summary: boolean;
+  summary_text: string;
+  redactions_count: number;
+};
+export const summarizeSession = (payload?: { token_threshold?: number; keep_recent?: number; limit?: number }) =>
+  invoke<SessionSummaryResult>("session_summary", { payload: payload ?? {} });
