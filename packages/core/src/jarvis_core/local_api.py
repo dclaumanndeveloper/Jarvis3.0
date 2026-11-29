@@ -1128,6 +1128,27 @@ class LocalApiServer:
                         )
                     except (ValueError, GDriveConnectorError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_gdrive_query", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/obsidian/sync":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_obsidian_sync"})
+                    from .obsidian_connector import ObsidianConnectorError, sync_obsidian_vault
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            sync_obsidian_vault(
+                                outer._connectors,
+                                str(payload.get("connector_id") or ""),
+                                payload.get("vault_path", ""),
+                                max_files=payload.get("max_files", 500),
+                            ),
+                        )
+                    except (ValueError, ObsidianConnectorError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_obsidian_sync", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
