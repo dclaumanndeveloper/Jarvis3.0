@@ -253,6 +253,7 @@ interface nativa:
 - **22.5a Discord:** configure `owner_user_id` (snowflake) em `/v1/channels/discord/configure`, teste mensagens de dono e não-dono em `/v1/channels/discord/inbound` e confirme recusa de URLs fora de `https://discord.com/api/`.
 - **22.5b Slack:** configure `owner_user_id` (`U...`/`W...`) em `/v1/channels/slack/configure`, valide eventos em `/v1/channels/slack/inbound` para dono e não-dono e recusa de URLs fora de `https://slack.com/api/`.
 - **22.5c Signal:** configure `owner_phone` (E.164) e `bridge_url` em loopback em `/v1/channels/signal/configure`, valide `envelope` em `/v1/channels/signal/inbound` e recusa de pontes não loopback.
+- **22.5d Matrix:** configure `owner_mxid` (`@usuario:servidor`) e `homeserver_url` HTTPS público em `/v1/channels/matrix/configure`, valide eventos em `/v1/channels/matrix/inbound` e bloqueio SSRF.
 
 ## Autonomia por nível: o que validar
 
