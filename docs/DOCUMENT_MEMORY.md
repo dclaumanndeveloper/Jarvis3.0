@@ -44,3 +44,13 @@ e resumo de sessões longas, preservando todos os invariantes do [AGENTS.md](../
   `quote` literal verificada no texto da fonte e `citation_id`) ou `"opinion"` rotulada sem lastro
   literal. A prévia aplica `secret_scanner` (`include_pii=True`) e `prompt_injection` em todos os
   trechos antes da confirmação.
+
+## 18.4 Sugestão revisada de contexto com teto de tokens
+
+- **Módulo e rotas:** `packages/core/src/jarvis_core/context_suggestions.py` (`suggest_context`),
+  rota somente leitura `POST /v1/memory/suggestions` e extensão de `/v1/context-proposals` para
+  aceitar `document_chunk_ids` além de `entry_ids` (mantendo limite de 8 itens no total).
+- **Teto de tokens e segurança:** limita a lista pelo teto configurável de tokens (`max_tokens`,
+  faixa 64–4096, padrão 1024), marca todos os itens com `untrusted_content: true` e expõe sinais
+  de `prompt_injection`. Turnos em `/v1/turns` sem `context_id` confirmado nunca injetam contexto
+  automaticamente.
