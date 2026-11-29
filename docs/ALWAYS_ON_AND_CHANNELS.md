@@ -26,3 +26,11 @@ O módulo [webchat_webhook.py](../packages/core/src/jarvis_core/webchat_webhook.
 - `GET /v1/webchat`: página HTML local sem CDN externo e sem embutir o token da sessão no HTML.
 - `POST /v1/webchat/message`: processa mensagem local mascarando segredos.
 - `POST /v1/webhook/inbound`: exige autenticação Bearer/`X-Webhook-Token`, limita o payload a `32 KiB`, sinaliza `prompt_injection` e nunca dispara efeitos automáticos (`auto_executed: false`).
+
+## Sessões entre canais com isolamento de perfil (22.6)
+
+O módulo [channel_sessions.py](../packages/core/src/jarvis_core/channel_sessions.py) (`/v1/channels/sessions*`) permite continuar a mesma conversa entre `desktop`, `telegram`, `webchat` e `webhook` sem vazar histórico nem contexto revisado entre perfis:
+
+- Cada sessão nasce vinculada de forma imutável a um `profile_id` em `channel-sessions.json` (incluído no backup ZIP, até 50 sessões / 100 mensagens por sessão).
+- Leituras, vínculos de thread externa (`link_channel`) e inserções de mensagem ou contexto revisado exigem correspondência exata do `profile_id` dono da sessão.
+- Entradas vindas fora do `desktop` passam por `mask_secrets` e `inspect_untrusted_text` com `untrusted_content: true`.
