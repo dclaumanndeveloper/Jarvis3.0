@@ -61,6 +61,7 @@ from .proactive_assistant import ProactiveAssistant
 from .reviewed_agents import ReviewedAgents
 from .system_info import SystemInfo
 from .autonomy import Autonomy
+from .deep_research import DeepResearch
 from .rate_limits import CapabilityRateLimits
 from .document_index import DocumentIndex
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
@@ -218,6 +219,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     documents = DocumentIndex(workspace)
     capabilities.publish(CapabilityStatus("documents", CapabilityState.READY, "Memória de documentos: pastas locais indexadas em trechos de ~512 tokens sob revisão e confirmação."))
     runtime.register_executor("documents", documents)
+    deep_research = DeepResearch(documents, research=research, memory=memory, semantic=semantic)
+    capabilities.publish(CapabilityStatus("deep_research", CapabilityState.READY, "Pesquisa profunda limitada (1 a 3 saltos) sobre documentos e fontes lidas, com citações verificáveis e revisão prévia."))
+    runtime.register_executor("deep_research", deep_research)
     gguf = GGUFModels(settings.data_dir)
     capabilities.publish(CapabilityStatus("gguf", CapabilityState.READY, "Modelos GGUF: nada é copiado, baixado ou executado ao iniciar; importar ou apagar exige revisão e confirmação."))
     runtime.register_executor("gguf", gguf)
@@ -331,6 +335,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         app_update=app_update,
         legacy_import=legacy_import,
         documents=documents,
+        deep_research=deep_research,
         autonomy=Autonomy(settings.data_dir, rate_limits=rate_limits),
         rate_limits=rate_limits,
         commands=commands,
