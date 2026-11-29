@@ -929,6 +929,9 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.status())
                     except ToolOrchestratorError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_orchestrator", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/operators":
+                    from .scheduled_operators import list_operators
+                    return self._json(HTTPStatus.OK, {"operators": list_operators()})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -1924,6 +1927,34 @@ class LocalApiServer:
                         )
                     except (ValueError, ReactCodeActError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_codeact", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/operators/run":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_operator"})
+                    from .scheduled_operators import OperatorError, run_operator_proposal
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            run_operator_proposal(
+                                payload.get("operator_id", ""),
+                                context=payload.get("context"),
+                            ),
+                        )
+                    except (ValueError, OperatorError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_operator", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/operators/parse-toml":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_operator_toml"})
+                    from .scheduled_operators import OperatorError, parse_operator_toml
+                    try:
+                        return self._json(HTTPStatus.OK, parse_operator_toml(payload.get("toml", "")))
+                    except (ValueError, OperatorError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_operator_toml", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:

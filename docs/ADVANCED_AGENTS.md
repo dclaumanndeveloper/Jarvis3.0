@@ -23,3 +23,14 @@ implementa:
 
 - `ReactLoop` (`POST /v1/agents/react/step`): laço `pensamento → proposta → confirmação → observação` limitado a 8 iterações.
 - `CodeActSandbox` (`POST /v1/agents/codeact/preview` e `/confirm`): gera `.wsb` sem rede e sem clipboard e executa Python somente via Windows Sandbox descartável (nunca diretamente no host).
+
+## 23.3 Propostas agendadas e operadores TOML
+
+O módulo [scheduled_operators.py](../packages/core/src/jarvis_core/scheduled_operators.py)
+oferece os 4 operadores (`news_digest`, `system_monitor`, `knowledge_curator`,
+`researcher`) e o parser TOML fechado (`tomllib`):
+
+- `GET /v1/agents/operators`, `POST /v1/agents/operators/run` e
+  `POST /v1/agents/operators/parse-toml`.
+- Recusa qualquer manifesto TOML com `proposal_only = false`; toda execução
+  produz apenas proposta revisável (`auto_executed: false`).
