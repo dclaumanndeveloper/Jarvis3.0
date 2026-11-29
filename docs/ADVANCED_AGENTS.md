@@ -42,3 +42,10 @@ O módulo [dag_workflows.py](../packages/core/src/jarvis_core/dag_workflows.py)
 ordenação topológica de Kahn, exige revisão de uso único antes da execução,
 interrompe na primeira falha sem repetição silenciosa e inclui `dag-workflows.json`
 no backup ZIP.
+
+## 23.5 Agentes híbridos local + nuvem
+
+O módulo [hybrid_agents.py](../packages/core/src/jarvis_core/hybrid_agents.py)
+(`/v1/agents/hybrid/preview` e `/confirm`) mascara segredos/PII via `mask_secrets`,
+avisa termos sensíveis antes do envio, exibe o `sent_text` exato para confirmação de
+uso único e inspeciona a resposta cloud com `inspect_untrusted_text`.
