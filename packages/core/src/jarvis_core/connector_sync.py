@@ -66,6 +66,9 @@ _ALLOWED_KINDS = frozenset(
         "obsidian",
         "notion",
         "apple_notes",
+        "granola",
+        "dropbox",
+        "github_notifications",
         "feeds",
         "other",
     }

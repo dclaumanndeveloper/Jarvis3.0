@@ -83,3 +83,11 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
 - **Segurança:** aceita pasta ou pacote `.zip`/`.json`/`.html`/`.txt`/`.md` local (compatível com
   Windows), bloqueia symlinks, path traversal `..` em ZIP, arquivos secretos e teto descomprimido
   de 16 MiB.
+
+## 20.4 Granola, Dropbox e notificações do GitHub (`work_connectors`)
+
+- **Módulo e rota:** `packages/core/src/jarvis_core/work_connectors.py`
+  (`sync_granola_notes`, `sync_dropbox_authorized`, `sync_github_notifications`, `list_work_items`)
+  e `POST /v1/connectors/work/items`.
+- **Segurança:** Dropbox exige `allowed_prefixes` explícito, nomes não secretos e `<= 20 MiB`;
+  notificações do GitHub aceitam apenas `notifications`/`read:user` e URLs em `api.github.com/`.
