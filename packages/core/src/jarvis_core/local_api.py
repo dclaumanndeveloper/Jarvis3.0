@@ -613,6 +613,17 @@ class LocalApiServer:
                         )
                     except (ValueError, GoogleContactsTasksError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_tasks_query"})
+                if route.path == "/v1/connectors/feeds/digest":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    from .feeds_connector import FeedsConnectorError, briefing_feed_digest
+                    query_params = parse_qs(route.query)
+                    cid = query_params.get("connector_id", [None])[0]
+                    try:
+                        raw_lim = int(query_params.get("limit", ["20"])[0])
+                        return self._json(HTTPStatus.OK, briefing_feed_digest(outer._connectors, connector_id=cid, limit=raw_lim))
+                    except (ValueError, FeedsConnectorError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_feeds_digest"})
                 if route.path == "/v1/feedback":
                     ws = outer._feedback_dir()
                     if ws is None:
