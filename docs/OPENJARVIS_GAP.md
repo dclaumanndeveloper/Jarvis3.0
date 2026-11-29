@@ -70,7 +70,7 @@ As áreas estão em ordem de prioridade; dentro de cada uma, as linhas também.
 | --- | --- | --- | --- |
 | Gmail / IMAP | Indexa e-mails (OAuth ou senha de app) para busca e resumo | Parcial: [gmail_connector.py](../packages/core/src/jarvis_core/gmail_connector.py) valida `gmail.readonly` e IMAPS 993 anti-SSRF, faz parsing MIME com detecção de injection e sincroniza/resume em `/v1/connectors/gmail/summary` | M |
 | Outlook / Microsoft 365 e-mail | Indexa e-mails do Outlook | Parcial: [outlook_mail_connector.py](../packages/core/src/jarvis_core/outlook_mail_connector.py) exige `Mail.Read`, restringe Graph URL via SSRF, usa cursor delta e resume em `/v1/connectors/outlook/summary` | M |
-| Google Drive | Indexa documentos do Drive | Não | M |
+| Google Drive | Indexa documentos do Drive | Parcial: [gdrive_connector.py](../packages/core/src/jarvis_core/gdrive_connector.py) exige `drive.readonly`, URLs `googleapis.com/drive/v3/` e allowlist explícita de pastas/arquivos, pulando nomes secretos e `> 20 MiB`, em `/v1/connectors/gdrive/files` | M |
 | Google Contatos e Google Tasks | Lê contatos e tarefas; um único OAuth cobre Gmail, Agenda, Tasks, Contatos e Drive | Não; o OAuth do 3.0 cobre só calendário | P/M |
 | Motor de sincronização incremental | Retoma sincronizações com checkpoint, deduplica e anexa arquivos | Parcial: [connector_sync.py](../packages/core/src/jarvis_core/connector_sync.py) persiste checkpoints atômicos por página, deduplicação por hash, anexos limitados, FTS5 (`connectors.sqlite3`) e remoção revisada em `/v1/connectors` | M |
 | Notion, Obsidian, Apple Notes | Indexa páginas e cofres de notas | Não. Há [importação do 2.0](LEGACY_IMPORT.md), não desses apps | P cada (Obsidian é pasta local) |
