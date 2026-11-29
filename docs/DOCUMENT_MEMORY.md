@@ -31,3 +31,16 @@ e resumo de sessões longas, preservando todos os invariantes do [AGENTS.md](../
 - **Privacidade e degradação:** recusa explicitamente perfis cloud; quando embeddings locais estão
   desativados, degrada para BM25 puro informando `degraded_reason`. Todo trecho retornado mantém
   `untrusted_content: true`.
+
+## 18.3 Pesquisa profunda com citações verificáveis (`deep_research`)
+
+- **Módulo e rota:** `packages/core/src/jarvis_core/deep_research.py` (`DeepResearch`), capacidade
+  revisada `/v1/deep_research` registrada em `api_reviewed.REVIEWED` e exposta via
+  `/preview` → `/proposals` → `/v1/note-proposals/{id}/confirm`.
+- **Funcionamento e limites:** executa de 1 a 3 saltos limitados (`max_hops` fixado em `1..3`)
+  sobre o `DocumentIndex` local e apenas um instantâneo somente-leitura de fontes já lidas em
+  `WebResearch`, sem disparar fetch automático externo.
+- **Citações e revisão:** cada afirmação do relatório sai classificada como `"cited"` (apenas com
+  `quote` literal verificada no texto da fonte e `citation_id`) ou `"opinion"` rotulada sem lastro
+  literal. A prévia aplica `secret_scanner` (`include_pii=True`) e `prompt_injection` em todos os
+  trechos antes da confirmação.
