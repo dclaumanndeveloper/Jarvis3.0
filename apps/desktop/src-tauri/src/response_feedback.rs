@@ -83,9 +83,60 @@ pub async fn response_feedback(
     Ok(body)
 }
 
+/// Valida os parâmetros opcionais para resumo não destrutivo de sessão longa.
+fn valid_summary_payload(payload: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    let value = payload.unwrap_or_else(|| serde_json::json!({}));
+    let object = value.as_object().ok_or("Parâmetros de resumo inválidos.")?;
+    if object
+        .keys()
+        .any(|key| !matches!(key.as_str(), "token_threshold" | "keep_recent" | "limit" | "max_summary_chars"))
+    {
+        return Err("Campos de resumo não permitidos.".into());
+    }
+    Ok(value)
+}
+
+/// Gera resumo determinístico de mensagens antigas preservando todo o histórico no SQLite.
+#[tauri::command]
+pub async fn session_summary(
+    state: State<'_, AppState>,
+    payload: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let body_payload = valid_summary_payload(payload)?;
+    let client = state
+        .core
+        .lock()
+        .map_err(|_| "Core indisponível.")?
+        .clone()
+        .ok_or("Core ausente.")?;
+    let response = client
+        .client
+        .post(endpoint(&client, "/v1/conversation/summary")?)
+        .json(&body_payload)
+        .bearer_auth(&client.token)
+        .send()
+        .await
+        .map_err(|_| "Core local indisponível.".to_string())?;
+    let success = response.status().is_success();
+    let body: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|_| "Resposta inválida.".to_string())?;
+    if !success {
+        return Err(body
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Resumo de sessão indisponível.")
+            .chars()
+            .take(300)
+            .collect());
+    }
+    Ok(body)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::valid_feedback_payload;
+    use super::{valid_feedback_payload, valid_summary_payload};
     use serde_json::json;
 
     #[test]
@@ -97,5 +148,12 @@ mod tests {
         assert!(valid_feedback_payload(Some(json!({"message_id": "m1", "verdict": "up", "extra": 1}))).is_err());
         let long_reason = "x".repeat(281);
         assert!(valid_feedback_payload(Some(json!({"message_id": "m1", "verdict": "down", "reason": long_reason}))).is_err());
+    }
+
+    #[test]
+    fn validates_session_summary_payload() {
+        assert!(valid_summary_payload(None).is_ok());
+        assert!(valid_summary_payload(Some(json!({"token_threshold": 512, "keep_recent": 4}))).is_ok());
+        assert!(valid_summary_payload(Some(json!({"unknown_key": 1}))).is_err());
     }
 }

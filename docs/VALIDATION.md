@@ -217,6 +217,7 @@ interface nativa:
 - **18.5 Extração revisada de fatos:** envie mensagens do usuário na **Conversa**, liste candidatos em `POST /v1/facts/candidates`, aceite um fato e rejeite outro; confirme que segredos são pulados e o fato rejeitado não volta a ser proposto.
 - **18.6 Perfil do usuário:** em **Sistema → Perfil do usuário**, preencha nome, função e estilo, tente incluir uma chave fictícia (deve recusar), prepare/confirme sem segredos, confira `combined_preface` e a inclusão de `user-profile.json` no backup ZIP.
 - **18.7 SQL somente leitura e varredura local:** execute um `SELECT` limitado em `POST /v1/knowledge/sql`, tente `DELETE`/`PRAGMA`/múltiplas instruções (devem ser bloqueados) e consulte `POST /v1/knowledge/scan` confirmando a recusa de perfis cloud.
+- **18.8 Resumo de sessão longa:** na **Conversa**, após vários turnos longos, abra **Resumo de sessão longa — preserva histórico** e clique em **Gerar resumo da sessão**; confirme que segredos ficam mascarados e o histórico completo da sessão continua intacto no banco.
 
 ## Autonomia por nível: o que validar
 
