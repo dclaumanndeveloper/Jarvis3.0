@@ -220,6 +220,7 @@ class LocalApiServer:
         self._http_sql_tools = None
         self._git_patch_tool = None
         self._media_code_tools = None
+        self._weather_fx_tools = None
 
     @property
     def token(self) -> str:
@@ -445,6 +446,12 @@ class LocalApiServer:
             from .media_code_tools import MediaCodeToolsService
             self._media_code_tools = MediaCodeToolsService(self._backups.data_dir)
         return self._media_code_tools
+
+    def _weather_fx_tools_service(self):
+        if self._weather_fx_tools is None:
+            from .weather_fx_tools import WeatherFxToolsService
+            self._weather_fx_tools = WeatherFxToolsService()
+        return self._weather_fx_tools
 
     def start(self) -> None:
         if self._server is not None:
@@ -1031,6 +1038,30 @@ class LocalApiServer:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "voice_tools_unavailable"})
                     pid = parse_qs(route.query).get("project_id", [outer._projects.active().id if outer._projects is not None else "default"])[0]
                     return self._json(HTTPStatus.OK, service.voice_status(pid))
+                if route.path == "/v1/tools/weather":
+                    from .weather_fx_tools import WeatherFxToolError
+                    params = parse_qs(route.query)
+                    city = params.get("city", [None])[0]
+                    raw_lat = params.get("lat", [None])[0]
+                    raw_lon = params.get("lon", [None])[0]
+                    service = outer._weather_fx_tools_service()
+                    try:
+                        lat_v = None if raw_lat is None else float(raw_lat)
+                        lon_v = None if raw_lon is None else float(raw_lon)
+                        return self._json(HTTPStatus.OK, service.get_weather(city=city, lat=lat_v, lon=lon_v))
+                    except (ValueError, WeatherFxToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_weather_query", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/fx":
+                    from .weather_fx_tools import WeatherFxToolError
+                    params = parse_qs(route.query)
+                    base = params.get("base", [""])[0]
+                    target = params.get("target", [""])[0]
+                    raw_amount = params.get("amount", ["1"])[0]
+                    service = outer._weather_fx_tools_service()
+                    try:
+                        return self._json(HTTPStatus.OK, service.get_fx_rate(base=base, target=target, amount=float(raw_amount)))
+                    except (ValueError, WeatherFxToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_fx_query", "message": str(exc)[:300]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
