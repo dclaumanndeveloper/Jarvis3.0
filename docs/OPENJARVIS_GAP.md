@@ -76,7 +76,7 @@ As áreas estão em ordem de prioridade; dentro de cada uma, as linhas também.
 | Notion, Obsidian, Apple Notes | Indexa páginas e cofres de notas | Parcial: [obsidian_connector.py](../packages/core/src/jarvis_core/obsidian_connector.py) (`/v1/connectors/obsidian/sync`), [notion_connector.py](../packages/core/src/jarvis_core/notion_connector.py) (`/v1/connectors/notion/pages`) e [apple_notes_connector.py](../packages/core/src/jarvis_core/apple_notes_connector.py) (`/v1/connectors/apple-notes/import`) | P cada |
 | WhatsApp, iMessage, Slack (leitura) | Indexa conversas para busca | Não | M |
 | Granola, Dropbox, notificações do GitHub | Notas de reunião, arquivos e notificações | Parcial: [work_connectors.py](../packages/core/src/jarvis_core/work_connectors.py) sincroniza Granola, Dropbox com prefixo autorizado e GitHub Notifications somente leitura em `/v1/connectors/work/items` | P cada |
-| Clima, notícias RSS, Hacker News | Dados para o briefing; feeds configuráveis | Não. O painel geoespacial usa outras fontes | P |
+| Clima, notícias RSS, Hacker News | Dados para o briefing; feeds configuráveis | Parcial: [feeds_connector.py](../packages/core/src/jarvis_core/feeds_connector.py) normaliza clima, RSS/Atom (sem DTD) e Hacker News com guarda SSRF e digest somente leitura em `GET /v1/connectors/feeds/digest` | P |
 | Spotify / Apple Music | Histórico e "tocando agora" | Parcial: controle de mídia do Windows, sem dados da conta | P |
 | Oura, Strava | Sono, prontidão e treinos | Parcial: [Apple Saúde](APPLE_HEALTH.md) e [treinos](WORKOUTS.md) por importação de arquivo | P cada |
 
