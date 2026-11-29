@@ -1190,6 +1190,26 @@ class LocalApiServer:
                         )
                     except (ValueError, AppleNotesConnectorError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_apple_notes_import", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/work/items":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_work_query"})
+                    from .work_connectors import WorkConnectorError, list_work_items
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            list_work_items(
+                                outer._connectors,
+                                str(payload.get("connector_id") or ""),
+                                limit=payload.get("limit", 50),
+                            ),
+                        )
+                    except (ValueError, WorkConnectorError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_work_query", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
