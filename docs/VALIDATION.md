@@ -246,6 +246,7 @@ interface nativa:
 ## Fase 22: o que validar
 
 - **22.1 Serviço sempre ativo:** ative por revisão em `/v1/service/always-on/preview` → `/confirm`, confira que o estado `running` persiste ao reiniciar o core e confirme que `/v1/service/always-on/stop` interrompe serviço, canais e autonomia imediatamente.
+- **22.2 Telegram como canal:** cadastre o `owner_chat_id` em `/v1/channels/telegram/configure`, envie mensagens de um remetente não dono e de dono em `/v1/channels/telegram/inbound` confirmando que estranhos são ignorados (`ignored: true`) e ações fora da autonomia viram propostas.
 
 ## Autonomia por nível: o que validar
 
