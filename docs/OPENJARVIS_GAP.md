@@ -146,7 +146,7 @@ mensagem, já que o canal é entrada não confiável.
 
 | Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
 | --- | --- | --- | --- |
-| Serviço sempre ativo | Daemon/gateway em segundo plano (serviço do sistema) que mantém canais e agendas | Não: o core vive enquanto o app está aberto | G |
+| Serviço sempre ativo | Daemon/gateway em segundo plano (serviço do sistema) que mantém canais e agendas | Parcial: [always_on_service.py](../packages/core/src/jarvis_core/always_on_service.py) (`/v1/service/always-on*`) controla ativação/desativação por confirmação de uso único, sobrevive a reinício e desliga serviço + autonomia no botão Parar tudo | G |
 | API compatível com OpenAI | `/v1/chat/completions`, streaming, agentes, aprovações e conectores por HTTP | Não: o core é loopback com token efêmero, só para o app | M |
 | Servidor MCP | Expõe as ferramentas do Jarvis para outros clientes MCP | Não: o 3.0 é só cliente MCP | M |
 | Acesso remoto | Túnel Cloudflare e deploy em Docker/nuvem | Não | M |
