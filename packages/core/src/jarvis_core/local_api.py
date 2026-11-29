@@ -219,6 +219,7 @@ class LocalApiServer:
         self._skills_catalog = None
         self._http_sql_tools = None
         self._git_patch_tool = None
+        self._media_code_tools = None
 
     @property
     def token(self) -> str:
@@ -436,6 +437,14 @@ class LocalApiServer:
             from .git_patch_tool import GitPatchToolService
             self._git_patch_tool = GitPatchToolService()
         return self._git_patch_tool
+
+    def _media_code_tools_service(self):
+        if self._backups is None:
+            return None
+        if self._media_code_tools is None:
+            from .media_code_tools import MediaCodeToolsService
+            self._media_code_tools = MediaCodeToolsService(self._backups.data_dir)
+        return self._media_code_tools
 
     def start(self) -> None:
         if self._server is not None:
@@ -1016,6 +1025,12 @@ class LocalApiServer:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "skills_catalog_unavailable"})
                     pid = parse_qs(route.query).get("project_id", [outer._projects.active().id if outer._projects is not None else "default"])[0]
                     return self._json(HTTPStatus.OK, {"benchmarks": service.list_catalog(pid)["benchmarks"]})
+                if route.path == "/v1/tools/voice/status":
+                    service = outer._media_code_tools_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "voice_tools_unavailable"})
+                    pid = parse_qs(route.query).get("project_id", [outer._projects.active().id if outer._projects is not None else "default"])[0]
+                    return self._json(HTTPStatus.OK, service.voice_status(pid))
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -2423,6 +2438,149 @@ class LocalApiServer:
                         )
                     except (ValueError, GitPatchToolError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_workspace_patch", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/code/prepare":
+                    service = outer._media_code_tools_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "code_tool_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_code_tool"})
+                    from .media_code_tools import MediaCodeToolError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.prepare_code_exec(
+                                pid,
+                                code=payload.get("code", ""),
+                                purpose=payload.get("purpose", ""),
+                                timeout_seconds=payload.get("timeout_seconds", 60),
+                            ),
+                        )
+                    except (ValueError, MediaCodeToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_code_tool", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/code/confirm":
+                    service = outer._media_code_tools_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "code_tool_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_code_tool"})
+                    from .media_code_tools import MediaCodeToolError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    try:
+                        return self._json(HTTPStatus.OK, service.confirm_code_exec(pid, payload.get("confirmation_token", "")))
+                    except (ValueError, MediaCodeToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_code_tool", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/image/prepare":
+                    service = outer._media_code_tools_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "image_tool_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_image_tool"})
+                    from .media_code_tools import MediaCodeToolError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.prepare_image_generation(
+                                pid,
+                                prompt=payload.get("prompt", ""),
+                                provider=payload.get("provider", "local"),
+                                endpoint=payload.get("endpoint", ""),
+                                size=payload.get("size", "512x512"),
+                            ),
+                        )
+                    except (ValueError, MediaCodeToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_image_tool", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/image/confirm":
+                    service = outer._media_code_tools_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "image_tool_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_image_tool"})
+                    from .media_code_tools import MediaCodeToolError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    try:
+                        return self._json(HTTPStatus.OK, service.confirm_image_generation(pid, payload.get("confirmation_token", "")))
+                    except (ValueError, MediaCodeToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_image_tool", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/voice/opt-in":
+                    service = outer._media_code_tools_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "voice_tool_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_voice_tool"})
+                    from .media_code_tools import MediaCodeToolError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    try:
+                        return self._json(HTTPStatus.OK, service.set_voice_tools_opt_in(pid, bool(payload.get("enabled", False))))
+                    except (ValueError, MediaCodeToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_voice_tool", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/voice/transcribe":
+                    service = outer._media_code_tools_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "voice_tool_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_voice_tool"})
+                    from .media_code_tools import MediaCodeToolError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.transcribe_audio_tool(pid, payload.get("path", ""), language=payload.get("language", "pt")),
+                        )
+                    except (ValueError, MediaCodeToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_voice_tool", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/voice/speak/prepare":
+                    service = outer._media_code_tools_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "voice_tool_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_voice_tool"})
+                    from .media_code_tools import MediaCodeToolError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.prepare_speak_tool(pid, payload.get("text", ""), voice=payload.get("voice", "pt_BR-faber-medium")),
+                        )
+                    except (ValueError, MediaCodeToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_voice_tool", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/voice/speak/confirm":
+                    service = outer._media_code_tools_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "voice_tool_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_voice_tool"})
+                    from .media_code_tools import MediaCodeToolError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    try:
+                        return self._json(HTTPStatus.OK, service.confirm_speak_tool(pid, payload.get("confirmation_token", "")))
+                    except (ValueError, MediaCodeToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_voice_tool", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
@@ -2458,6 +2616,8 @@ class LocalApiServer:
                         outer._http_sql_tools.reset_pending()
                     if outer._git_patch_tool is not None:
                         outer._git_patch_tool.reset_pending()
+                    if outer._media_code_tools is not None:
+                        outer._media_code_tools.reset_pending()
                     for identifier, request in list(outer._note_requests.items()):
                         if request.proposal.capability in {"meetings", "ai_providers", "planner", "browser"}:
                             outer._note_requests.pop(identifier)
