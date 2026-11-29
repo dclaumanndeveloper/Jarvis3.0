@@ -23,3 +23,12 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
   transação atômica; retoma sem duplicar por `(connector_id, external_id)` + `content_hash`, limita
   anexos (<= 5 por item, <= 2 MiB, pulando `.env`/`.pem`/`.key`/executáveis) e, ao remover um
   conector, apaga todos os itens, anexos e entradas FTS5 associados.
+
+## 19.2 Gmail / IMAP somente leitura (`gmail_connector`)
+
+- **Módulo e rota:** `packages/core/src/jarvis_core/gmail_connector.py` (`validate_gmail_scopes`,
+  `validate_imap_host`, `parse_mime_email`, `sync_gmail_pages`, `sync_imap_pages`,
+  `summarize_inbox`) e rota somente leitura `POST /v1/connectors/gmail/summary`.
+- **Segurança:** aceita exclusivamente `gmail.readonly` (recusa `gmail.send`/`gmail.modify`) e
+  exige IMAPS porta `993` validada pela guarda SSRF (`ssrf_guard`). E-mails MIME passam por
+  `secret_scanner` e `prompt_injection` antes de gravar no `ConnectorSyncEngine`.

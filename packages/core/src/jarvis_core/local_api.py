@@ -1038,6 +1038,26 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, {"results": items, "untrusted_content": True})
                     except (ValueError, ConnectorSyncError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_search", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/gmail/summary":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_gmail_summary"})
+                    from .gmail_connector import GmailConnectorError, summarize_inbox
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            summarize_inbox(
+                                outer._connectors,
+                                str(payload.get("connector_id") or ""),
+                                limit=payload.get("limit", 20),
+                            ),
+                        )
+                    except (ValueError, GmailConnectorError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_gmail_summary", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:

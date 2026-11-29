@@ -68,7 +68,7 @@ As áreas estão em ordem de prioridade; dentro de cada uma, as linhas também.
 
 | Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
 | --- | --- | --- | --- |
-| Gmail / IMAP | Indexa e-mails (OAuth ou senha de app) para busca e resumo | Não (só um atalho que abre o Gmail no navegador) | M |
+| Gmail / IMAP | Indexa e-mails (OAuth ou senha de app) para busca e resumo | Parcial: [gmail_connector.py](../packages/core/src/jarvis_core/gmail_connector.py) valida `gmail.readonly` e IMAPS 993 anti-SSRF, faz parsing MIME com detecção de injection e sincroniza/resume em `/v1/connectors/gmail/summary` | M |
 | Outlook / Microsoft 365 e-mail | Indexa e-mails do Outlook | Não. OAuth do Outlook existe só para calendário | M |
 | Google Drive | Indexa documentos do Drive | Não | M |
 | Google Contatos e Google Tasks | Lê contatos e tarefas; um único OAuth cobre Gmail, Agenda, Tasks, Contatos e Drive | Não; o OAuth do 3.0 cobre só calendário | P/M |
