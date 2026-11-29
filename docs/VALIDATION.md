@@ -251,6 +251,7 @@ interface nativa:
 - **22.6 Sessões entre canais:** crie uma sessão em `/v1/channels/sessions` no `profile_a`, adicione mensagens de `desktop`, `telegram` e `webchat`, confirme que `profile_b` não lista nem acessa a sessão e valide a inclusão de `channel-sessions.json` no backup ZIP.
 - **22.3 WhatsApp (API oficial e Baileys):** configure os modos `official_api` (`phone_number_id` + `graph.facebook.com`) e `baileys` (`127.0.0.1:3001`) em `/v1/channels/whatsapp/configure`, teste webhooks em `/v1/channels/whatsapp/inbound` para dono e não-dono e confira recusa de pontes não loopback.
 - **22.5a Discord:** configure `owner_user_id` (snowflake) em `/v1/channels/discord/configure`, teste mensagens de dono e não-dono em `/v1/channels/discord/inbound` e confirme recusa de URLs fora de `https://discord.com/api/`.
+- **22.5b Slack:** configure `owner_user_id` (`U...`/`W...`) em `/v1/channels/slack/configure`, valide eventos em `/v1/channels/slack/inbound` para dono e não-dono e recusa de URLs fora de `https://slack.com/api/`.
 
 ## Autonomia por nível: o que validar
 
