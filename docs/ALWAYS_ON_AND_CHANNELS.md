@@ -49,3 +49,4 @@ Os canais da Fase 22.5 compartilham a base [messaging_channel.py](../packages/co
 
 - **Discord** ([discord_channel.py](../packages/core/src/jarvis_core/discord_channel.py), `/v1/channels/discord*`): valida ID snowflake (`15–22` dígitos) e URL exclusivamente em `https://discord.com/api/...` via guarda SSRF.
 - **Slack** ([slack_channel.py](../packages/core/src/jarvis_core/slack_channel.py), `/v1/channels/slack*`): valida ID Slack (`U...`/`W...`) e URL exclusivamente em `https://slack.com/api/...` via guarda SSRF.
+- **Signal** ([signal_channel.py](../packages/core/src/jarvis_core/signal_channel.py), `/v1/channels/signal*`): valida telefone E.164 e restringe `bridge_url` (`signal-cli-rest-api`) exclusivamente a IP de loopback.
