@@ -218,6 +218,7 @@ class LocalApiServer:
         self._code_bridge = None
         self._skills_catalog = None
         self._http_sql_tools = None
+        self._git_patch_tool = None
 
     @property
     def token(self) -> str:
@@ -429,6 +430,12 @@ class LocalApiServer:
             from .http_sql_tools import HttpSqlToolService
             self._http_sql_tools = HttpSqlToolService()
         return self._http_sql_tools
+
+    def _git_patch_tool_service(self):
+        if self._git_patch_tool is None:
+            from .git_patch_tool import GitPatchToolService
+            self._git_patch_tool = GitPatchToolService()
+        return self._git_patch_tool
 
     def start(self) -> None:
         if self._server is not None:
@@ -2351,6 +2358,71 @@ class LocalApiServer:
                         raise HttpSqlToolError("Motor SQL inválido; use sqlite ou postgresql.")
                     except (ValueError, HttpSqlToolError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_sql_query", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/workspace/inspect":
+                    if outer._backups is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "workspace_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_workspace_inspect"})
+                    from .git_patch_tool import GitPatchToolError, inspect_workspace
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            inspect_workspace(
+                                outer._backups.data_dir,
+                                payload.get("action", "read_file"),
+                                rel_path=payload.get("path"),
+                                max_lines=payload.get("max_lines", 200),
+                            ),
+                        )
+                    except (ValueError, GitPatchToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_workspace_inspect", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/workspace/patch/prepare":
+                    if outer._backups is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "workspace_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_workspace_patch"})
+                    from .git_patch_tool import GitPatchToolError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    service = outer._git_patch_tool_service()
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.prepare_patch(
+                                pid,
+                                outer._backups.data_dir,
+                                payload.get("path", ""),
+                                payload.get("new_content", ""),
+                                developer_mode=bool(payload.get("developer_mode", False)),
+                            ),
+                        )
+                    except (ValueError, GitPatchToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_workspace_patch", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/workspace/patch/confirm":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_workspace_patch"})
+                    from .git_patch_tool import GitPatchToolError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    service = outer._git_patch_tool_service()
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.confirm_patch(
+                                pid,
+                                payload.get("confirmation_token", ""),
+                                expected_diff_sha256=payload.get("diff_sha256", ""),
+                            ),
+                        )
+                    except (ValueError, GitPatchToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_workspace_patch", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
@@ -2384,6 +2456,8 @@ class LocalApiServer:
                         outer._skills_catalog.reset_pending()
                     if outer._http_sql_tools is not None:
                         outer._http_sql_tools.reset_pending()
+                    if outer._git_patch_tool is not None:
+                        outer._git_patch_tool.reset_pending()
                     for identifier, request in list(outer._note_requests.items()):
                         if request.proposal.capability in {"meetings", "ai_providers", "planner", "browser"}:
                             outer._note_requests.pop(identifier)
