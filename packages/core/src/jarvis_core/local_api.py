@@ -975,6 +975,12 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.status())
                     except CodeAgentBridgeError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_code_bridge", "message": str(exc)[:300]})
+                if route.path == "/.well-known/agent.json":
+                    from .a2a_protocol import A2AProtocolError, build_agent_card
+                    try:
+                        return self._json(HTTPStatus.OK, build_agent_card(base_url=outer.url, host=outer._host))
+                    except A2AProtocolError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_a2a_card", "message": str(exc)[:300]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -2116,6 +2122,22 @@ class LocalApiServer:
                         )
                     except (ValueError, CodeAgentBridgeError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_code_bridge", "message": str(exc)[:300]})
+                if route.path == "/v1/a2a/tasks":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_a2a_task"})
+                    from .a2a_protocol import A2AProtocolError, handle_a2a_task
+                    auth_hdr = self.headers.get("Authorization", "")
+                    provided = auth_hdr.removeprefix("Bearer ").strip()
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            handle_a2a_task(payload, provided_token=provided, expected_token=outer._token),
+                        )
+                    except (ValueError, A2AProtocolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_a2a_task", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
