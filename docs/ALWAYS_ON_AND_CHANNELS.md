@@ -10,3 +10,11 @@ O módulo [always_on_service.py](../packages/core/src/jarvis_core/always_on_serv
 - Ligar ou desligar exige revisão de uso único (`POST /v1/service/always-on/preview` → `POST /v1/service/always-on/confirm`), expondo prévia do comando seguro `schtasks` no Windows.
 - O estado persistido sobrevive à reinicialização (`status()` em `GET /v1/service/always-on`).
 - O botão de emergência `POST /v1/service/always-on/stop` desliga imediatamente o serviço, zera canais ativos e aciona `Autonomy.stop()` para interromper execuções autônomas.
+
+## Telegram como canal de conversa (22.2)
+
+O módulo [telegram_channel.py](../packages/core/src/jarvis_core/telegram_channel.py) (`/v1/channels/telegram*`) responde a mensagens do chat dono configurado e ignora silenciosamente qualquer outro `chat_id` ou `sender_id` (`ignored: true`):
+
+- Nenhum token de bot é gravado no arquivo local `telegram-channel.json`.
+- Ações pedidas por mensagem passam por `Autonomy.decide` (começando com `owner_autonomy_enabled: false`, o que transforma qualquer pedido em proposta; quando habilitado pelo dono, apenas ações permitidas executam e o restante vira proposta).
+- Mensagens recebidas passam por `mask_secrets` e `inspect_untrusted_text` (`untrusted_content: true`).

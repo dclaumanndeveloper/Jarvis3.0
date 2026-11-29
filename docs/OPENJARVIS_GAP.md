@@ -88,7 +88,7 @@ As áreas estão em ordem de prioridade; dentro de cada uma, as linhas também.
 | Discord, Slack, Signal, Matrix, Teams | Canais de conversa com o agente (há cerca de 30 canais no total, incluindo SMS, e-mail, IRC, Mastodon, Zulip, LINE, Feishu) | Não | M cada |
 | Webchat e webhook | Conversa pelo navegador e entrada por HTTP | Não | P/M |
 | Sessões entre canais | A mesma conversa continua de um canal para outro | Não | M |
-| Telegram como canal de conversa | Bot responde às mensagens | Parcial: [Telegram](TELEGRAM.md) envia sob confirmação, lê mensagens recebidas sob revisão e transforma em comandos locais revisados; não há resposta contínua | P/M |
+| Telegram como canal de conversa | Bot responde às mensagens | Parcial: [telegram.py](../packages/core/src/jarvis_core/telegram.py) faz envios/leitura revisados e [telegram_channel.py](../packages/core/src/jarvis_core/telegram_channel.py) (`/v1/channels/telegram*`) responde ao dono com bloqueio de não-donos e gating por autonomia | P/M |
 
 Requisito comum: um processo sempre ativo (veja a área 8) e confirmação dos efeitos pedidos por
 mensagem, já que o canal é entrada não confiável.
