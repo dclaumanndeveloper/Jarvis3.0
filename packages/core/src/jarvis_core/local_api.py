@@ -769,6 +769,16 @@ class LocalApiServer:
                     return
                 route = urlparse(self.path)
                 if route.path == "/v1/backups/preview": return self._backup_preview()
+                if route.path == "/v1/pdf/read":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .pdf_reader import PdfError, read_pdf
+                    max_pages = payload.get("max_pages", 50)
+                    try:
+                        return self._json(HTTPStatus.OK, read_pdf(payload.get("path"), max_pages=max_pages))
+                    except PdfError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_pdf", "message": str(exc)[:300]})
                 if route.path in {"/v1/local-ai/settings", "/v1/local-ai/test"}:
                     if outer._local_ai is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "settings_unavailable"})

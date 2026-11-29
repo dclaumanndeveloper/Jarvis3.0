@@ -133,7 +133,7 @@ mensagem, já que o canal é entrada não confiável.
 
 | Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
 | --- | --- | --- | --- |
-| Extração de texto de PDF | Lê PDFs com pdfplumber | Não | P |
+| Extração de texto de PDF | Lê PDFs com pdfplumber | Parcial: [leitor passivo local](SECURITY_AND_READING_FOUNDATIONS.md#171-leitor-passivo-de-pdf) apenas com biblioteca padrão (`20 MiB`, até 200 páginas, sem scripts e com recusa de PDF criptografado) | P |
 | Navegador automatizado | Playwright com árvore de acessibilidade | Parcial: [navegador passo a passo](BROWSER_FORMS.md) revisado | M |
 | Requisição HTTP e consulta a banco | `http_request`, SQL em SQLite e PostgreSQL | Não (leitura de URL pública existe na pesquisa web) | P |
 | Git, arquivos e patches | Ler, escrever, aplicar diffs e operar Git | Parcial: Modo Desenvolvedor numa cópia isolada | P |
