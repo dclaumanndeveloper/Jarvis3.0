@@ -77,7 +77,7 @@ As áreas estão em ordem de prioridade; dentro de cada uma, as linhas também.
 | WhatsApp, iMessage, Slack (leitura) | Indexa conversas para busca | Não | M |
 | Granola, Dropbox, notificações do GitHub | Notas de reunião, arquivos e notificações | Parcial: [work_connectors.py](../packages/core/src/jarvis_core/work_connectors.py) sincroniza Granola, Dropbox com prefixo autorizado e GitHub Notifications somente leitura em `/v1/connectors/work/items` | P cada |
 | Clima, notícias RSS, Hacker News | Dados para o briefing; feeds configuráveis | Parcial: [feeds_connector.py](../packages/core/src/jarvis_core/feeds_connector.py) normaliza clima, RSS/Atom (sem DTD) e Hacker News com guarda SSRF e digest somente leitura em `GET /v1/connectors/feeds/digest` | P |
-| Spotify / Apple Music | Histórico e "tocando agora" | Parcial: controle de mídia do Windows, sem dados da conta | P |
+| Spotify / Apple Music | Histórico e "tocando agora" | Parcial: [music_connectors.py](../packages/core/src/jarvis_core/music_connectors.py) lê histórico e "tocando agora" somente leitura em `POST /v1/connectors/music/snapshot` + controle de mídia do Windows | P |
 | Oura, Strava | Sono, prontidão e treinos | Parcial: [Apple Saúde](APPLE_HEALTH.md) e [treinos](WORKOUTS.md) por importação de arquivo | P cada |
 
 ### 3. Canais de mensagem (falar com o Jarvis de fora do computador)
