@@ -84,7 +84,7 @@ As áreas estão em ordem de prioridade; dentro de cada uma, as linhas também.
 
 | Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
 | --- | --- | --- | --- |
-| WhatsApp | Canal via Baileys ou API oficial; o usuário conversa com o agente | Não | M/G |
+| WhatsApp | Canal via Baileys ou API oficial; o usuário conversa com o agente | Parcial: [whatsapp_channel.py](../packages/core/src/jarvis_core/whatsapp_channel.py) (`/v1/channels/whatsapp*`) suporta tanto API oficial (`graph.facebook.com` + guarda SSRF) quanto ponte Baileys em loopback, com bloqueio de não-donos e gating por autonomia | M/G |
 | Discord, Slack, Signal, Matrix, Teams | Canais de conversa com o agente (há cerca de 30 canais no total, incluindo SMS, e-mail, IRC, Mastodon, Zulip, LINE, Feishu) | Não | M cada |
 | Webchat e webhook | Conversa pelo navegador e entrada por HTTP | Parcial: [webchat_webhook.py](../packages/core/src/jarvis_core/webchat_webhook.py) (`/v1/webchat*` e `/v1/webhook/inbound`) restritos a IP de loopback com token em tempo constante, limite de 32 KiB e filtros de segredo/injection | P/M |
 | Sessões entre canais | A mesma conversa continua de um canal para outro | Parcial: [channel_sessions.py](../packages/core/src/jarvis_core/channel_sessions.py) (`/v1/channels/sessions*`) compartilha conversa entre desktop, Telegram, webchat e webhook com isolamento estrito por `profile_id` e backup ZIP | M |

@@ -208,6 +208,7 @@ class LocalApiServer:
         self._always_on = None
         self._telegram_channel = None
         self._webchat_webhook = None
+        self._whatsapp_channel = None
 
     @property
     def token(self) -> str:
@@ -321,6 +322,18 @@ class LocalApiServer:
             return None
         from .channel_sessions import ChannelSessionStore
         return ChannelSessionStore(self._backups.data_dir)
+
+    def _whatsapp_channel_service(self):
+        if self._backups is None:
+            return None
+        if self._whatsapp_channel is None:
+            from .whatsapp_channel import WhatsAppChannel
+            self._whatsapp_channel = WhatsAppChannel(
+                self._backups.data_dir,
+                autonomy=self._autonomy,
+                responder=getattr(self._runtime, "_responder", None),
+            )
+        return self._whatsapp_channel
 
     def start(self) -> None:
         if self._server is not None:
@@ -828,6 +841,15 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, {"sessions": service.list_sessions(profile_id)})
                     except ChannelSessionError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_channel_session", "message": str(exc)[:300]})
+                if route.path == "/v1/channels/whatsapp":
+                    service = outer._whatsapp_channel_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "whatsapp_unavailable"})
+                    from .whatsapp_channel import WhatsAppChannelError
+                    try:
+                        return self._json(HTTPStatus.OK, service.status())
+                    except WhatsAppChannelError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_whatsapp_channel", "message": str(exc)[:300]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -1650,6 +1672,45 @@ class LocalApiServer:
                         return self._json(HTTPStatus.CREATED, msg)
                     except (ValueError, ChannelSessionError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_channel_session", "message": str(exc)[:300]})
+                if route.path == "/v1/channels/whatsapp/configure":
+                    service = outer._whatsapp_channel_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "whatsapp_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_whatsapp_channel"})
+                    from .whatsapp_channel import WhatsAppChannelError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.configure(
+                                mode=payload.get("mode", "official_api"),
+                                owner_phone=payload.get("owner_phone", ""),
+                                enabled=payload.get("enabled", True),
+                                owner_autonomy_enabled=payload.get("owner_autonomy_enabled", False),
+                                phone_number_id=payload.get("phone_number_id", ""),
+                                api_url=payload.get("api_url", ""),
+                                baileys_bridge_url=payload.get("baileys_bridge_url", ""),
+                            ),
+                        )
+                    except (ValueError, WhatsAppChannelError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_whatsapp_channel", "message": str(exc)[:300]})
+                if route.path == "/v1/channels/whatsapp/inbound":
+                    service = outer._whatsapp_channel_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "whatsapp_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_whatsapp_channel"})
+                    from .whatsapp_channel import WhatsAppChannelError
+                    try:
+                        return self._json(HTTPStatus.OK, service.handle_inbound(payload))
+                    except (ValueError, WhatsAppChannelError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_whatsapp_channel", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
