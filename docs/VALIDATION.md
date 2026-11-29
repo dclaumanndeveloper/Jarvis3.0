@@ -261,6 +261,7 @@ interface nativa:
 - **23.1 Orquestrador de ferramentas:** proponha uma chamada em `/v1/agents/orchestrator/propose`, confira mascaramento de segredos e recusa de ferramentas fora do catálogo, confirme em `/confirm` e valide `tool-orchestrator.json` no backup ZIP.
 - **23.2 ReAct e CodeAct:** teste o laço `/v1/agents/react/step` (proposta + confirmação por iteração) e `/v1/agents/codeact/preview` → `/confirm` verificando recusa sem Windows Sandbox habilitado.
 - **23.3 Operadores e TOML:** liste os 4 operadores em `GET /v1/agents/operators`, teste `/v1/agents/operators/run` confirmando `requires_confirmation: true` e recusa de `proposal_only = false` em `/v1/agents/operators/parse-toml`.
+- **23.4 Workflows DAG:** envie um grafo com ciclo em `/v1/workflows/dag/preview` (deve recusar), envie um DAG válido e execute `/v1/workflows/dag/confirm` conferindo histórico e inclusão no backup ZIP.
 
 ## Autonomia por nível: o que validar
 
