@@ -82,6 +82,9 @@ class InMemoryRuntimeStore:
             raise StorageError("Limite de mensagens inválido.")
         return tuple(self.messages[-limit:])
 
+    def get_message(self, message_id: str) -> ConversationMessage | None:
+        return next((item for item in self.messages if item.id == message_id), None)
+
     def record_approval(self, approval_id: str, turn_id: str, proposal: ActionProposal) -> None:
         self.approvals[approval_id] = "issued"
         self.approval_rows[approval_id] = {
@@ -335,6 +338,23 @@ class SQLiteRuntimeStore:
             ).fetchall()
         try:
             return tuple(ConversationMessage(row["turn_id"], ConversationRole(row["role"]), row["content"], row["kind"], row["id"]) for row in rows)
+        except ValueError as exc:
+            raise StorageError("Mensagem persistida inválida.") from exc
+
+    def get_message(self, message_id: str) -> ConversationMessage | None:
+        if not isinstance(message_id, str) or not message_id:
+            return None
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT id, turn_id, role, content, kind FROM messages WHERE id = ?",
+                (message_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            return ConversationMessage(
+                row["turn_id"], ConversationRole(row["role"]), row["content"], row["kind"], row["id"]
+            )
         except ValueError as exc:
             raise StorageError("Mensagem persistida inválida.") from exc
 

@@ -101,6 +101,9 @@ class CoreRuntime:
     def recent_messages(self, limit: int = 100) -> tuple[ConversationMessage, ...]:
         return self._store.recent_messages(limit)
 
+    def get_message(self, message_id: str) -> ConversationMessage | None:
+        return self._store.get_message(message_id)
+
     def process_local_reply(self, text: str, content: str, *, kind: str = "deterministic", timer=None) -> ConversationResult:
         """Record supplied text without invoking a model or the command router.
 

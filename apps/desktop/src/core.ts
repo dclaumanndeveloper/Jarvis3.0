@@ -45,6 +45,19 @@ export const activateProject = (projectId: string) => invoke<Project>("activate_
 export const submitTurn = (text: string, contextId?: string, projectId?: string, timeZone?: string, origin?: "user" | "external") => invoke<TurnCreated>("submit_turn", { text, contextId, projectId, timeZone, origin });
 export const getConversationHistory = () => invoke<ConversationMessage[]>("conversation_history");
 
+export type FeedbackEntry = { verdict: "up" | "down"; reason: string; updated_at: string };
+export type FeedbackSnapshot = {
+  version: number;
+  project_id: string;
+  total: number;
+  up: number;
+  down: number;
+  by_message: Record<string, FeedbackEntry>;
+};
+export const getResponseFeedback = () => invoke<FeedbackSnapshot>("response_feedback", { action: "status" });
+export const recordResponseFeedback = (messageId: string, verdict: "up" | "down", reason = "") =>
+  invoke<FeedbackSnapshot>("response_feedback", { action: "record", payload: { message_id: messageId, verdict, reason } });
+
 export type NoteProposal = { approval_id: string; proposal_id: string; summary: string };
 export type NoteReceipt = { state: "dispatched" | "confirmed" | "failed" | "uncertain"; message: string; history_recorded?: boolean; job_id?: string };
 export const proposeNote = (content: string) => invoke<NoteProposal>("propose_note", { content });
