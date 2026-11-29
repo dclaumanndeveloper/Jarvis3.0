@@ -355,6 +355,9 @@ class LocalApiServer:
         elif name == "matrix":
             from .matrix_channel import MatrixChannel
             factory = MatrixChannel
+        elif name == "teams":
+            from .teams_channel import TeamsChannel
+            factory = TeamsChannel
         if factory is None:
             return None
         svc = factory(self._backups.data_dir, autonomy=self._autonomy, responder=responder)
