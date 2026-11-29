@@ -264,6 +264,12 @@ class LocalApiServer:
             ai_workspace=self._ai_workspace_lookup,
         )
 
+    def _scheduler_service(self):
+        if self._backups is None:
+            return None
+        from .scheduler import GenericScheduler
+        return GenericScheduler(self._backups.data_dir, autonomy=self._autonomy)
+
     def start(self) -> None:
         if self._server is not None:
             raise LocalApiError("API local já está iniciada.")
@@ -713,6 +719,15 @@ class LocalApiServer:
                     return self._json(HTTPStatus.OK, {"routines": list(outer._routines.list())})
                 if route.path == "/v1/schedules":
                     return self._json(HTTPStatus.OK, {"schedules": outer._routines.schedules() if outer._routines else []})
+                if route.path == "/v1/scheduler":
+                    service = outer._scheduler_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "scheduler_unavailable"})
+                    from .scheduler import SchedulerError
+                    try:
+                        return self._json(HTTPStatus.OK, service.snapshot())
+                    except SchedulerError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_scheduler", "message": str(exc)[:300]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -1262,6 +1277,82 @@ class LocalApiServer:
                         )
                     except (ValueError, MusicConnectorError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_music_snapshot", "message": str(exc)[:300]})
+                if route.path == "/v1/scheduler/tasks":
+                    service = outer._scheduler_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "scheduler_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_scheduler_task"})
+                    from .scheduler import SchedulerError
+                    try:
+                        created = service.create_task(
+                            payload.get("name", ""),
+                            payload.get("kind", ""),
+                            capability=payload.get("capability", ""),
+                            action=payload.get("action", ""),
+                            sub=payload.get("sub"),
+                            parameters=payload.get("parameters"),
+                            run_at=payload.get("run_at"),
+                            interval_seconds=payload.get("interval_seconds"),
+                            cron=payload.get("cron"),
+                            zone=payload.get("zone", "UTC"),
+                            origin=payload.get("origin", "user"),
+                        )
+                        return self._json(HTTPStatus.CREATED, created)
+                    except (ValueError, SchedulerError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_scheduler_task", "message": str(exc)[:300]})
+                if route.path == "/v1/scheduler/pause":
+                    service = outer._scheduler_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "scheduler_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .scheduler import SchedulerError
+                    try:
+                        return self._json(HTTPStatus.OK, service.pause_task(payload.get("task_id", "") if isinstance(payload, dict) else ""))
+                    except (ValueError, SchedulerError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_scheduler_task", "message": str(exc)[:300]})
+                if route.path == "/v1/scheduler/resume":
+                    service = outer._scheduler_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "scheduler_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .scheduler import SchedulerError
+                    try:
+                        return self._json(HTTPStatus.OK, service.resume_task(payload.get("task_id", "") if isinstance(payload, dict) else ""))
+                    except (ValueError, SchedulerError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_scheduler_task", "message": str(exc)[:300]})
+                if route.path == "/v1/scheduler/delete":
+                    service = outer._scheduler_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "scheduler_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .scheduler import SchedulerError
+                    try:
+                        return self._json(HTTPStatus.OK, service.delete_task(payload.get("task_id", "") if isinstance(payload, dict) else ""))
+                    except (ValueError, SchedulerError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_scheduler_task", "message": str(exc)[:300]})
+                if route.path == "/v1/scheduler/tick":
+                    service = outer._scheduler_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "scheduler_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .scheduler import SchedulerError
+                    try:
+                        now_val = payload.get("now") if isinstance(payload, dict) else None
+                        return self._json(HTTPStatus.OK, {"outcomes": service.run_due(now=now_val)})
+                    except (ValueError, SchedulerError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_scheduler_tick", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:

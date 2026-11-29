@@ -237,6 +237,10 @@ interface nativa:
 - **20.6 Spotify e Apple Music:** valide recusa a escopos de modificação (`user-modify-playback-state`) e confira histórico e "tocando agora" em `POST /v1/connectors/music/snapshot`.
 - **20.7 Oura, Strava e catálogo Desktop:** valide recusa de `activity:write`, confira métricas lado a lado em `GET /v1/connectors/health/overview` e confira os novos tipos em **Memória → Conectores pessoais**.
 
+## Fase 21: o que validar
+
+- **21.1 Agendador genérico:** cadastre tarefas `once`, `interval` e `cron` em `/v1/scheduler/tasks`, teste pausa/retomada em `/pause` e `/resume`, dispare `/v1/scheduler/tick` e confirme que ações fora do nível de autonomia (nível 3, grupo nível 2 desligado, origem `external` ou autonomia parada) geram propostas em vez de execução direta; valide também a presença de `scheduler.json` no backup ZIP.
+
 ## Autonomia por nível: o que validar
 
 Use um perfil **de teste**. Veja [Autonomia por nível](AUTONOMY.md).
