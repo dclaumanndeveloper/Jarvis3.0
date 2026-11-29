@@ -10,7 +10,9 @@ ou altera configurações sozinha).
 Em **Tarefas → Agentes revisados de vários passos**:
 
 - **Plano completo visível antes de começar:** o plano declara título, objetivo,
-  modo (`research_multihop`, `project_workflow` ou `code_review`), teto de etapas
+  modo (`research_multihop`, `project_workflow`, `code_review` ou os 5 perfis
+  prontos da Fase 21.3: `inbox_triage`, `meeting_prep`, `code_reviewer`,
+  `fact_checker` e `data_analyst`), teto de etapas
   (1 a 6), teto de tempo (5 a 60 minutos) e a lista ordenada de etapas permitidas.
 - **Confirmação individual por etapa:** criar a sessão apenas persiste as etapas
   como pendentes (`reviewed-agents.json`, incluído no backup ZIP por projeto).
@@ -70,3 +72,19 @@ Em **Sistema → Aprendizado proposto e seleção revisada de plugins**:
   exibem aviso externo e texto exato enviado; erro pós-envio vira `uncertain`
   sem repetição. Executar exige nova revisão e clique separado
   (`execute_plugin_call`) conferindo novamente o hash SHA-256 e as permissões.
+
+## 4. Perfis prontos de agentes (Fase 21.3)
+
+O módulo [agent_templates.py](../packages/core/src/jarvis_core/agent_templates.py)
+oferece cinco perfis prontos compatíveis com `ReviewedAgents.prepare("create_session", ...)`
+e expostos em `GET /v1/agents/templates` e `POST /v1/agents/templates/plan`:
+
+- `inbox_triage` (Triagem de caixa de entrada)
+- `meeting_prep` (Preparação de reunião)
+- `code_reviewer` (Revisor de código)
+- `fact_checker` (Checador de fatos)
+- `data_analyst` (Analista de dados)
+
+Cada perfil mascara segredos (`mask_secrets`), sinaliza injeção de prompt em contexto
+externo (`inspect_untrusted_text`), gera plano visível (`requires_confirmation: true`)
+e mantém cada criação de sessão e cada etapa dependentes de confirmação individual.
