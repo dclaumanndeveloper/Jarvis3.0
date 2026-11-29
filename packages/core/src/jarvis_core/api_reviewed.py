@@ -158,6 +158,14 @@ REVIEWED = (
         "Revisão de documentos indisponível ou expirada.",
         default_action="add_folder",
     ),
+    ReviewedRoutes(
+        "deep_research",
+        "_deep_research",
+        "Revisões de pesquisa profunda descartadas. Nenhum relatório foi consolidado.",
+        "Pesquisa profunda local revisada",
+        "Revisão de pesquisa profunda indisponível ou expirada.",
+        default_action="research",
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 
