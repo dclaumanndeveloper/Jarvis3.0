@@ -34,3 +34,11 @@ oferece os 4 operadores (`news_digest`, `system_monitor`, `knowledge_curator`,
   `POST /v1/agents/operators/parse-toml`.
 - Recusa qualquer manifesto TOML com `proposal_only = false`; toda execução
   produz apenas proposta revisável (`auto_executed: false`).
+
+## 23.4 Workflows em grafo (DAG revisado)
+
+O módulo [dag_workflows.py](../packages/core/src/jarvis_core/dag_workflows.py)
+(`/v1/workflows/dag*`) valida o grafo inteiro (até 20 nós), bloqueia ciclos por
+ordenação topológica de Kahn, exige revisão de uso único antes da execução,
+interrompe na primeira falha sem repetição silenciosa e inclui `dag-workflows.json`
+no backup ZIP.
