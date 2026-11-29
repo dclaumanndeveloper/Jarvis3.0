@@ -112,6 +112,7 @@ Em 19/11/2026 o inventário foi conferido contra o código do 3.0 e contra a est
 - **Atualização em 29/11/2026 (Fase 22.5a):** base compartilhada de canais (`messaging_channel.py`) e canal Discord restrito ao snowflake do dono (`discord_channel.py`, `/v1/channels/discord*`) com guarda SSRF e autonomia; validado offline no Windows.
 - **Atualização em 29/11/2026 (Fase 22.5b):** canal Slack restrito ao usuário dono (`slack_channel.py`, `/v1/channels/slack*`, guarda SSRF em `slack.com/api/`); validado offline no Windows.
 - **Atualização em 29/11/2026 (Fase 22.5c):** canal Signal restrito ao telefone E.164 do dono (`signal_channel.py`, `/v1/channels/signal*`, ponte local em loopback); validado offline no Windows.
+- **Atualização em 29/11/2026 (Fase 22.5d):** canal Matrix restrito ao MXID do dono (`matrix_channel.py`, `/v1/channels/matrix*`, guarda SSRF no homeserver HTTPS); validado offline no Windows.
 - **Fora do alcance desta validação:** execução Playwright em Chromium real, modelos locais/cloud reais, OAuth/bots reais, microfone/hardware Windows e CI no GitHub Actions (runner remoto aguardando execução nos PRs das branches empilhadas, Fase 14). O [roteiro de validação](VALIDATION.md) diz o que só pode ser conferido no computador do usuário. Nenhuma linha é **Migrada** além de Notas, Backup e Aprovação/recibos locais, e nenhuma deve ser lida como paridade integral.
 
 ## Invariantes que toda nova migração deve preservar
