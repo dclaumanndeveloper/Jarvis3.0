@@ -222,6 +222,7 @@ interface nativa:
 ## Fase 19: o que validar
 
 - **19.1 Motor incremental de conectores:** cadastre um conector revisado via `/v1/connectors/preview`, sincronize múltiplas páginas simulando queda na segunda página e confira retomada sem duplicatas, mascaramento, inclusão no backup ZIP e limpeza total ao remover o conector.
+- **19.2 Gmail / IMAP:** valide em conta de teste apenas com `gmail.readonly` ou IMAPS (porta 993), confirme recusa de hosts internos/porta 143 e confira resumo + alerta de injection em `POST /v1/connectors/gmail/summary`.
 
 ## Autonomia por nível: o que validar
 
