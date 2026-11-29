@@ -54,3 +54,14 @@ e resumo de sessões longas, preservando todos os invariantes do [AGENTS.md](../
   faixa 64–4096, padrão 1024), marca todos os itens com `untrusted_content: true` e expõe sinais
   de `prompt_injection`. Turnos em `/v1/turns` sem `context_id` confirmado nunca injetam contexto
   automaticamente.
+
+## 18.5 Extração revisada de fatos das conversas (`fact_extraction`)
+
+- **Módulo e armazenamento:** `packages/core/src/jarvis_core/fact_extraction.py` (`FactExtractor`),
+  arquivo `fact-extraction.json` no workspace do projeto (incluído em `LocalBackupService`), rota
+  revisada `/v1/fact_extraction` e consultas somente leitura `GET /v1/facts` e
+  `POST /v1/facts/candidates`.
+- **Regras e proteção:** analisa apenas mensagens do usuário (`role == "user"`), exige citação
+  literal presente na fala original, descarta candidatos com segredos/PII via `secret_scanner` e
+  mantém hashes rejeitados (`<= 1000`) para nunca repropor o mesmo fato após rejeição. Limite de
+  500 fatos aceitos; aceitar, rejeitar e remover exigem revisão e confirmação.

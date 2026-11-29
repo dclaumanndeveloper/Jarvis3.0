@@ -115,7 +115,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, browser=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, legacy_import=None, documents=None, deep_research=None, autonomy=None, rate_limits=None, feedback_workspace: Path | None = None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, browser=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, legacy_import=None, documents=None, deep_research=None, fact_extractor=None, autonomy=None, rate_limits=None, feedback_workspace: Path | None = None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -168,6 +168,7 @@ class LocalApiServer:
         self._legacy_import = legacy_import
         self._documents = documents
         self._deep_research = deep_research
+        self._fact_extractor = fact_extractor
         self._autonomy = autonomy
         self._rate_limits = rate_limits
         self._feedback_workspace = feedback_workspace
@@ -567,6 +568,10 @@ class LocalApiServer:
                     if outer._rate_limits is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "rate_limits_unavailable"})
                     return self._json(HTTPStatus.OK, outer._rate_limits.snapshot())
+                if route.path == "/v1/facts":
+                    if outer._fact_extractor is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "fact_extraction_unavailable"})
+                    return self._json(HTTPStatus.OK, outer._fact_extractor.status())
                 if route.path == "/v1/feedback":
                     ws = outer._feedback_dir()
                     if ws is None:
@@ -983,6 +988,17 @@ class LocalApiServer:
                     return self._create_context_proposal()
                 if route.path == "/v1/memory/suggestions":
                     return self._suggest_memory_context()
+                if route.path == "/v1/facts/candidates":
+                    if outer._fact_extractor is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "fact_extraction_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    raw_limit = payload.get("limit", 100) if isinstance(payload, dict) else 100
+                    if isinstance(raw_limit, bool) or not isinstance(raw_limit, int) or not 1 <= raw_limit <= 200:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_limit"})
+                    candidates = outer._fact_extractor.extract_candidates(outer._runtime.recent_messages(raw_limit))
+                    return self._json(HTTPStatus.OK, {"candidates": candidates})
                 if route.path == "/v1/memory-exclusion-proposals":
                     return self._create_memory_exclusion_proposal()
                 if route.path == "/v1/memory/settings":

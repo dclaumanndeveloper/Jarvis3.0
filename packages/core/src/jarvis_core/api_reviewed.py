@@ -166,6 +166,14 @@ REVIEWED = (
         "Revisão de pesquisa profunda indisponível ou expirada.",
         default_action="research",
     ),
+    ReviewedRoutes(
+        "fact_extraction",
+        "_fact_extractor",
+        "Revisões de fatos extraídos descartadas. Nenhum fato foi gravado ou rejeitado.",
+        "Fato extraído revisado",
+        "Revisão de fato extraído indisponível ou expirada.",
+        default_action="accept",
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 
