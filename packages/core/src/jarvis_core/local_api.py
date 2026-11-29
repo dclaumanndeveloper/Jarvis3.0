@@ -214,6 +214,7 @@ class LocalApiServer:
         self._react_loop = None
         self._codeact = None
         self._dag_workflows = None
+        self._hybrid_agents = None
 
     @property
     def token(self) -> str:
@@ -397,6 +398,12 @@ class LocalApiServer:
             from .dag_workflows import DagWorkflowEngine
             self._dag_workflows = DagWorkflowEngine(self._backups.data_dir)
         return self._dag_workflows
+
+    def _hybrid_agents_service(self):
+        if self._hybrid_agents is None:
+            from .hybrid_agents import HybridAgentOrchestrator
+            self._hybrid_agents = HybridAgentOrchestrator()
+        return self._hybrid_agents
 
     def start(self) -> None:
         if self._server is not None:
@@ -2014,6 +2021,41 @@ class LocalApiServer:
                         )
                     except (ValueError, DagWorkflowError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_dag", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/hybrid/preview":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_hybrid_agent"})
+                    from .hybrid_agents import HybridAgentError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            outer._hybrid_agents_service().prepare_cloud_assist(
+                                payload.get("local_draft", ""),
+                                question=payload.get("question", ""),
+                                cloud_profile_id=payload.get("cloud_profile_id", ""),
+                            ),
+                        )
+                    except (ValueError, HybridAgentError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_hybrid_agent", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/hybrid/confirm":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_hybrid_agent"})
+                    from .hybrid_agents import HybridAgentError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            outer._hybrid_agents_service().confirm_cloud_assist(
+                                payload.get("request_id", ""),
+                                payload.get("payload_hash", ""),
+                            ),
+                        )
+                    except (ValueError, HybridAgentError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_hybrid_agent", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
