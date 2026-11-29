@@ -103,7 +103,7 @@ mensagem, já que o canal é entrada não confiável.
 | ReAct e CodeAct | Laço pensamento-ação-observação; agente que escreve e roda Python | Parcial: Modo Desenvolvedor roda comandos revisados numa cópia Git | M |
 | Agente proativo e monitor contínuo | Roda de madrugada ou continuamente e age com base no comportamento aprendido | Parcial: política proativa que só propõe | Só sem revisão; adaptar como "propostas agendadas" (M) |
 | Operadores autônomos | Manifestos TOML prontos: resumo de notícias, monitor do sistema, curador de conhecimento, pesquisador | Não | M |
-| Modelos de agentes | Perfis prontos: triagem de caixa de entrada, preparação de reunião, revisor de código, checador de fatos, analista de dados | Não | P cada |
+| Modelos de agentes | Perfis prontos: triagem de caixa de entrada, preparação de reunião, revisor de código, checador de fatos, analista de dados | Parcial: [agent_templates.py](../packages/core/src/jarvis_core/agent_templates.py) + [reviewed_agents.py](../packages/core/src/jarvis_core/reviewed_agents.py) expõem os 5 perfis em `/v1/agents/templates*` com plano visível, sanitização e confirmação individual por etapa | P cada |
 | Workflows em grafo | Motor de DAG que encadeia agentes e ferramentas | Parcial: rotinas de 2 a 8 comandos e planos MCP lineares | M |
 | Agentes híbridos local + nuvem | Minions, Conductor, Advisors: modelo local faz o grosso e a nuvem só ajuda | Parcial: composição revisada em 2 etapas e sugestão de rota | M |
 | Delegar a agentes de código | Ponte para Claude Agent SDK, OpenCode e OpenHands | Não | M |
