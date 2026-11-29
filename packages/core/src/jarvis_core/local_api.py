@@ -217,6 +217,7 @@ class LocalApiServer:
         self._hybrid_agents = None
         self._code_bridge = None
         self._skills_catalog = None
+        self._http_sql_tools = None
 
     @property
     def token(self) -> str:
@@ -422,6 +423,12 @@ class LocalApiServer:
             from .skills_catalog import SkillsCatalogService
             self._skills_catalog = SkillsCatalogService(self._backups.data_dir)
         return self._skills_catalog
+
+    def _http_sql_tools_service(self):
+        if self._http_sql_tools is None:
+            from .http_sql_tools import HttpSqlToolService
+            self._http_sql_tools = HttpSqlToolService()
+        return self._http_sql_tools
 
     def start(self) -> None:
         if self._server is not None:
@@ -2261,6 +2268,89 @@ class LocalApiServer:
                         )
                     except (ValueError, SkillsCatalogError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_benchmark", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/http/request":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_http_request"})
+                    from .http_sql_tools import HttpSqlToolError, http_readonly_request
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            http_readonly_request(
+                                payload.get("url", ""),
+                                method=payload.get("method", "GET"),
+                                headers=payload.get("headers"),
+                                timeout_s=payload.get("timeout_s", 10.0),
+                            ),
+                        )
+                    except (ValueError, HttpSqlToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_http_request", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/http/prepare":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_http_request"})
+                    from .http_sql_tools import HttpSqlToolError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    service = outer._http_sql_tools_service()
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.prepare_http_mutation(
+                                pid,
+                                url=payload.get("url", ""),
+                                method=payload.get("method", ""),
+                                headers=payload.get("headers"),
+                                body=payload.get("body", ""),
+                                timeout_s=payload.get("timeout_s", 10.0),
+                            ),
+                        )
+                    except (ValueError, HttpSqlToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_http_request", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/http/confirm":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_http_request"})
+                    from .http_sql_tools import HttpSqlToolError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    service = outer._http_sql_tools_service()
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.confirm_http_mutation(pid, payload.get("confirmation_token", "")),
+                        )
+                    except (ValueError, HttpSqlToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_http_request", "message": str(exc)[:300]})
+                if route.path == "/v1/tools/sql/query":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_sql_query"})
+                    from .http_sql_tools import HttpSqlToolError, query_postgres, query_sqlite
+                    engine = str(payload.get("engine") or "sqlite").strip().lower()
+                    sql = payload.get("sql", "")
+                    max_rows = payload.get("max_rows", 50)
+                    try:
+                        if engine == "sqlite":
+                            if outer._backups is None:
+                                return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "sqlite_unavailable"})
+                            rel = str(payload.get("db_path") or "memory.sqlite3")
+                            root = outer._backups.data_dir.resolve()
+                            target = (root / rel).resolve()
+                            if not target.is_relative_to(root):
+                                raise HttpSqlToolError("Banco SQLite fora do workspace ativo.")
+                            return self._json(HTTPStatus.OK, query_sqlite(target, sql, max_rows=max_rows))
+                        if engine in {"postgresql", "postgres"}:
+                            return self._json(HTTPStatus.OK, query_postgres(payload.get("dsn", ""), sql, max_rows=max_rows))
+                        raise HttpSqlToolError("Motor SQL inválido; use sqlite ou postgresql.")
+                    except (ValueError, HttpSqlToolError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_sql_query", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
@@ -2292,6 +2382,8 @@ class LocalApiServer:
                         outer._browser.end()  # cookies and pages never cross projects
                     if outer._skills_catalog is not None:
                         outer._skills_catalog.reset_pending()
+                    if outer._http_sql_tools is not None:
+                        outer._http_sql_tools.reset_pending()
                     for identifier, request in list(outer._note_requests.items()):
                         if request.proposal.capability in {"meetings", "ai_providers", "planner", "browser"}:
                             outer._note_requests.pop(identifier)
