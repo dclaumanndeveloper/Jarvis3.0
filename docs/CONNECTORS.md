@@ -91,3 +91,11 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
   e `POST /v1/connectors/work/items`.
 - **Segurança:** Dropbox exige `allowed_prefixes` explícito, nomes não secretos e `<= 20 MiB`;
   notificações do GitHub aceitam apenas `notifications`/`read:user` e URLs em `api.github.com/`.
+
+## 20.5 Clima, RSS/Atom e Hacker News (`feeds_connector`)
+
+- **Módulo e rota:** `packages/core/src/jarvis_core/feeds_connector.py` (`parse_rss_or_atom`,
+  `normalize_weather_snapshot`, `normalize_hn_items`, `sync_feeds`, `briefing_feed_digest`) e
+  `GET /v1/connectors/feeds/digest`.
+- **Segurança:** valida URLs via `ssrf_guard`, bloqueia DTD/ENTITY em XML RSS/Atom, remove tags
+  HTML/scripts e marca todos os itens com `untrusted_content: true` e alertas de injection.

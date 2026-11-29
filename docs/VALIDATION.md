@@ -233,6 +233,7 @@ interface nativa:
 - **20.2 Notion:** autorize apenas IDs específicos em `allowed_page_ids`/`allowed_database_ids`, confirme recusa a URLs fora de `api.notion.com/v1/` e confira `POST /v1/connectors/notion/pages`.
 - **20.3 Apple Notes (exportação local):** importe uma pasta ou `.zip` exportado em `POST /v1/connectors/apple-notes/import`, verificando remoção de `<script>`/HTML e bloqueio de arquivos `.env` ou traversal `..`.
 - **20.4 Granola, Dropbox e notificações GitHub:** verifique recusa sem `allowed_prefixes` no Dropbox e sem escopo `notifications` no GitHub, e confira `POST /v1/connectors/work/items`.
+- **20.5 Clima, RSS e Hacker News:** sincronize feeds configurados e consulte `GET /v1/connectors/feeds/digest`, confirmando bloqueio de XML DTD/IPs privados e alertas de `prompt_injection`.
 
 ## Autonomia por nível: o que validar
 
