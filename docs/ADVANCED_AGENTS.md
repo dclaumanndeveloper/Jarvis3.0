@@ -15,3 +15,11 @@ expõe sessões multi-turno limitadas a 10 turnos e catálogo fechado (`DEFAULT_
 - `POST /v1/agents/orchestrator/confirm`: consome o token, executa o executor
   registrado e grava o turno em `tool-orchestrator.json` (incluído no backup ZIP).
 - `GET /v1/agents/orchestrator`: lista catálogo, sessões e limites.
+
+## 23.2 ReAct e CodeAct no Windows Sandbox
+
+O módulo [react_codeact.py](../packages/core/src/jarvis_core/react_codeact.py)
+implementa:
+
+- `ReactLoop` (`POST /v1/agents/react/step`): laço `pensamento → proposta → confirmação → observação` limitado a 8 iterações.
+- `CodeActSandbox` (`POST /v1/agents/codeact/preview` e `/confirm`): gera `.wsb` sem rede e sem clipboard e executa Python somente via Windows Sandbox descartável (nunca diretamente no host).
