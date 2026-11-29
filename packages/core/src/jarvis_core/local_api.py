@@ -945,6 +945,59 @@ class LocalApiServer:
                         )
                     except (ValueError, DocumentIndexError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_search", "message": str(exc)[:300]})
+                if route.path == "/v1/knowledge/sql":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_sql_query"})
+                    target_name = str(payload.get("target") or "documents")
+                    if target_name == "documents":
+                        if outer._documents is None:
+                            return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "documents_unavailable"})
+                        db_target = outer._documents.db_path
+                    elif target_name == "memory":
+                        if outer._memory is None:
+                            return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "memory_unavailable"})
+                        db_target = outer._memory.path
+                    else:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_sql_target"})
+                    from .knowledge_query import KnowledgeQueryError, run_readonly_sql
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            run_readonly_sql(
+                                db_target,
+                                payload.get("sql", ""),
+                                max_rows=payload.get("max_rows", 50),
+                            ),
+                        )
+                    except (ValueError, KnowledgeQueryError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_sql_query", "message": str(exc)[:300]})
+                if route.path == "/v1/knowledge/scan":
+                    if outer._documents is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "documents_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_semantic_scan"})
+                    from .knowledge_query import KnowledgeQueryError, semantic_scan_chunks
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            semantic_scan_chunks(
+                                outer._documents,
+                                payload.get("query", ""),
+                                ai_providers=outer._ai_providers,
+                                semantic=outer._semantic,
+                                profile_id=payload.get("profile_id"),
+                                use_dense=bool(payload.get("use_dense", False)),
+                                max_chunks=payload.get("max_chunks", 20),
+                            ),
+                        )
+                    except (ValueError, KnowledgeQueryError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_semantic_scan", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:

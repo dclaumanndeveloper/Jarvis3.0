@@ -61,7 +61,7 @@ As áreas estão em ordem de prioridade; dentro de cada uma, as linhas também.
 | Injeção automática de contexto | Busca os trechos mais relevantes e coloca no prompt a cada turno, com limite de tokens | Parcial por desenho: [context_suggestions.py](../packages/core/src/jarvis_core/context_suggestions.py) ranqueia memória e `DocumentIndex` com teto de tokens em `POST /v1/memory/suggestions`, exigindo aprovação via `/v1/context-proposals` | P |
 | Extração automática de fatos | LLM extrai fatos duráveis de cada turno para a memória | Parcial: [fact_extraction.py](../packages/core/src/jarvis_core/fact_extraction.py) extrai candidatos com citação literal de falas do usuário e persiste aceitos/rejeitados sob revisão e confirmação | M |
 | Perfil persistente do usuário | Ferramenta que lê e edita `USER.md` | Parcial: [Identidade](IDENTITY.md) editável + [user_profile.py](../packages/core/src/jarvis_core/user_profile.py) em `user-profile.json` com `combined_preface`, bloqueio de segredos e painel em **Sistema** | P |
-| Consulta SQL e "grep semântico" | SQL somente leitura sobre a base de conhecimento e varredura de trechos por LLM | Não | P |
+| Consulta SQL e "grep semântico" | SQL somente leitura sobre a base de conhecimento e varredura de trechos por LLM | Parcial: [knowledge_query.py](../packages/core/src/jarvis_core/knowledge_query.py) oferece SQL `SELECT` somente leitura (`?mode=ro` + `set_authorizer`, `<= 100` linhas) e varredura local limitada de trechos (`<= 20`, sem nuvem) em `/v1/knowledge/sql` e `/v1/knowledge/scan` | P |
 | Compressão de sessão | Resume conversas longas para caber no contexto | Não | P |
 
 ### 2. Fontes de dados pessoais (conectores)
