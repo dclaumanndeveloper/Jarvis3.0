@@ -211,6 +211,7 @@ interface nativa:
 ## Fase 18: o que validar
 
 - **18.1 Memória de documentos (ingestão de pastas):** abra **Memória → Memória de documentos**, informe uma pasta local real com Markdown/código/PDF/DOCX, revise a prévia (conferindo que `.env`/binários foram pulados) e confirme; altere um arquivo, use **Reindexar por hash** e depois teste **Remover** confirmando que os arquivos no disco permanecem intactos.
+- **18.2 Busca híbrida BM25 + embeddings locais:** com Ollama ou `llama.cpp` local de embeddings ativo, consulte `/v1/documents/search` com `use_dense: true` comparando pesos RRF e confirme a recusa ao informar um perfil cloud.
 
 ## Autonomia por nível: o que validar
 

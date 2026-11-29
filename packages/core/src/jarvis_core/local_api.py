@@ -907,6 +907,28 @@ class LocalApiServer:
                         )
                     except FeedbackError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_feedback", "message": str(exc)[:200]})
+                if route.path == "/v1/documents/search":
+                    if outer._documents is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "documents_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .hybrid_search import DocumentIndexError, HybridSearch
+                    searcher = HybridSearch(outer._documents, memory=outer._memory, semantic=outer._semantic)
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            searcher.search(
+                                str(payload.get("query") or ""),
+                                limit=payload.get("limit", 10),
+                                bm25_weight=payload.get("bm25_weight", 0.5),
+                                dense_weight=payload.get("dense_weight", 0.5),
+                                use_dense=bool(payload.get("use_dense", False)),
+                                profile_id=payload.get("profile_id"),
+                            ),
+                        )
+                    except (ValueError, DocumentIndexError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_search", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
