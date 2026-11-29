@@ -32,3 +32,12 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
 - **Segurança:** aceita exclusivamente `gmail.readonly` (recusa `gmail.send`/`gmail.modify`) e
   exige IMAPS porta `993` validada pela guarda SSRF (`ssrf_guard`). E-mails MIME passam por
   `secret_scanner` e `prompt_injection` antes de gravar no `ConnectorSyncEngine`.
+
+## 19.3 E-mail do Outlook / Microsoft 365 somente leitura (`outlook_mail_connector`)
+
+- **Módulo e rota:** `packages/core/src/jarvis_core/outlook_mail_connector.py`
+  (`validate_outlook_scopes`, `validate_graph_url`, `normalize_graph_message`,
+  `sync_outlook_delta`, `summarize_outlook_inbox`) e `POST /v1/connectors/outlook/summary`.
+- **Segurança:** aceita apenas escopo `Mail.Read` (recusa `Mail.Send`/`Mail.ReadWrite`), restringe
+  chamadas a `https://graph.microsoft.com/v1.0/...` via `ssrf_guard` e usa cursores
+  `@odata.nextLink`/`@odata.deltaLink` no `ConnectorSyncEngine`.
