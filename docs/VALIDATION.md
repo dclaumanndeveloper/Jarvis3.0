@@ -240,6 +240,7 @@ interface nativa:
 ## Fase 21: o que validar
 
 - **21.1 Agendador genérico:** cadastre tarefas `once`, `interval` e `cron` em `/v1/scheduler/tasks`, teste pausa/retomada em `/pause` e `/resume`, dispare `/v1/scheduler/tick` e confirme que ações fora do nível de autonomia (nível 3, grupo nível 2 desligado, origem `external` ou autonomia parada) geram propostas em vez de execução direta; valide também a presença de `scheduler.json` no backup ZIP.
+- **21.2 Briefing matinal com áudio:** dispare `POST /v1/briefing/morning/generate` sem conectores e com um subconjunto (ex.: clima + notícias ou e-mail + saúde), confira histórico em `GET /v1/briefing/morning`, valide a geração de áudio `.wav` com Piper local configurado (`JARVIS_PIPER_CLI`/`JARVIS_PIPER_MODEL`) e fallback sem Piper.
 
 ## Autonomia por nível: o que validar
 

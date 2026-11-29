@@ -270,6 +270,17 @@ class LocalApiServer:
         from .scheduler import GenericScheduler
         return GenericScheduler(self._backups.data_dir, autonomy=self._autonomy)
 
+    def _morning_briefing_service(self):
+        if self._backups is None:
+            return None
+        from .morning_briefing import MorningBriefingService
+        return MorningBriefingService(
+            self._backups.data_dir,
+            connectors=self._connectors,
+            agenda=self._agenda,
+            calendars=self._calendars,
+        )
+
     def start(self) -> None:
         if self._server is not None:
             raise LocalApiError("API local já está iniciada.")
@@ -728,6 +739,20 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.snapshot())
                     except SchedulerError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_scheduler", "message": str(exc)[:300]})
+                if route.path == "/v1/briefing/morning":
+                    service = outer._morning_briefing_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "briefing_unavailable"})
+                    from .morning_briefing import MorningBriefingError
+                    query_params = parse_qs(route.query)
+                    try:
+                        raw_lim = int(query_params.get("limit", ["20"])[0])
+                        return self._json(
+                            HTTPStatus.OK,
+                            {"latest": service.latest(), "history": service.history(limit=raw_lim)},
+                        )
+                    except (ValueError, MorningBriefingError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_briefing", "message": str(exc)[:300]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -1353,6 +1378,25 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, {"outcomes": service.run_due(now=now_val)})
                     except (ValueError, SchedulerError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_scheduler_tick", "message": str(exc)[:300]})
+                if route.path == "/v1/briefing/morning/generate":
+                    service = outer._morning_briefing_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "briefing_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_briefing"})
+                    from .morning_briefing import MorningBriefingError
+                    try:
+                        entry = service.generate(
+                            zone=payload.get("zone", "UTC"),
+                            sources=payload.get("sources"),
+                            synthesize_audio=bool(payload.get("synthesize_audio", False)),
+                        )
+                        return self._json(HTTPStatus.CREATED, entry)
+                    except (ValueError, MorningBriefingError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_briefing", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
