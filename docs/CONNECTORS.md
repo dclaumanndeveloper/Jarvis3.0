@@ -108,3 +108,13 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
 - **Segurança:** aceita apenas escopos de leitura (`user-read-recently-played`,
   `user-read-currently-playing`, `user-read-playback-state`) e URLs oficiais
   `api.spotify.com/v1/` ou `api.music.apple.com/v1/` sem controle de reprodução.
+
+## 20.7 Oura e Strava somente leitura (`health_connectors`)
+
+- **Módulo e rota:** `packages/core/src/jarvis_core/health_connectors.py`
+  (`sync_oura_metrics`, `sync_strava_activities`, `combined_health_overview`) e
+  `GET /v1/connectors/health/overview`.
+- **Segurança e separação:** aceita apenas escopos de leitura do Oura (`daily`/`sleep`/
+  `readiness`/`workout`) e do Strava (`read`/`activity:read`), restringe URLs a
+  `api.ouraring.com/v2/` e `www.strava.com/api/v3/` e lista métricas externas lado a lado com
+  os treinos locais (`auto_merged: false`) sem gravar nos arquivos locais de saúde.
