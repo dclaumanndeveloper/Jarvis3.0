@@ -115,7 +115,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, browser=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, legacy_import=None, documents=None, deep_research=None, fact_extractor=None, autonomy=None, rate_limits=None, feedback_workspace: Path | None = None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, browser=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, legacy_import=None, documents=None, deep_research=None, fact_extractor=None, user_profile=None, autonomy=None, rate_limits=None, feedback_workspace: Path | None = None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -169,6 +169,7 @@ class LocalApiServer:
         self._documents = documents
         self._deep_research = deep_research
         self._fact_extractor = fact_extractor
+        self._user_profile = user_profile
         self._autonomy = autonomy
         self._rate_limits = rate_limits
         self._feedback_workspace = feedback_workspace
@@ -572,6 +573,15 @@ class LocalApiServer:
                     if outer._fact_extractor is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "fact_extraction_unavailable"})
                     return self._json(HTTPStatus.OK, outer._fact_extractor.status())
+                if route.path == "/v1/user-profile":
+                    if outer._user_profile is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "user_profile_unavailable"})
+                    snap = outer._user_profile.status()
+                    if outer._identity is not None:
+                        from .identity import preface as identity_preface
+                        ident_text = identity_preface(outer._identity.status()["identity"])
+                        snap["combined_preface"] = outer._user_profile.combined_preface(ident_text)
+                    return self._json(HTTPStatus.OK, snap)
                 if route.path == "/v1/feedback":
                     ws = outer._feedback_dir()
                     if ws is None:

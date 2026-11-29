@@ -43,6 +43,7 @@ import { OpenInWindow, panelView } from "./PanelWindows";
 import { ModelInstaller } from "./ModelInstaller";
 import { AppUpdatePanel } from "./AppUpdate";
 import { IdentityPanel } from "./Identity";
+import { UserProfilePanel } from "./UserProfilePanel";
 import { GGUFModelsPanel } from "./GGUFModels";
 import { LlamaServerPanel } from "./LlamaServer";
 import { ScreenTimePanel } from "./ScreenTime";
@@ -509,6 +510,7 @@ export function App() {
       {activeView === "system" && <Autonomy />}
       {activeView === "system" && <Profiles />}
       {activeView === "system" && <details><summary>Identidade do Jarvis — nome, tom, valores e limites</summary><IdentityPanel /></details>}
+      {activeView === "system" && activeProjectId && <details><summary>Perfil do usuário — preferências de trabalho ligadas à Identidade</summary><UserProfilePanel key={`user-profile-${activeProjectId}`} /></details>}
       {activeView === "system" && activeProjectId && <details><summary>Importar do Jarvis 2.0 — fatos, projetos, reuniões, agenda e treinos, com revisão</summary><LegacyImport key={`legacy-${activeProjectId}`} /></details>}
       {activeView === "system" && <details><summary>Instalador de modelos — todos os modelos e como instalar cada um</summary><ModelInstaller /></details>}
       {activeView === "system" && <details><summary>Atualização do aplicativo — instalador assinado, com revisão</summary><AppUpdatePanel /></details>}
