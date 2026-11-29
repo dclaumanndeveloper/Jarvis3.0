@@ -205,6 +205,7 @@ class LocalApiServer:
         self._context_requests: dict[str, _ContextRequest] = {}
         self._confirmed_contexts: dict[str, str] = {}
         self._memory_exclusion_requests: dict[str, _MemoryExclusionRequest] = {}
+        self._always_on = None
 
     @property
     def token(self) -> str:
@@ -280,6 +281,14 @@ class LocalApiServer:
             agenda=self._agenda,
             calendars=self._calendars,
         )
+
+    def _always_on_service(self):
+        if self._backups is None:
+            return None
+        if self._always_on is None:
+            from .always_on_service import AlwaysOnService
+            self._always_on = AlwaysOnService(self._backups.data_dir, autonomy=self._autonomy)
+        return self._always_on
 
     def start(self) -> None:
         if self._server is not None:
@@ -756,6 +765,15 @@ class LocalApiServer:
                 if route.path == "/v1/agents/templates":
                     from .agent_templates import list_templates
                     return self._json(HTTPStatus.OK, {"templates": list_templates()})
+                if route.path == "/v1/service/always-on":
+                    service = outer._always_on_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "always_on_unavailable"})
+                    from .always_on_service import AlwaysOnServiceError
+                    try:
+                        return self._json(HTTPStatus.OK, service.status())
+                    except AlwaysOnServiceError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_always_on", "message": str(exc)[:300]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -1416,6 +1434,50 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, plan)
                     except (ValueError, AgentTemplateError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_agent_template", "message": str(exc)[:300]})
+                if route.path == "/v1/service/always-on/preview":
+                    service = outer._always_on_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "always_on_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_always_on"})
+                    from .always_on_service import AlwaysOnServiceError
+                    try:
+                        return self._json(HTTPStatus.OK, service.prepare(payload.get("action", ""), payload))
+                    except (ValueError, AlwaysOnServiceError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_always_on", "message": str(exc)[:300]})
+                if route.path == "/v1/service/always-on/confirm":
+                    service = outer._always_on_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "always_on_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_always_on"})
+                    from .always_on_service import AlwaysOnServiceError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.confirm(payload.get("request_id", ""), payload.get("payload_hash", "")),
+                        )
+                    except (ValueError, AlwaysOnServiceError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_always_on", "message": str(exc)[:300]})
+                if route.path == "/v1/service/always-on/stop":
+                    service = outer._always_on_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "always_on_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .always_on_service import AlwaysOnServiceError
+                    try:
+                        reason = payload.get("reason", "user_stop") if isinstance(payload, dict) else "user_stop"
+                        return self._json(HTTPStatus.OK, service.stop_all(reason))
+                    except (ValueError, AlwaysOnServiceError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_always_on", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
