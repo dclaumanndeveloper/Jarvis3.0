@@ -352,6 +352,9 @@ class LocalApiServer:
         elif name == "signal":
             from .signal_channel import SignalChannel
             factory = SignalChannel
+        elif name == "matrix":
+            from .matrix_channel import MatrixChannel
+            factory = MatrixChannel
         if factory is None:
             return None
         svc = factory(self._backups.data_dir, autonomy=self._autonomy, responder=responder)
