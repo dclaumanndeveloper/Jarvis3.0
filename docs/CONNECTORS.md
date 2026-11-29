@@ -75,3 +75,11 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
   `POST /v1/connectors/notion/pages`.
 - **Segurança:** restringe chamadas a `https://api.notion.com/v1/...` via `ssrf_guard`, exige lista
   explícita de `allowed_page_ids` ou `allowed_database_ids`, mascara segredos e sinaliza injeções.
+
+## 20.3 Apple Notes via exportação local (`apple_notes_connector`)
+
+- **Módulo e rota:** `packages/core/src/jarvis_core/apple_notes_connector.py`
+  (`sync_apple_notes_export`) e `POST /v1/connectors/apple-notes/import`.
+- **Segurança:** aceita pasta ou pacote `.zip`/`.json`/`.html`/`.txt`/`.md` local (compatível com
+  Windows), bloqueia symlinks, path traversal `..` em ZIP, arquivos secretos e teto descomprimido
+  de 16 MiB.

@@ -1169,6 +1169,27 @@ class LocalApiServer:
                         )
                     except (ValueError, NotionConnectorError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_notion_query", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/apple-notes/import":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_apple_notes_import"})
+                    from .apple_notes_connector import AppleNotesConnectorError, sync_apple_notes_export
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            sync_apple_notes_export(
+                                outer._connectors,
+                                str(payload.get("connector_id") or ""),
+                                payload.get("export_path", ""),
+                                max_notes=payload.get("max_notes", 500),
+                            ),
+                        )
+                    except (ValueError, AppleNotesConnectorError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_apple_notes_import", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
