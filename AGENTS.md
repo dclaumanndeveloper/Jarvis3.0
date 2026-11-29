@@ -68,15 +68,23 @@ se impedirem uma verificação, registre a limitação, não invente aprovação
   quando houver proibição explícita do usuário.
 - Relate exatamente comando, plataforma, escopo e resultados. `compileall` não é
   execução funcional; TypeScript/Vite não valida Rust; cargo check não valida GUI.
-- CI Linux/Windows e `Agentic gate` precisam passar antes de merge. Não ignore
-  falha, não use bypass administrativo e não reduza gates para produzir verde.
+- CI Linux/Windows e `Agentic gate` precisam passar antes de merge como regra
+  geral; não use bypass administrativo (`--admin`) nem reduza gates para produzir
+  verde. **Exceção autorizada pelo usuário:** quando o GitHub Actions não iniciar
+  por limite de cota/cobrança da conta (sem falha de código) e o ruleset permitir
+  merge padrão, o agente pode fazer o merge direto usando `--match-head-commit`
+  após executar `scripts/dev.py check` e testes locais em todos os escopos
+  disponíveis, registrando explicitamente a ausência da CI remota sem declará-la
+  verde.
 - Registre e resolva comentários de revisão antes de merge. Não exija aprovação
   de outra conta quando o usuário autorizou merge pelos agentes.
 - Execute `python scripts/merge_readiness.py NUMERO_DO_PR` imediatamente antes
-  do merge e use `--match-head-commit` com o SHA verificado. O script apenas lê;
-  não substitui o ruleset do GitHub nem concede autorização de merge.
+  do merge (salvo na exceção acima por limite do GitHub Actions) e use
+  `--match-head-commit` com o SHA verificado. O script apenas lê; não substitui
+  o ruleset do GitHub nem concede autorização de merge.
 - Após merge, acompanhe a CI de main no SHA mergeado até sucesso antes de declarar
-  a entrega concluída. Apague somente a branch criada nesta entrega, local e remota.
+  a entrega concluída (ou registre o bloqueio por cota do GitHub Actions quando a
+  exceção se aplicar). Apague somente a branch criada nesta entrega, local e remota.
 - Comandos executados fora das versões fixadas não comprovam o contrato. O resumo
   da CI e seus artefatos são evidência; checkboxes antigos de PR não substituem CI.
 - Só publique/mergeie com autoridade do usuário. Se testes estiverem proibidos,
