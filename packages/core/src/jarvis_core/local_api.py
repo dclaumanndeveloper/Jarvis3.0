@@ -211,6 +211,8 @@ class LocalApiServer:
         self._whatsapp_channel = None
         self._owner_channels: dict[str, Any] = {}
         self._tool_orchestrator = None
+        self._react_loop = None
+        self._codeact = None
 
     @property
     def token(self) -> str:
@@ -372,6 +374,20 @@ class LocalApiServer:
             from .tool_orchestrator import ToolOrchestrator
             self._tool_orchestrator = ToolOrchestrator(self._backups.data_dir, autonomy=self._autonomy)
         return self._tool_orchestrator
+
+    def _react_service(self):
+        if self._react_loop is None:
+            from .react_codeact import ReactLoop
+            self._react_loop = ReactLoop()
+        return self._react_loop
+
+    def _codeact_service(self):
+        if self._backups is None:
+            return None
+        if self._codeact is None:
+            from .react_codeact import CodeActSandbox
+            self._codeact = CodeActSandbox(self._backups.data_dir)
+        return self._codeact
 
     def start(self) -> None:
         if self._server is not None:
@@ -1847,6 +1863,67 @@ class LocalApiServer:
                         )
                     except (ValueError, ToolOrchestratorError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_orchestrator", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/react/step":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_react_step"})
+                    from .react_codeact import ReactCodeActError
+                    loop = outer._react_service()
+                    try:
+                        if "request_id" in payload:
+                            return self._json(
+                                HTTPStatus.OK,
+                                loop.confirm_step(payload.get("request_id", ""), payload.get("payload_hash", "")),
+                            )
+                        return self._json(
+                            HTTPStatus.OK,
+                            loop.propose_step(payload.get("thought", ""), payload.get("action")),
+                        )
+                    except (ValueError, ReactCodeActError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_react_step", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/codeact/preview":
+                    service = outer._codeact_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "codeact_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_codeact"})
+                    from .react_codeact import ReactCodeActError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.prepare_code(
+                                payload.get("code", ""),
+                                purpose=str(payload.get("purpose") or ""),
+                                timeout_seconds=payload.get("timeout_seconds", 60),
+                            ),
+                        )
+                    except (ValueError, ReactCodeActError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_codeact", "message": str(exc)[:300]})
+                if route.path == "/v1/agents/codeact/confirm":
+                    service = outer._codeact_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "codeact_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_codeact"})
+                    from .react_codeact import ReactCodeActError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.confirm_run(
+                                payload.get("request_id", ""),
+                                payload.get("payload_hash", ""),
+                            ),
+                        )
+                    except (ValueError, ReactCodeActError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_codeact", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
