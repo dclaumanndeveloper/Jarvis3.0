@@ -230,6 +230,7 @@ interface nativa:
 ## Fase 20: o que validar
 
 - **20.1 Obsidian local:** informe um cofre Markdown real em `POST /v1/connectors/obsidian/sync` e confirme que `.obsidian/` e arquivos secretos foram pulados, `[[wikilinks]]` indexados e uma nova chamada deduplica arquivos inalterados.
+- **20.2 Notion:** autorize apenas IDs específicos em `allowed_page_ids`/`allowed_database_ids`, confirme recusa a URLs fora de `api.notion.com/v1/` e confira `POST /v1/connectors/notion/pages`.
 
 ## Autonomia por nível: o que validar
 

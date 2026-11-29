@@ -1149,6 +1149,26 @@ class LocalApiServer:
                         )
                     except (ValueError, ObsidianConnectorError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_obsidian_sync", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/notion/pages":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_notion_query"})
+                    from .notion_connector import NotionConnectorError, list_synced_notion_pages
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            list_synced_notion_pages(
+                                outer._connectors,
+                                str(payload.get("connector_id") or ""),
+                                limit=payload.get("limit", 50),
+                            ),
+                        )
+                    except (ValueError, NotionConnectorError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_notion_query", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
