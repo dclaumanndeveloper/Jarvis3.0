@@ -42,3 +42,9 @@ O módulo [whatsapp_channel.py](../packages/core/src/jarvis_core/whatsapp_channe
 - **`official_api`**: valida URL pública exclusivamente em `https://graph.facebook.com/...` via guarda SSRF, processa webhooks do Meta Cloud API e gera envelope `messaging_product: "whatsapp"`.
 - **`baileys`**: aceita ponte local restrita a IP de loopback (`127.0.0.1` / `::1`) e normaliza JIDs (`@s.whatsapp.net`, `@c.us`).
 - Ambos aplicam bloqueio estrito fora do `owner_phone`, mascaramento de segredos, detecção de injection e gating pela `Autonomy`.
+
+## Discord (22.5a)
+
+Os canais da Fase 22.5 compartilham a base [messaging_channel.py](../packages/core/src/jarvis_core/messaging_channel.py) (bloqueio de não-donos, sem tokens em disco, mascaramento de segredos, detecção de `prompt_injection` e checagem de autonomia):
+
+- **Discord** ([discord_channel.py](../packages/core/src/jarvis_core/discord_channel.py), `/v1/channels/discord*`): valida ID snowflake (`15–22` dígitos) e URL exclusivamente em `https://discord.com/api/...` via guarda SSRF.
