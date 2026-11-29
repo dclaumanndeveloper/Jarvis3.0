@@ -59,3 +59,11 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
 - **Segurança e separação:** aceita apenas `contacts.readonly` e `tasks.readonly`, restringe URLs
   a `people.googleapis.com` e `tasks.googleapis.com` e retorna tarefas externas lado a lado em
   `list_tasks_side_by_side` (`auto_merged: false`) sem mesclar em `LocalTaskExecutor`.
+
+## 20.1 Obsidian local (`obsidian_connector`)
+
+- **Módulo e rota:** `packages/core/src/jarvis_core/obsidian_connector.py` (`sync_obsidian_vault`) e
+  `POST /v1/connectors/obsidian/sync`.
+- **Segurança e recursos:** lê apenas `.md` em pasta absoluta (sem symlinks), pula `.obsidian/`,
+  `.git/`, nomes secretos e arquivos `> 5 MiB`, extrai frontmatter + `[[wikilinks]]`, mascara
+  segredos e grava no `ConnectorSyncEngine` com deduplicação incremental por hash.
