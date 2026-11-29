@@ -10,7 +10,7 @@ import zipfile
 class BackupError(ValueError): pass
 
 class LocalBackupService:
-    _ROOTS = ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines", "project-notebook.json", "knowledge-graph.json", "meetings", "productivity.json", "memory-snapshots", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "reviewed-agents.json", "semantic.sqlite3", "agenda.json", "vision.json", "web-research.json", "page-monitors.json", "page-monitor-schedules.json", "external-calendars.json", "ai-providers.json", "command-routines.json", "legacy-import.json", "response-feedback.json", "documents.sqlite3")
+    _ROOTS = ("runtime.sqlite3", "memory.sqlite3", "notes", "tasks", "routines", "project-notebook.json", "knowledge-graph.json", "meetings", "productivity.json", "memory-snapshots", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "reviewed-agents.json", "semantic.sqlite3", "agenda.json", "vision.json", "web-research.json", "page-monitors.json", "page-monitor-schedules.json", "external-calendars.json", "ai-providers.json", "command-routines.json", "legacy-import.json", "response-feedback.json", "documents.sqlite3", "fact-extraction.json")
 
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = Path(data_dir)
@@ -71,7 +71,7 @@ class LocalBackupService:
     def _allowed(name: str) -> bool:
         if name == "ai-providers.json": return True
         parts = Path(name).parts
-        return name in {"manifest.json", "runtime.sqlite3", "memory.sqlite3", "project-notebook.json", "knowledge-graph.json", "productivity.json", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "reviewed-agents.json", "semantic.sqlite3", "agenda.json", "vision.json", "web-research.json", "page-monitors.json", "page-monitor-schedules.json", "external-calendars.json", "command-routines.json", "legacy-import.json", "response-feedback.json", "documents.sqlite3"} or bool(parts and parts[0] in {"notes", "tasks", "routines", "meetings", "memory-snapshots"} and ".." not in parts and not Path(name).is_absolute())
+        return name in {"manifest.json", "runtime.sqlite3", "memory.sqlite3", "project-notebook.json", "knowledge-graph.json", "productivity.json", "workouts.json", "health.sqlite3", "mcp.json", "plans.json", "reviewed-agents.json", "semantic.sqlite3", "agenda.json", "vision.json", "web-research.json", "page-monitors.json", "page-monitor-schedules.json", "external-calendars.json", "command-routines.json", "legacy-import.json", "response-feedback.json", "documents.sqlite3", "fact-extraction.json"} or bool(parts and parts[0] in {"notes", "tasks", "routines", "meetings", "memory-snapshots"} and ".." not in parts and not Path(name).is_absolute())
 
     @staticmethod
     def _source(source: Path) -> Path:

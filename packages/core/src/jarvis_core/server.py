@@ -62,6 +62,7 @@ from .reviewed_agents import ReviewedAgents
 from .system_info import SystemInfo
 from .autonomy import Autonomy
 from .deep_research import DeepResearch
+from .fact_extraction import FactExtractor
 from .rate_limits import CapabilityRateLimits
 from .document_index import DocumentIndex
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
@@ -222,6 +223,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     deep_research = DeepResearch(documents, research=research, memory=memory, semantic=semantic)
     capabilities.publish(CapabilityStatus("deep_research", CapabilityState.READY, "Pesquisa profunda limitada (1 a 3 saltos) sobre documentos e fontes lidas, com citações verificáveis e revisão prévia."))
     runtime.register_executor("deep_research", deep_research)
+    fact_extractor = FactExtractor(workspace)
+    capabilities.publish(CapabilityStatus("fact_extraction", CapabilityState.READY, "Extração revisada de fatos das falas do usuário com citação literal verificada e memória de rejeições."))
+    runtime.register_executor("fact_extraction", fact_extractor)
     gguf = GGUFModels(settings.data_dir)
     capabilities.publish(CapabilityStatus("gguf", CapabilityState.READY, "Modelos GGUF: nada é copiado, baixado ou executado ao iniciar; importar ou apagar exige revisão e confirmação."))
     runtime.register_executor("gguf", gguf)
@@ -336,6 +340,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         legacy_import=legacy_import,
         documents=documents,
         deep_research=deep_research,
+        fact_extractor=fact_extractor,
         autonomy=Autonomy(settings.data_dir, rate_limits=rate_limits),
         rate_limits=rate_limits,
         commands=commands,
