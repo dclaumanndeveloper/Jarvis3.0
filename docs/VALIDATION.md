@@ -235,6 +235,7 @@ interface nativa:
 - **20.4 Granola, Dropbox e notificações GitHub:** verifique recusa sem `allowed_prefixes` no Dropbox e sem escopo `notifications` no GitHub, e confira `POST /v1/connectors/work/items`.
 - **20.5 Clima, RSS e Hacker News:** sincronize feeds configurados e consulte `GET /v1/connectors/feeds/digest`, confirmando bloqueio de XML DTD/IPs privados e alertas de `prompt_injection`.
 - **20.6 Spotify e Apple Music:** valide recusa a escopos de modificação (`user-modify-playback-state`) e confira histórico e "tocando agora" em `POST /v1/connectors/music/snapshot`.
+- **20.7 Oura, Strava e catálogo Desktop:** valide recusa de `activity:write`, confira métricas lado a lado em `GET /v1/connectors/health/overview` e confira os novos tipos em **Memória → Conectores pessoais**.
 
 ## Autonomia por nível: o que validar
 
