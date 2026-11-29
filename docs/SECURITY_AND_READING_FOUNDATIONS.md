@@ -54,3 +54,15 @@ todos os invariantes do [AGENTS.md](../AGENTS.md) e dos [níveis de autonomia](A
   (`100.64.0.0/10`), link-local/metadata de nuvem e túneis (`ipv4_mapped`, 6to4, Teredo, NAT64, ULA),
   fixa o IP validado preservando SNI para mitigar DNS rebinding e valida cada salto de redirect
   (até 5 saltos em downloads/formulários; redirects continuam bloqueados na pesquisa web).
+
+## 17.5 Limite de taxa por capacidade
+
+- **Módulo:** `packages/core/src/jarvis_core/rate_limits.py` (`CapabilityRateLimits`), persistido em
+  `data_dir/rate-limits.json` (no perfil, fora do backup de projeto) com janelas deslizantes de
+  60 s (`1..60`, padrão `10`) e 3.600 s (`1..200`, padrão `30`) e overrides por `capacidade.ação`.
+- **Aplicação:** integrado em `Autonomy.decide` (sem ampliar `_TABLE`: se o teto de taxa foi
+  atingido, retorna decisão `"confirm"` com `reason="rate_limited"`) e em
+  `CoreRuntime.confirm_and_execute` (consome o slot antes de despachar; em excesso, recusa a
+  execução e persiste recibo `FAILED` com `rate_limited: true`).
+- **Interface e rotas:** `GET /v1/rate-limits`, `POST /v1/rate-limits/settings`, ações Tauri em
+  `autonomy` e seção recolhível em **Sistema → Autonomia**.

@@ -164,7 +164,7 @@ mensagem, já que o canal é entrada não confiável.
 | Rastreio de contaminação (taint) e guarda de saída | Marca dados sensíveis e bloqueia que saiam do dispositivo | Parcial: revisão do que vai para a nuvem | M |
 | Proteção SSRF | Bloqueia IPs privados e metadados de nuvem | Parcial: [ssrf_guard.py](../packages/core/src/jarvis_core/ssrf_guard.py) centraliza HTTPS público, bloqueio de IPs privados/CGNAT/metadata/túneis, pinning DNS e validação de redirects em web/GGUF/navegador | P |
 | Sandbox WASM e Docker | Isolamento leve para ferramentas | Parcial: Windows Sandbox para plugins | M |
-| Limite de taxa e políticas por capacidade | Limites por ferramenta e identidade | Parcial: limites fixos por função | P |
+| Limite de taxa e políticas por capacidade | Limites por ferramenta e identidade | Parcial: [rate_limits.py](../packages/core/src/jarvis_core/rate_limits.py) aplica janela deslizante por minuto/hora por capacidade no `CoreRuntime`, na autonomia e no painel Desktop (identidade multiusuário remota continua fora de escopo) | P |
 
 ### 10. Telemetria, custo e avaliação
 

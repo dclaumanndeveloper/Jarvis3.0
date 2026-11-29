@@ -61,6 +61,7 @@ from .proactive_assistant import ProactiveAssistant
 from .reviewed_agents import ReviewedAgents
 from .system_info import SystemInfo
 from .autonomy import Autonomy
+from .rate_limits import CapabilityRateLimits
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
 
 
@@ -110,7 +111,13 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     capabilities.publish(CapabilityStatus("voice", CapabilityState.READY, "Push-to-talk local disponível; transcrição ainda não ativada."))
     capabilities.publish(CapabilityStatus("memory", CapabilityState.READY, "Índice local de notas, tarefas e conversas disponível sob consulta."))
     responder = DeterministicResponder(capabilities)
-    runtime = CoreRuntime(capabilities, store=SQLiteRuntimeStore(workspace / "runtime.sqlite3"), responder=responder)
+    rate_limits = CapabilityRateLimits(settings.data_dir)
+    runtime = CoreRuntime(
+        capabilities,
+        store=SQLiteRuntimeStore(workspace / "runtime.sqlite3"),
+        responder=responder,
+        rate_limits=rate_limits,
+    )
     local_ai = LocalAISettings(settings, runtime, capabilities)
     local_ai.apply()
     capabilities.publish(CapabilityStatus("ai_providers", CapabilityState.READY, "Perfis por projeto; configuração e cada geração exigem revisão. Nenhum provedor cloud é consultado ao iniciar."))
@@ -319,7 +326,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         window_capture=WindowCapture(),
         app_update=app_update,
         legacy_import=legacy_import,
-        autonomy=Autonomy(settings.data_dir),
+        autonomy=Autonomy(settings.data_dir, rate_limits=rate_limits),
+        rate_limits=rate_limits,
         commands=commands,
     )
     server.start()
