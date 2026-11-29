@@ -998,6 +998,27 @@ class LocalApiServer:
                         )
                     except (ValueError, KnowledgeQueryError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_semantic_scan", "message": str(exc)[:300]})
+                if route.path == "/v1/conversation/summary":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_session_summary"})
+                    raw_limit = payload.get("limit", 100)
+                    if isinstance(raw_limit, bool) or not isinstance(raw_limit, int) or not 1 <= raw_limit <= 200:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_session_summary"})
+                    from .session_summary import SessionSummaryError, summarize_session
+                    try:
+                        messages = outer._runtime.recent_messages(raw_limit)
+                        result = summarize_session(
+                            messages,
+                            token_threshold=payload.get("token_threshold", 4000),
+                            keep_recent=payload.get("keep_recent", 8),
+                            max_summary_chars=payload.get("max_summary_chars", 2400),
+                        )
+                    except (ValueError, SessionSummaryError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_session_summary", "message": str(exc)[:300]})
+                    return self._json(HTTPStatus.OK, result)
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
