@@ -75,3 +75,15 @@ e resumo de sessões longas, preservando todos os invariantes do [AGENTS.md](../
 - **Ligação com a Identidade e segurança:** `combined_preface` combina o texto da `IdentityStore`
   com as preferências do usuário (`<= 2200` caracteres). Qualquer campo com segredo ou PII
   detectado por `secret_scanner` é recusado; salvar ou restaurar padrão exige revisão de uso único.
+
+## 18.7 SQL somente leitura e varredura semântica local (`knowledge_query`)
+
+- **Módulo e rotas:** `packages/core/src/jarvis_core/knowledge_query.py` com as rotas
+  `POST /v1/knowledge/sql` (`run_readonly_sql`) e `POST /v1/knowledge/scan`
+  (`semantic_scan_chunks`).
+- **Travas de SQL somente leitura:** abre `documents.sqlite3` ou `memory.sqlite3` com URI
+  `?mode=ro`, ativa `PRAGMA query_only = ON`, instala `set_authorizer` permitindo exclusivamente
+  `SELECT`/`READ`/`FUNCTION`, proíbe múltiplas instruções (`;`), limita o retorno a `<= 100`
+  linhas e impõe teto de passos via `set_progress_handler`.
+- **Varredura local de trechos:** limitada a `<= 20` trechos, recusa perfis cloud e devolve
+  cada trecho com `untrusted_content: true` e alertas de `prompt_injection`.
