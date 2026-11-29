@@ -243,6 +243,10 @@ interface nativa:
 - **21.2 Briefing matinal com áudio:** dispare `POST /v1/briefing/morning/generate` sem conectores e com um subconjunto (ex.: clima + notícias ou e-mail + saúde), confira histórico em `GET /v1/briefing/morning`, valide a geração de áudio `.wav` com Piper local configurado (`JARVIS_PIPER_CLI`/`JARVIS_PIPER_MODEL`) e fallback sem Piper.
 - **21.3 Perfis prontos de agentes:** consulte os 5 perfis em `GET /v1/agents/templates`, gere um plano em `POST /v1/agents/templates/plan` (testando contexto com segredo fictício e trecho de injection) e valide em `ReviewedAgents` que nem a sessão nem cada etapa executam antes da confirmação individual.
 
+## Fase 22: o que validar
+
+- **22.1 Serviço sempre ativo:** ative por revisão em `/v1/service/always-on/preview` → `/confirm`, confira que o estado `running` persiste ao reiniciar o core e confirme que `/v1/service/always-on/stop` interrompe serviço, canais e autonomia imediatamente.
+
 ## Autonomia por nível: o que validar
 
 Use um perfil **de teste**. Veja [Autonomia por nível](AUTONOMY.md).
