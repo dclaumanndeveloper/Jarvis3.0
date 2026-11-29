@@ -50,3 +50,12 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
 - **Segurança:** exige `drive.readonly` / `drive.metadata.readonly`, restringe endpoints a
   `https://www.googleapis.com/drive/v3/...`, exige lista explícita de pastas ou arquivos
   autorizados (`allowed_folder_ids` / `allowed_file_ids`) e pula nomes secretos e arquivos `> 20 MiB`.
+
+## 19.5 Google Contatos e Google Tasks somente leitura (`google_contacts_tasks`)
+
+- **Módulo, rotas, Tauri e UI:** `packages/core/src/jarvis_core/google_contacts_tasks.py`, rotas
+  `GET /v1/connectors/google/contacts` e `GET /v1/connectors/google/tasks`, comando Tauri
+  `connectors` (`connectors.rs`) e painel **Memória → Conectores pessoais** (`ConnectorsPanel.tsx`).
+- **Segurança e separação:** aceita apenas `contacts.readonly` e `tasks.readonly`, restringe URLs
+  a `people.googleapis.com` e `tasks.googleapis.com` e retorna tarefas externas lado a lado em
+  `list_tasks_side_by_side` (`auto_merged: false`) sem mesclar em `LocalTaskExecutor`.
