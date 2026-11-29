@@ -316,6 +316,12 @@ class LocalApiServer:
             )
         return self._webchat_webhook
 
+    def _channel_sessions_service(self):
+        if self._backups is None:
+            return None
+        from .channel_sessions import ChannelSessionStore
+        return ChannelSessionStore(self._backups.data_dir)
+
     def start(self) -> None:
         if self._server is not None:
             raise LocalApiError("API local já está iniciada.")
@@ -812,6 +818,16 @@ class LocalApiServer:
                 if route.path == "/v1/webchat":
                     from .webchat_webhook import render_webchat_html
                     return self._html(HTTPStatus.OK, render_webchat_html())
+                if route.path == "/v1/channels/sessions":
+                    service = outer._channel_sessions_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "channel_sessions_unavailable"})
+                    from .channel_sessions import ChannelSessionError
+                    profile_id = parse_qs(route.query).get("profile_id", [""])[0]
+                    try:
+                        return self._json(HTTPStatus.OK, {"sessions": service.list_sessions(profile_id)})
+                    except ChannelSessionError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_channel_session", "message": str(exc)[:300]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -1593,6 +1609,47 @@ class LocalApiServer:
                         )
                     except (ValueError, WebchatWebhookError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_webhook", "message": str(exc)[:300]})
+                if route.path == "/v1/channels/sessions":
+                    service = outer._channel_sessions_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "channel_sessions_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_channel_session"})
+                    from .channel_sessions import ChannelSessionError
+                    try:
+                        created = service.create_session(
+                            payload.get("profile_id", ""),
+                            payload.get("channel", ""),
+                            external_thread_id=payload.get("external_thread_id", ""),
+                            title=payload.get("title", ""),
+                        )
+                        return self._json(HTTPStatus.CREATED, created)
+                    except (ValueError, ChannelSessionError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_channel_session", "message": str(exc)[:300]})
+                if route.path == "/v1/channels/sessions/message":
+                    service = outer._channel_sessions_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "channel_sessions_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_channel_session"})
+                    from .channel_sessions import ChannelSessionError
+                    try:
+                        msg = service.append_message(
+                            payload.get("session_id", ""),
+                            payload.get("profile_id", ""),
+                            payload.get("channel", ""),
+                            payload.get("role", ""),
+                            payload.get("content", ""),
+                        )
+                        return self._json(HTTPStatus.CREATED, msg)
+                    except (ValueError, ChannelSessionError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_channel_session", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
