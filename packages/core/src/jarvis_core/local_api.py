@@ -213,6 +213,7 @@ class LocalApiServer:
         self._tool_orchestrator = None
         self._react_loop = None
         self._codeact = None
+        self._dag_workflows = None
 
     @property
     def token(self) -> str:
@@ -388,6 +389,14 @@ class LocalApiServer:
             from .react_codeact import CodeActSandbox
             self._codeact = CodeActSandbox(self._backups.data_dir)
         return self._codeact
+
+    def _dag_workflow_service(self):
+        if self._backups is None:
+            return None
+        if self._dag_workflows is None:
+            from .dag_workflows import DagWorkflowEngine
+            self._dag_workflows = DagWorkflowEngine(self._backups.data_dir)
+        return self._dag_workflows
 
     def start(self) -> None:
         if self._server is not None:
@@ -932,6 +941,15 @@ class LocalApiServer:
                 if route.path == "/v1/agents/operators":
                     from .scheduled_operators import list_operators
                     return self._json(HTTPStatus.OK, {"operators": list_operators()})
+                if route.path == "/v1/workflows/dag":
+                    service = outer._dag_workflow_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "dag_unavailable"})
+                    from .dag_workflows import DagWorkflowError
+                    try:
+                        return self._json(HTTPStatus.OK, {"runs": service.history()})
+                    except DagWorkflowError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_dag", "message": str(exc)[:300]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -1955,6 +1973,47 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, parse_operator_toml(payload.get("toml", "")))
                     except (ValueError, OperatorError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_operator_toml", "message": str(exc)[:300]})
+                if route.path == "/v1/workflows/dag/preview":
+                    service = outer._dag_workflow_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "dag_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_dag"})
+                    from .dag_workflows import DagWorkflowError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.prepare_graph(
+                                payload.get("name", ""),
+                                payload.get("nodes"),
+                                payload.get("edges", []),
+                            ),
+                        )
+                    except (ValueError, DagWorkflowError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_dag", "message": str(exc)[:300]})
+                if route.path == "/v1/workflows/dag/confirm":
+                    service = outer._dag_workflow_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "dag_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_dag"})
+                    from .dag_workflows import DagWorkflowError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.confirm_and_run(
+                                payload.get("request_id", ""),
+                                payload.get("payload_hash", ""),
+                            ),
+                        )
+                    except (ValueError, DagWorkflowError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_dag", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
