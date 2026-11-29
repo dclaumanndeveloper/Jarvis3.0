@@ -122,6 +122,13 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     tasks = LocalTaskExecutor(workspace / "tasks")
     productivity = ProductivityHub(workspace, tasks)
     runtime.register_executor("productivity", productivity)
+    capabilities.publish(
+        CapabilityStatus(
+            "pdf_reader",
+            CapabilityState.READY,
+            "Leitor passivo local de PDF com limite de páginas e tamanho; nenhum script é executado.",
+        )
+    )
     agenda = LocalAgenda(workspace, productivity)
     runtime.register_executor("agenda", agenda)
     for summary, receipt in agenda.recover():
