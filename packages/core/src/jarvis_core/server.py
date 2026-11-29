@@ -61,6 +61,7 @@ from .proactive_assistant import ProactiveAssistant
 from .reviewed_agents import ReviewedAgents
 from .system_info import SystemInfo
 from .autonomy import Autonomy
+from .connector_sync import ConnectorSyncEngine
 from .deep_research import DeepResearch
 from .fact_extraction import FactExtractor
 from .user_profile import UserProfile
@@ -230,6 +231,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     user_profile = UserProfile(workspace)
     capabilities.publish(CapabilityStatus("user_profile", CapabilityState.READY, "Perfil editável do usuário ligado à Identidade; salvar exige revisão e confirmação e recusa segredos."))
     runtime.register_executor("user_profile", user_profile)
+    connectors = ConnectorSyncEngine(workspace)
+    capabilities.publish(CapabilityStatus("connectors", CapabilityState.READY, "Motor incremental somente leitura de conectores locais com checkpoint, deduplicação e sem credenciais em disco."))
+    runtime.register_executor("connectors", connectors)
     gguf = GGUFModels(settings.data_dir)
     capabilities.publish(CapabilityStatus("gguf", CapabilityState.READY, "Modelos GGUF: nada é copiado, baixado ou executado ao iniciar; importar ou apagar exige revisão e confirmação."))
     runtime.register_executor("gguf", gguf)
@@ -346,6 +350,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         deep_research=deep_research,
         fact_extractor=fact_extractor,
         user_profile=user_profile,
+        connectors=connectors,
         autonomy=Autonomy(settings.data_dir, rate_limits=rate_limits),
         rate_limits=rate_limits,
         commands=commands,

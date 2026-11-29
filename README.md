@@ -257,6 +257,7 @@ documento novo apareça nesta lista.
 - [Roteiro para a paridade funcional completa](docs/PARITY_ROADMAP.md)
 - [Fundações de leitura e segurança (Fase 17)](docs/SECURITY_AND_READING_FOUNDATIONS.md)
 - [Memória de documentos e conhecimento (Fase 18)](docs/DOCUMENT_MEMORY.md)
+- [Conectores pessoais somente leitura (Fases 19–20)](docs/CONNECTORS.md)
 - [Lacunas em relação ao OpenJarvis (levantamento, sem implementação)](docs/OPENJARVIS_GAP.md)
 - [Tempo de tela — programas em foco por dia](docs/SCREEN_TIME.md)
 - [Servidor llama.cpp local — iniciar e parar](docs/LLAMA_SERVER.md)

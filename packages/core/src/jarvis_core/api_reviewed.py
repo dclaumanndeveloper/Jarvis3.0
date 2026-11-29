@@ -182,6 +182,14 @@ REVIEWED = (
         "Revisão do perfil do usuário indisponível ou expirada.",
         default_action="save",
     ),
+    ReviewedRoutes(
+        "connectors",
+        "_connectors",
+        "Revisões de conectores descartadas. Nenhum conector ou dado sincronizado mudou.",
+        "Operação de conector somente leitura revisada",
+        "Revisão de conector indisponível ou expirada.",
+        default_action="register",
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 

@@ -219,6 +219,10 @@ interface nativa:
 - **18.7 SQL somente leitura e varredura local:** execute um `SELECT` limitado em `POST /v1/knowledge/sql`, tente `DELETE`/`PRAGMA`/múltiplas instruções (devem ser bloqueados) e consulte `POST /v1/knowledge/scan` confirmando a recusa de perfis cloud.
 - **18.8 Resumo de sessão longa:** na **Conversa**, após vários turnos longos, abra **Resumo de sessão longa — preserva histórico** e clique em **Gerar resumo da sessão**; confirme que segredos ficam mascarados e o histórico completo da sessão continua intacto no banco.
 
+## Fase 19: o que validar
+
+- **19.1 Motor incremental de conectores:** cadastre um conector revisado via `/v1/connectors/preview`, sincronize múltiplas páginas simulando queda na segunda página e confira retomada sem duplicatas, mascaramento, inclusão no backup ZIP e limpeza total ao remover o conector.
+
 ## Autonomia por nível: o que validar
 
 Use um perfil **de teste**. Veja [Autonomia por nível](AUTONOMY.md).
