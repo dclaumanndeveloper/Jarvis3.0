@@ -215,6 +215,7 @@ interface nativa:
 - **18.3 Pesquisa profunda com citações verificáveis:** dispare `/v1/deep_research/preview` → `/proposals` → `/confirm` com `max_hops` entre 1 e 3 sobre pastas indexadas e fontes web já lidas; confira trechos `"cited"` com citação literal vs `"opinion"` sem lastro e a detecção prévia de segredos/injection.
 - **18.4 Sugestão revisada de contexto com teto de tokens:** consulte `POST /v1/memory/suggestions`, confirme um `document_chunk_id` em `/v1/context-proposals` e verifique que `/v1/turns` só consome o contexto quando `context_id` é informado explicitamente.
 - **18.5 Extração revisada de fatos:** envie mensagens do usuário na **Conversa**, liste candidatos em `POST /v1/facts/candidates`, aceite um fato e rejeite outro; confirme que segredos são pulados e o fato rejeitado não volta a ser proposto.
+- **18.6 Perfil do usuário:** em **Sistema → Perfil do usuário**, preencha nome, função e estilo, tente incluir uma chave fictícia (deve recusar), prepare/confirme sem segredos, confira `combined_preface` e a inclusão de `user-profile.json` no backup ZIP.
 
 ## Autonomia por nível: o que validar
 

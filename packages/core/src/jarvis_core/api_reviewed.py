@@ -174,6 +174,14 @@ REVIEWED = (
         "Revisão de fato extraído indisponível ou expirada.",
         default_action="accept",
     ),
+    ReviewedRoutes(
+        "user_profile",
+        "_user_profile",
+        "Revisões do perfil do usuário descartadas. Nenhuma preferência foi salva.",
+        "Alteração do perfil do usuário revisada",
+        "Revisão do perfil do usuário indisponível ou expirada.",
+        default_action="save",
+    ),
 )
 BY_PREFIX = {spec.prefix: spec for spec in REVIEWED}
 

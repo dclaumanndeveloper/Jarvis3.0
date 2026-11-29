@@ -63,6 +63,7 @@ from .system_info import SystemInfo
 from .autonomy import Autonomy
 from .deep_research import DeepResearch
 from .fact_extraction import FactExtractor
+from .user_profile import UserProfile
 from .rate_limits import CapabilityRateLimits
 from .document_index import DocumentIndex
 from .desktop import UNSUPPORTED as DESKTOP_UNSUPPORTED, DesktopControl
@@ -226,6 +227,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     fact_extractor = FactExtractor(workspace)
     capabilities.publish(CapabilityStatus("fact_extraction", CapabilityState.READY, "Extração revisada de fatos das falas do usuário com citação literal verificada e memória de rejeições."))
     runtime.register_executor("fact_extraction", fact_extractor)
+    user_profile = UserProfile(workspace)
+    capabilities.publish(CapabilityStatus("user_profile", CapabilityState.READY, "Perfil editável do usuário ligado à Identidade; salvar exige revisão e confirmação e recusa segredos."))
+    runtime.register_executor("user_profile", user_profile)
     gguf = GGUFModels(settings.data_dir)
     capabilities.publish(CapabilityStatus("gguf", CapabilityState.READY, "Modelos GGUF: nada é copiado, baixado ou executado ao iniciar; importar ou apagar exige revisão e confirmação."))
     runtime.register_executor("gguf", gguf)
@@ -341,6 +345,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         documents=documents,
         deep_research=deep_research,
         fact_extractor=fact_extractor,
+        user_profile=user_profile,
         autonomy=Autonomy(settings.data_dir, rate_limits=rate_limits),
         rate_limits=rate_limits,
         commands=commands,

@@ -65,3 +65,13 @@ e resumo de sessões longas, preservando todos os invariantes do [AGENTS.md](../
   literal presente na fala original, descarta candidatos com segredos/PII via `secret_scanner` e
   mantém hashes rejeitados (`<= 1000`) para nunca repropor o mesmo fato após rejeição. Limite de
   500 fatos aceitos; aceitar, rejeitar e remover exigem revisão e confirmação.
+
+## 18.6 Perfil editável do usuário ligado à Identidade (`user_profile`)
+
+- **Módulo, Tauri e UI:** `packages/core/src/jarvis_core/user_profile.py` (`UserProfile`),
+  arquivo `user-profile.json` em `LocalBackupService`, rota revisada `/v1/user_profile` e leitura
+  em `GET /v1/user-profile`, comando Tauri `user_profile` (`user_profile.rs`) e painel em
+  **Sistema → Perfil do usuário** (`UserProfilePanel.tsx`).
+- **Ligação com a Identidade e segurança:** `combined_preface` combina o texto da `IdentityStore`
+  com as preferências do usuário (`<= 2200` caracteres). Qualquer campo com segredo ou PII
+  detectado por `secret_scanner` é recusado; salvar ou restaurar padrão exige revisão de uso único.
