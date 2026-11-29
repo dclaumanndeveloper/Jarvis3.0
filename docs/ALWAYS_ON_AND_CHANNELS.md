@@ -34,3 +34,11 @@ O módulo [channel_sessions.py](../packages/core/src/jarvis_core/channel_session
 - Cada sessão nasce vinculada de forma imutável a um `profile_id` em `channel-sessions.json` (incluído no backup ZIP, até 50 sessões / 100 mensagens por sessão).
 - Leituras, vínculos de thread externa (`link_channel`) e inserções de mensagem ou contexto revisado exigem correspondência exata do `profile_id` dono da sessão.
 - Entradas vindas fora do `desktop` passam por `mask_secrets` e `inspect_untrusted_text` com `untrusted_content: true`.
+
+## WhatsApp: API oficial e ponte Baileys (22.3)
+
+O módulo [whatsapp_channel.py](../packages/core/src/jarvis_core/whatsapp_channel.py) (`/v1/channels/whatsapp*`) atende ambos os modos escolhidos pelo usuário, sem gravar tokens ou chaves Baileys em disco:
+
+- **`official_api`**: valida URL pública exclusivamente em `https://graph.facebook.com/...` via guarda SSRF, processa webhooks do Meta Cloud API e gera envelope `messaging_product: "whatsapp"`.
+- **`baileys`**: aceita ponte local restrita a IP de loopback (`127.0.0.1` / `::1`) e normaliza JIDs (`@s.whatsapp.net`, `@c.us`).
+- Ambos aplicam bloqueio estrito fora do `owner_phone`, mascaramento de segredos, detecção de injection e gating pela `Autonomy`.
