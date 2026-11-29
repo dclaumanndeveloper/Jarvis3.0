@@ -583,6 +583,36 @@ class LocalApiServer:
                         ident_text = identity_preface(outer._identity.status()["identity"])
                         snap["combined_preface"] = outer._user_profile.combined_preface(ident_text)
                     return self._json(HTTPStatus.OK, snap)
+                if route.path == "/v1/connectors/google/contacts":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    from .google_contacts_tasks import GoogleContactsTasksError, list_contacts
+                    query_params = parse_qs(route.query)
+                    cid = query_params.get("connector_id", [None])[0]
+                    try:
+                        raw_lim = int(query_params.get("limit", ["50"])[0])
+                        if not 1 <= raw_lim <= 200:
+                            raise ValueError
+                        return self._json(HTTPStatus.OK, list_contacts(outer._connectors, connector_id=cid, limit=raw_lim))
+                    except (ValueError, GoogleContactsTasksError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_contacts_query"})
+                if route.path == "/v1/connectors/google/tasks":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    from .google_contacts_tasks import GoogleContactsTasksError, list_tasks_side_by_side
+                    query_params = parse_qs(route.query)
+                    cid = query_params.get("connector_id", [None])[0]
+                    local_items = outer._tasks.list() if outer._tasks is not None else ()
+                    try:
+                        raw_lim = int(query_params.get("limit", ["50"])[0])
+                        if not 1 <= raw_lim <= 200:
+                            raise ValueError
+                        return self._json(
+                            HTTPStatus.OK,
+                            list_tasks_side_by_side(outer._connectors, local_items, connector_id=cid, limit=raw_lim),
+                        )
+                    except (ValueError, GoogleContactsTasksError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_tasks_query"})
                 if route.path == "/v1/feedback":
                     ws = outer._feedback_dir()
                     if ws is None:

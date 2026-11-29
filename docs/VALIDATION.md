@@ -225,6 +225,7 @@ interface nativa:
 - **19.2 Gmail / IMAP:** valide em conta de teste apenas com `gmail.readonly` ou IMAPS (porta 993), confirme recusa de hosts internos/porta 143 e confira resumo + alerta de injection em `POST /v1/connectors/gmail/summary`.
 - **19.3 Outlook Mail:** valide em conta Microsoft 365 apenas com `Mail.Read`, confirme recusa de `Mail.Send`/URLs fora de `graph.microsoft.com/v1.0/` e confira resumo + delta cursor em `POST /v1/connectors/outlook/summary`.
 - **19.4 Google Drive:** autorize apenas pastas/arquivos específicos em `drive.readonly`, verifique que itens fora da allowlist, nomes secretos (`.env`) e arquivos `> 20 MiB` são pulados e confira `POST /v1/connectors/gdrive/files`.
+- **19.5 Google Contatos/Tasks e painel Desktop:** abra **Memória → Conectores pessoais**, cadastre um conector sob revisão, busque itens sincronizados via FTS5 e confirme que tarefas externas do Google Tasks aparecem separadas das tarefas locais.
 
 ## Autonomia por nível: o que validar
 
