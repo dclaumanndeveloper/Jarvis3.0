@@ -1,0 +1,17 @@
+# Agentes avançados revisados (Fase 23)
+
+Todos os recursos avançados desta fase seguem o contrato do Jarvis 3.0: nenhum
+agente escolhe nem dispara efeitos em autonomia irrestrita; toda chamada, código,
+operador, fluxo DAG, envio para nuvem, delegação de código ou requisição A2A
+passa por prévia visível, mascaramento de segredos e confirmação explícita.
+
+## 23.1 Orquestrador com escolha de ferramentas
+
+O módulo [tool_orchestrator.py](../packages/core/src/jarvis_core/tool_orchestrator.py)
+expõe sessões multi-turno limitadas a 10 turnos e catálogo fechado (`DEFAULT_TOOLS`):
+
+- `POST /v1/agents/orchestrator/propose`: exibe ferramenta, argumentos mascarados,
+  justificativa e alertas de `prompt_injection`, emitindo token de uso único.
+- `POST /v1/agents/orchestrator/confirm`: consome o token, executa o executor
+  registrado e grava o turno em `tool-orchestrator.json` (incluído no backup ZIP).
+- `GET /v1/agents/orchestrator`: lista catálogo, sessões e limites.

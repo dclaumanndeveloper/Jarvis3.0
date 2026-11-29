@@ -256,6 +256,10 @@ interface nativa:
 - **22.5d Matrix:** configure `owner_mxid` (`@usuario:servidor`) e `homeserver_url` HTTPS público em `/v1/channels/matrix/configure`, valide eventos em `/v1/channels/matrix/inbound` e bloqueio SSRF.
 - **22.5e Microsoft Teams:** configure `owner_user_id` e `service_url` Bot Framework/Graph em `/v1/channels/teams/configure`, valide eventos em `/v1/channels/teams/inbound` para dono e não-dono e bloqueio SSRF.
 
+## Fase 23: o que validar
+
+- **23.1 Orquestrador de ferramentas:** proponha uma chamada em `/v1/agents/orchestrator/propose`, confira mascaramento de segredos e recusa de ferramentas fora do catálogo, confirme em `/confirm` e valide `tool-orchestrator.json` no backup ZIP.
+
 ## Autonomia por nível: o que validar
 
 Use um perfil **de teste**. Veja [Autonomia por nível](AUTONOMY.md).
