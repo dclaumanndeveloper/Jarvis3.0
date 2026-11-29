@@ -115,7 +115,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, browser=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, legacy_import=None, documents=None, deep_research=None, fact_extractor=None, user_profile=None, autonomy=None, rate_limits=None, feedback_workspace: Path | None = None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, browser=None, agents=None, proactive=None, learning=None, face_identity=None, window_capture=None, app_update=None, legacy_import=None, documents=None, deep_research=None, fact_extractor=None, user_profile=None, connectors=None, autonomy=None, rate_limits=None, feedback_workspace: Path | None = None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -170,6 +170,7 @@ class LocalApiServer:
         self._deep_research = deep_research
         self._fact_extractor = fact_extractor
         self._user_profile = user_profile
+        self._connectors = connectors
         self._autonomy = autonomy
         self._rate_limits = rate_limits
         self._feedback_workspace = feedback_workspace
@@ -1019,6 +1020,24 @@ class LocalApiServer:
                     except (ValueError, SessionSummaryError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_session_summary", "message": str(exc)[:300]})
                     return self._json(HTTPStatus.OK, result)
+                if route.path == "/v1/connectors/search":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_search"})
+                    from .connector_sync import ConnectorSyncError
+                    try:
+                        items = outer._connectors.search(
+                            payload.get("query", ""),
+                            connector_id=payload.get("connector_id"),
+                            limit=payload.get("limit", 20),
+                        )
+                        return self._json(HTTPStatus.OK, {"results": items, "untrusted_content": True})
+                    except (ValueError, ConnectorSyncError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_search", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
