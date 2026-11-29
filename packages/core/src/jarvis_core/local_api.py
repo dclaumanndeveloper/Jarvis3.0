@@ -221,6 +221,7 @@ class LocalApiServer:
         self._git_patch_tool = None
         self._media_code_tools = None
         self._weather_fx_tools = None
+        self._a11y_browser = None
 
     @property
     def token(self) -> str:
@@ -452,6 +453,12 @@ class LocalApiServer:
             from .weather_fx_tools import WeatherFxToolsService
             self._weather_fx_tools = WeatherFxToolsService()
         return self._weather_fx_tools
+
+    def _a11y_browser_service(self):
+        if self._a11y_browser is None:
+            from .a11y_browser import A11yBrowserService
+            self._a11y_browser = A11yBrowserService()
+        return self._a11y_browser
 
     def start(self) -> None:
         if self._server is not None:
@@ -2612,6 +2619,59 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.confirm_speak_tool(pid, payload.get("confirmation_token", "")))
                     except (ValueError, MediaCodeToolError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_voice_tool", "message": str(exc)[:300]})
+                if route.path == "/v1/browser/a11y/snapshot":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_a11y_browser"})
+                    from .a11y_browser import A11yBrowserError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    service = outer._a11y_browser_service()
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.snapshot(pid, url=payload.get("url", ""), html=payload.get("html")),
+                        )
+                    except (ValueError, A11yBrowserError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_a11y_browser", "message": str(exc)[:300]})
+                if route.path == "/v1/browser/a11y/action/prepare":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_a11y_browser"})
+                    from .a11y_browser import A11yBrowserError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    service = outer._a11y_browser_service()
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.prepare_action(
+                                pid,
+                                ref=payload.get("ref", ""),
+                                action=payload.get("action", ""),
+                                value=payload.get("value", ""),
+                            ),
+                        )
+                    except (ValueError, A11yBrowserError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_a11y_browser", "message": str(exc)[:300]})
+                if route.path == "/v1/browser/a11y/action/confirm":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_a11y_browser"})
+                    from .a11y_browser import A11yBrowserError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    service = outer._a11y_browser_service()
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.confirm_action(pid, payload.get("confirmation_token", "")),
+                        )
+                    except (ValueError, A11yBrowserError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_a11y_browser", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
@@ -2649,6 +2709,8 @@ class LocalApiServer:
                         outer._git_patch_tool.reset_pending()
                     if outer._media_code_tools is not None:
                         outer._media_code_tools.reset_pending()
+                    if outer._a11y_browser is not None:
+                        outer._a11y_browser.reset_pending()
                     for identifier, request in list(outer._note_requests.items()):
                         if request.proposal.capability in {"meetings", "ai_providers", "planner", "browser"}:
                             outer._note_requests.pop(identifier)

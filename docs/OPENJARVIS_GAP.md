@@ -124,23 +124,23 @@ mensagem, já que o canal é entrada não confiável.
 
 | Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
 | --- | --- | --- | --- |
-| Catálogo de skills | Skills no padrão agentskills.io viram ferramentas que o agente descobre e usa | Parcial: [plugins](PLUGINS.md) revisados e em sandbox, sem esse padrão | M |
-| Importação de skills | Instala do Hermes Agent, do OpenClaw ou de qualquer repositório GitHub | Não | M |
-| Assinatura de manifestos | Ed25519 para skills e agentes | Parcial: Ed25519 só para atualizações do app | P |
-| Benchmark de skills | Mede o ganho de cada skill | Não | P |
+| Catálogo de skills | Skills no padrão agentskills.io viram ferramentas que o agente descobre e usa | Parcial: [skills_catalog.py](../packages/core/src/jarvis_core/skills_catalog.py) (`/v1/skills/catalog*`) converte `SKILL.md` em rascunhos revisados para `plugins.parse_manifest` com `skills-catalog.json` no backup | M |
+| Importação de skills | Instala do Hermes Agent, do OpenClaw ou de qualquer repositório GitHub | Parcial: [skills_catalog.py](../packages/core/src/jarvis_core/skills_catalog.py) (`/v1/skills/import/*`) importa com revisão obrigatória do código inteiro, guarda SSRF, análise estática e confirmação única | M |
+| Assinatura de manifestos | Ed25519 para skills e agentes | Parcial: [skills_catalog.py](../packages/core/src/jarvis_core/skills_catalog.py) (`/v1/skills/manifest/verify`) reutiliza `ed25519.verify` (RFC 8032) sobre JSON canônico de skills e agentes | P |
+| Benchmark de skills | Mede o ganho de cada skill | Parcial: [skills_catalog.py](../packages/core/src/jarvis_core/skills_catalog.py) (`/v1/skills/benchmarks`) compara linha de base vs com skill (`delta_pass_rate`, `delta_score`, `delta_latency_ms`) por projeto | P |
 
 ### 7. Ferramentas
 
 | Função | O que faz no OpenJarvis | Parecido no 3.0 | Esforço |
 | --- | --- | --- | --- |
 | Extração de texto de PDF | Lê PDFs com pdfplumber | Parcial: [leitor passivo local](SECURITY_AND_READING_FOUNDATIONS.md#171-leitor-passivo-de-pdf) apenas com biblioteca padrão (`20 MiB`, até 200 páginas, sem scripts e com recusa de PDF criptografado) | P |
-| Navegador automatizado | Playwright com árvore de acessibilidade | Parcial: [navegador passo a passo](BROWSER_FORMS.md) revisado | M |
-| Requisição HTTP e consulta a banco | `http_request`, SQL em SQLite e PostgreSQL | Não (leitura de URL pública existe na pesquisa web) | P |
-| Git, arquivos e patches | Ler, escrever, aplicar diffs e operar Git | Parcial: Modo Desenvolvedor numa cópia isolada | P |
-| Interpretador de código | Python em subprocesso ou em Docker | Parcial: plugins no Windows Sandbox | M |
-| Geração de imagem | DALL-E | Não | P |
-| Transcrição e fala como ferramentas | Whisper da OpenAI e TTS sob demanda do agente | Parcial: motores locais de voz, não expostos como ferramenta | P |
-| Clima, câmbio e macroeconomia | APIs de clima e FXMacroData | Não | P |
+| Navegador automatizado | Playwright com árvore de acessibilidade | Parcial: [a11y_browser.py](../packages/core/src/jarvis_core/a11y_browser.py) (`/v1/browser/a11y/*`) constrói árvore a11y (`e1`..`eN`), aplica guarda SSRF, recusa campos sensíveis e exige confirmação por ação (sem Playwright Chromium) | M |
+| Requisição HTTP e consulta a banco | `http_request`, SQL em SQLite e PostgreSQL | Parcial: [http_sql_tools.py](../packages/core/src/jarvis_core/http_sql_tools.py) (`/v1/tools/http/*` com SSRF + confirmação para mutações e `/v1/tools/sql/query` readonly SQLite/PostgreSQL) | P |
+| Git, arquivos e patches | Ler, escrever, aplicar diffs e operar Git | Parcial: [git_patch_tool.py](../packages/core/src/jarvis_core/git_patch_tool.py) (`/v1/tools/workspace/*`) faz inspeção confinada e exige diff unificado revisado + trava SHA-256 antes de gravar | P |
+| Interpretador de código | Python em subprocesso ou em Docker | Parcial: [media_code_tools.py](../packages/core/src/jarvis_core/media_code_tools.py) (`/v1/tools/code/*`) valida AST e executa apenas via `CodeActSandbox` (Windows Sandbox sem rede) | M |
+| Geração de imagem | DALL-E | Parcial: [media_code_tools.py](../packages/core/src/jarvis_core/media_code_tools.py) (`/v1/tools/image/*`) suporta provedor `local` (loopback) ou `cloud` (HTTPS SSRF-guarded) com prévia e confirmação | P |
+| Transcrição e fala como ferramentas | Whisper da OpenAI e TTS sob demanda do agente | Parcial: [media_code_tools.py](../packages/core/src/jarvis_core/media_code_tools.py) (`/v1/tools/voice/*`) expõe STT/TTS locais aos agentes via opt-in por projeto e confirmação na síntese | P |
+| Clima, câmbio e macroeconomia | APIs de clima e FXMacroData | Parcial: [weather_fx_tools.py](../packages/core/src/jarvis_core/weather_fx_tools.py) (`GET /v1/tools/weather` Open-Meteo e `GET /v1/tools/fx` Frankfurter) somente leitura com cache TTL e SSRF bloqueado | P |
 
 ### 8. Infraestrutura, acesso e interface
 

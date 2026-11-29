@@ -261,6 +261,7 @@ documento novo apareça nesta lista.
 - [Agendador genérico (Fase 21)](docs/SCHEDULER.md)
 - [Serviço sempre ativo e canais (Fase 22)](docs/ALWAYS_ON_AND_CHANNELS.md)
 - [Agentes avançados revisados (Fase 23)](docs/ADVANCED_AGENTS.md)
+- [Skills e ferramentas revisadas (Fase 24)](docs/SKILLS_AND_TOOLS.md)
 - [Lacunas em relação ao OpenJarvis (levantamento, sem implementação)](docs/OPENJARVIS_GAP.md)
 - [Tempo de tela — programas em foco por dia](docs/SCREEN_TIME.md)
 - [Servidor llama.cpp local — iniciar e parar](docs/LLAMA_SERVER.md)
