@@ -624,6 +624,27 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, briefing_feed_digest(outer._connectors, connector_id=cid, limit=raw_lim))
                     except (ValueError, FeedsConnectorError):
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_feeds_digest"})
+                if route.path == "/v1/connectors/health/overview":
+                    if outer._connectors is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connectors_unavailable"})
+                    from .health_connectors import HealthConnectorError, combined_health_overview
+                    query_params = parse_qs(route.query)
+                    local_items = []
+                    if outer._backups is not None:
+                        try:
+                            hist = Workouts(outer._backups.data_dir).history(0)
+                            if isinstance(hist, dict) and isinstance(hist.get("workouts"), list):
+                                local_items = hist["workouts"]
+                        except (OSError, ValueError):
+                            local_items = []
+                    try:
+                        raw_lim = int(query_params.get("limit", ["30"])[0])
+                        return self._json(
+                            HTTPStatus.OK,
+                            combined_health_overview(outer._connectors, local_workouts=local_items, limit=raw_lim),
+                        )
+                    except (ValueError, HealthConnectorError):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_health_overview"})
                 if route.path == "/v1/feedback":
                     ws = outer._feedback_dir()
                     if ws is None:

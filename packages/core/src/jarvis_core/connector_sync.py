@@ -72,6 +72,8 @@ _ALLOWED_KINDS = frozenset(
         "feeds",
         "spotify",
         "apple_music",
+        "oura",
+        "strava",
         "other",
     }
 )

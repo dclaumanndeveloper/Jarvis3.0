@@ -46,6 +46,17 @@ const CONNECTOR_KINDS = [
   { id: "google_drive", label: "Google Drive (drive.readonly)" },
   { id: "google_contacts", label: "Google Contatos (contacts.readonly)" },
   { id: "google_tasks", label: "Google Tasks (tasks.readonly)" },
+  { id: "obsidian", label: "Obsidian (cofre local)" },
+  { id: "notion", label: "Notion (somente leitura)" },
+  { id: "apple_notes", label: "Apple Notes (exportação local)" },
+  { id: "granola", label: "Granola (atas de reunião)" },
+  { id: "dropbox", label: "Dropbox (prefixo autorizado)" },
+  { id: "github_notifications", label: "GitHub Notificações (somente leitura)" },
+  { id: "feeds", label: "Clima, RSS e Hacker News" },
+  { id: "spotify", label: "Spotify (histórico)" },
+  { id: "apple_music", label: "Apple Music (histórico)" },
+  { id: "oura", label: "Oura Ring (sono/prontidão)" },
+  { id: "strava", label: "Strava (atividades)" },
 ];
 
 export function ConnectorsPanel() {
