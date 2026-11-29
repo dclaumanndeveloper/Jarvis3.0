@@ -67,3 +67,11 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
 - **Segurança e recursos:** lê apenas `.md` em pasta absoluta (sem symlinks), pula `.obsidian/`,
   `.git/`, nomes secretos e arquivos `> 5 MiB`, extrai frontmatter + `[[wikilinks]]`, mascara
   segredos e grava no `ConnectorSyncEngine` com deduplicação incremental por hash.
+
+## 20.2 Notion somente leitura (`notion_connector`)
+
+- **Módulo e rota:** `packages/core/src/jarvis_core/notion_connector.py`
+  (`validate_notion_url`, `sync_notion_authorized`, `list_synced_notion_pages`) e
+  `POST /v1/connectors/notion/pages`.
+- **Segurança:** restringe chamadas a `https://api.notion.com/v1/...` via `ssrf_guard`, exige lista
+  explícita de `allowed_page_ids` ou `allowed_database_ids`, mascara segredos e sinaliza injeções.
