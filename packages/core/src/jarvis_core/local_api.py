@@ -209,6 +209,7 @@ class LocalApiServer:
         self._telegram_channel = None
         self._webchat_webhook = None
         self._whatsapp_channel = None
+        self._owner_channels: dict[str, Any] = {}
 
     @property
     def token(self) -> str:
@@ -334,6 +335,22 @@ class LocalApiServer:
                 responder=getattr(self._runtime, "_responder", None),
             )
         return self._whatsapp_channel
+
+    def _owner_channel_service(self, name: str):
+        if self._backups is None:
+            return None
+        if name in self._owner_channels:
+            return self._owner_channels[name]
+        responder = getattr(self._runtime, "_responder", None)
+        factory = None
+        if name == "discord":
+            from .discord_channel import DiscordChannel
+            factory = DiscordChannel
+        if factory is None:
+            return None
+        svc = factory(self._backups.data_dir, autonomy=self._autonomy, responder=responder)
+        self._owner_channels[name] = svc
+        return svc
 
     def start(self) -> None:
         if self._server is not None:
@@ -850,6 +867,22 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.status())
                     except WhatsAppChannelError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_whatsapp_channel", "message": str(exc)[:300]})
+                if route.path in {
+                    "/v1/channels/discord",
+                    "/v1/channels/slack",
+                    "/v1/channels/signal",
+                    "/v1/channels/matrix",
+                    "/v1/channels/teams",
+                }:
+                    cname = route.path.rsplit("/", 1)[-1]
+                    service = outer._owner_channel_service(cname)
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": f"{cname}_unavailable"})
+                    from .messaging_channel import MessagingChannelError
+                    try:
+                        return self._json(HTTPStatus.OK, service.status())
+                    except MessagingChannelError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": f"invalid_{cname}_channel", "message": str(exc)[:300]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -1711,6 +1744,35 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.handle_inbound(payload))
                     except (ValueError, WhatsAppChannelError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_whatsapp_channel", "message": str(exc)[:300]})
+                for cname in ("discord", "slack", "signal", "matrix", "teams"):
+                    if route.path == f"/v1/channels/{cname}/configure":
+                        service = outer._owner_channel_service(cname)
+                        if service is None:
+                            return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": f"{cname}_unavailable"})
+                        payload = self._body()
+                        if payload is None:
+                            return
+                        if not isinstance(payload, dict):
+                            return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": f"invalid_{cname}_channel"})
+                        from .messaging_channel import MessagingChannelError
+                        try:
+                            return self._json(HTTPStatus.OK, service.configure_payload(payload))
+                        except (ValueError, MessagingChannelError) as exc:
+                            return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": f"invalid_{cname}_channel", "message": str(exc)[:300]})
+                    if route.path == f"/v1/channels/{cname}/inbound":
+                        service = outer._owner_channel_service(cname)
+                        if service is None:
+                            return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": f"{cname}_unavailable"})
+                        payload = self._body()
+                        if payload is None:
+                            return
+                        if not isinstance(payload, dict):
+                            return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": f"invalid_{cname}_channel"})
+                        from .messaging_channel import MessagingChannelError
+                        try:
+                            return self._json(HTTPStatus.OK, service.handle_inbound(payload))
+                        except (ValueError, MessagingChannelError) as exc:
+                            return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": f"invalid_{cname}_channel", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
