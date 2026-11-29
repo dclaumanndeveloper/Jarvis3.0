@@ -216,6 +216,7 @@ class LocalApiServer:
         self._dag_workflows = None
         self._hybrid_agents = None
         self._code_bridge = None
+        self._skills_catalog = None
 
     @property
     def token(self) -> str:
@@ -413,6 +414,14 @@ class LocalApiServer:
             from .code_agent_bridge import CodeAgentBridge
             self._code_bridge = CodeAgentBridge(self._backups.data_dir)
         return self._code_bridge
+
+    def _skills_catalog_service(self):
+        if self._backups is None:
+            return None
+        if self._skills_catalog is None:
+            from .skills_catalog import SkillsCatalogService
+            self._skills_catalog = SkillsCatalogService(self._backups.data_dir)
+        return self._skills_catalog
 
     def start(self) -> None:
         if self._server is not None:
@@ -981,6 +990,18 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, build_agent_card(base_url=outer.url, host=outer._host))
                     except A2AProtocolError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_a2a_card", "message": str(exc)[:300]})
+                if route.path == "/v1/skills/catalog":
+                    service = outer._skills_catalog_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "skills_catalog_unavailable"})
+                    pid = parse_qs(route.query).get("project_id", [outer._projects.active().id if outer._projects is not None else "default"])[0]
+                    return self._json(HTTPStatus.OK, service.list_catalog(pid))
+                if route.path == "/v1/skills/benchmarks":
+                    service = outer._skills_catalog_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "skills_catalog_unavailable"})
+                    pid = parse_qs(route.query).get("project_id", [outer._projects.active().id if outer._projects is not None else "default"])[0]
+                    return self._json(HTTPStatus.OK, {"benchmarks": service.list_catalog(pid)["benchmarks"]})
                 if route.path == "/v1/notes":
                     if outer._notes is None:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "notes_unavailable"})
@@ -2138,6 +2159,108 @@ class LocalApiServer:
                         )
                     except (ValueError, A2AProtocolError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_a2a_task", "message": str(exc)[:300]})
+                if route.path == "/v1/skills/catalog/register":
+                    service = outer._skills_catalog_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "skills_catalog_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_skill"})
+                    from .skills_catalog import SkillsCatalogError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    try:
+                        return self._json(HTTPStatus.CREATED, service.register_agentskill(pid, payload.get("markdown", "")))
+                    except (ValueError, SkillsCatalogError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_skill", "message": str(exc)[:300]})
+                if route.path == "/v1/skills/import/prepare":
+                    service = outer._skills_catalog_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "skills_catalog_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_skill_import"})
+                    from .skills_catalog import SkillsCatalogError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.prepare_import(
+                                pid,
+                                source=payload.get("source", ""),
+                                name=payload.get("name", ""),
+                                url=payload.get("url"),
+                                files=payload.get("files"),
+                            ),
+                        )
+                    except (ValueError, SkillsCatalogError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_skill_import", "message": str(exc)[:300]})
+                if route.path == "/v1/skills/import/confirm":
+                    service = outer._skills_catalog_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "skills_catalog_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_skill_import"})
+                    from .skills_catalog import SkillsCatalogError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.confirm_import(
+                                pid,
+                                payload.get("confirmation_token", ""),
+                                bundle_sha256=payload.get("bundle_sha256", ""),
+                            ),
+                        )
+                    except (ValueError, SkillsCatalogError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_skill_import", "message": str(exc)[:300]})
+                if route.path == "/v1/skills/manifest/verify":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_manifest"})
+                    from .skills_catalog import SkillsCatalogError, verify_manifest_signature
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            verify_manifest_signature(
+                                payload.get("manifest"),
+                                payload.get("public_key_hex", ""),
+                                payload.get("signature_hex", ""),
+                                kind=payload.get("kind", "skill"),
+                            ),
+                        )
+                    except (ValueError, SkillsCatalogError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_manifest", "message": str(exc)[:300]})
+                if route.path == "/v1/skills/benchmarks":
+                    service = outer._skills_catalog_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "skills_catalog_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    if not isinstance(payload, dict):
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_benchmark"})
+                    from .skills_catalog import SkillsCatalogError
+                    pid = str(payload.get("project_id") or (outer._projects.active().id if outer._projects is not None else "default"))
+                    try:
+                        return self._json(
+                            HTTPStatus.CREATED,
+                            service.record_benchmark(
+                                pid,
+                                payload.get("skill_name", ""),
+                                payload.get("cases", []),
+                            ),
+                        )
+                    except (ValueError, SkillsCatalogError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_benchmark", "message": str(exc)[:300]})
                 if route.path == "/v1/backups/restore": return self._backup_restore()
                 if route.path == "/v1/projects":
                     if outer._projects is None:
@@ -2167,6 +2290,8 @@ class LocalApiServer:
                         outer._ai_providers.discard()
                     if outer._browser is not None:
                         outer._browser.end()  # cookies and pages never cross projects
+                    if outer._skills_catalog is not None:
+                        outer._skills_catalog.reset_pending()
                     for identifier, request in list(outer._note_requests.items()):
                         if request.proposal.capability in {"meetings", "ai_providers", "planner", "browser"}:
                             outer._note_requests.pop(identifier)
