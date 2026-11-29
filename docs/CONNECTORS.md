@@ -41,3 +41,12 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
 - **Segurança:** aceita apenas escopo `Mail.Read` (recusa `Mail.Send`/`Mail.ReadWrite`), restringe
   chamadas a `https://graph.microsoft.com/v1.0/...` via `ssrf_guard` e usa cursores
   `@odata.nextLink`/`@odata.deltaLink` no `ConnectorSyncEngine`.
+
+## 19.4 Google Drive somente leitura (`gdrive_connector`)
+
+- **Módulo e rota:** `packages/core/src/jarvis_core/gdrive_connector.py`
+  (`validate_gdrive_scopes`, `validate_gdrive_url`, `sync_gdrive_authorized`,
+  `list_synced_drive_files`) e `POST /v1/connectors/gdrive/files`.
+- **Segurança:** exige `drive.readonly` / `drive.metadata.readonly`, restringe endpoints a
+  `https://www.googleapis.com/drive/v3/...`, exige lista explícita de pastas ou arquivos
+  autorizados (`allowed_folder_ids` / `allowed_file_ids`) e pula nomes secretos e arquivos `> 20 MiB`.
