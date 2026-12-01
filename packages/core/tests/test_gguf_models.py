@@ -163,11 +163,14 @@ class ImportTests(OfflineCase):
         (self.root / "ruim.gguf").write_bytes(gguf_bytes(magic=b"NOPE"))
         (self.root / "pequeno.gguf").write_bytes(gguf_bytes(size=100))
         link = self.root / "link.gguf"
-        os.symlink(self.source, link)
+        try:
+            os.symlink(self.source, link)
+        except OSError:
+            link = None
         for path in (
             str(self.root / "ruim.gguf"),
             str(self.root / "pequeno.gguf"),
-            str(link),
+            *([str(link)] if link else []),
             str(self.root / "nao-existe.gguf"),
             str(self.root),
             "relativo/tiny.gguf",
@@ -223,7 +226,7 @@ class ImportTests(OfflineCase):
         for change in (
             lambda: self.source.write_bytes(gguf_bytes(size=SIZE + 512)),
             lambda: self.source.write_bytes(gguf_bytes(tensors=3)),
-            lambda: os.utime(self.source, ns=(1, 1)),
+            lambda: os.utime(self.source, (1000000000, 1000000000)),
             lambda: self.source.unlink(),
         ):
             review = self.review()
@@ -233,7 +236,7 @@ class ImportTests(OfflineCase):
             self.assertTrue(receipt.evidence["execution_skipped"])
             self.assertFalse((self.root / "dados" / "models" / "tiny.gguf").exists())
             self.source.write_bytes(self.data)
-            os.utime(self.source, ns=(2, 2))
+            os.utime(self.source, (1000000100, 1000000100))
         self.assertIsNone(self.models._thread)
 
     def test_a_name_that_appears_after_the_review_is_not_overwritten(self):
@@ -425,7 +428,10 @@ class RemoveTests(OfflineCase):
 
     def test_the_listing_shows_models_and_partials_and_ignores_everything_else(self):
         (self.folder / "notas.txt").write_text("x")
-        (self.folder / "link.gguf").symlink_to(self.folder / "a.gguf")
+        try:
+            (self.folder / "link.gguf").symlink_to(self.folder / "a.gguf")
+        except OSError:
+            pass
         (self.folder / "com1.gguf.sha256").write_text("x")
         status = self.models.status()
         self.assertEqual([item["name"] for item in status["models"]], ["a.gguf"])

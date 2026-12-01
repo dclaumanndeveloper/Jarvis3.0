@@ -62,7 +62,7 @@ function install(page) {
           speech_status: { detail: 'Synthetic', ready: false },
           list_projects: { projects: [{ id: 'personal', name: 'Pessoal' }], active_id: 'personal' },
           list_memory: [],
-          memory_maintenance: { total: 0, excluded: 0, conversation_retention: 100, frozen: false, snapshot_at: null, can_rollback: false },
+          memory_maintenance: { counts: {}, total: 0, excluded: 0, conversation_retention: 100, frozen: false, snapshot_at: null, can_rollback: false },
           memory_graph: { nodes: [], edges: [], notice: '' },
         };
         if (!(command in responses)) throw new Error(`Unexpected IPC: ${command}`);
@@ -77,7 +77,7 @@ test('vision and semantic memory expose only local profiles and explain cloud re
   await page.goto('/');
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
 
-  await page.locator('nav').getByRole('button', { name: /Visão/ }).click();
+  await page.locator('nav').getByRole('button', { name: 'Visão Imagem revisada, análise local' }).click();
   await expect(page.getByText(/Perfis em nuvem \(1\) ficam bloqueados na Visão/)).toBeVisible();
   const visionSelect = page.getByLabel('Perfil local de IA (nuvem recusada)');
   await expect(visionSelect).toHaveValue('');

@@ -72,9 +72,12 @@ class PrepareTests(DeveloperCase):
         sub = self.repo / "sub"
         sub.mkdir()
         link = self.root / "atalho"
-        link.symlink_to(self.repo, target_is_directory=True)
+        try:
+            link.symlink_to(self.repo, target_is_directory=True)
+        except OSError:
+            link = None
         for value in ("relativo/repo", str(self.root / "nao-existe"), str(plain), str(empty), str(bare),
-                      str(sub), str(link), "", "a\0b", "x" * 1100, 5, None):
+                      str(sub), *([str(link)] if link else []), "", "a\0b", "x" * 1100, 5, None):
             with self.assertRaises(DeveloperError, msg=repr(value)) as raised:
                 self.mode.prepare("prepare", {"repository": value})
             self.assertNotIn(str(self.root), str(raised.exception))

@@ -106,7 +106,13 @@ class ReviewTests(CommitCase):
             self.review_commit()
         import shutil
 
-        shutil.rmtree(nested)
+        def make_writable_and_retry(function, path, exc):
+            import os
+            import stat
+            os.chmod(path, stat.S_IWRITE)
+            function(path)
+
+        shutil.rmtree(nested, onexc=make_writable_and_retry)
         for index in range(51):
             self.write(f"m/{index}.txt", "a\n")
         with self.assertRaises(ValueError):

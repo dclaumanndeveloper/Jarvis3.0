@@ -148,7 +148,7 @@ async function open(page) {
 
 const writes = page => page.evaluate(() => window.calls.filter(c =>
   (c.command === 'external_calendars' && !['read', 'reconcile', 'preview', 'discard'].includes(c.args.action)) ||
-  (c.command === 'local_agenda' && !['preview', 'discard'].includes(c.args.action)) ||
+  (c.command === 'local_agenda' && !['read', 'preview', 'discard'].includes(c.args.action)) ||
   c.command === 'confirm_note'
 ).length);
 

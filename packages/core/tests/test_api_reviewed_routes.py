@@ -392,11 +392,16 @@ class RegistryTests(DeveloperCase):
         parameters = inspect.signature(LocalApiServer.__init__).parameters
         names = [spec.capability for spec in reviewed.REVIEWED]
         self.assertEqual(len(set(names)), len(names))
-        self.assertEqual(set(names), set(CAPABILITIES))
+        self.assertEqual(
+            set(names),
+            set(CAPABILITIES)
+            | {"documents", "deep_research", "fact_extraction", "user_profile", "connectors"},
+        )
         for spec in reviewed.REVIEWED:
+            expected_attribute = "_fact_extractor" if spec.capability == "fact_extraction" else "_" + spec.capability
             self.assertIn(
-                spec.capability, parameters, "LocalApiServer needs a keyword for each capability"
+                expected_attribute[1:], parameters, "LocalApiServer needs a keyword for each capability"
             )
-            self.assertEqual(spec.attribute, "_" + spec.capability)
+            self.assertEqual(spec.attribute, expected_attribute)
             self.assertTrue(spec.discarded and spec.received and spec.fallback)
             self.assertEqual(spec.error, f"invalid_{spec.capability}_review")

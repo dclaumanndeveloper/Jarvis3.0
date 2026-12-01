@@ -52,7 +52,8 @@ function install(page) {
         if (command === 'project_notebook') return { objective: '', description: '', decisions: [], resume_point: '' };
         if (command === 'usage_insights') return { available: false, total: 0, summary: '', habits: [], sequences: [], failures: [], unconfirmed: [], suggestions: [] };
         if (command === 'self_report') return { available: false, summary: '', indicators: [], actions: [], limits: [] };
-        return {};
+        if (command === 'local_agenda') return { items: [] };
+        throw new Error(`IPC não simulado: ${command}`);
       },
     };
   }, { mid: meetingId });
@@ -66,7 +67,7 @@ test('opt-in speaker labels and reviewed relabel in meetings without biometric c
   await expect(page.getByText(/agrupamento acústico aproximado, sem identificação biométrica/)).toBeVisible();
   await page.getByLabel('Reunião salva').selectOption(meetingId);
   await page.getByText('Rótulos locais de locutores (apelidos desta reunião)').click();
-  await page.getByLabel('Locutor 2').fill('Carlos');
+  await page.getByRole('textbox', { name: 'Locutor 2' }).fill('Carlos');
   await page.getByRole('button', { name: 'Revisar rótulos de locutores' }).click();
   await page.getByRole('button', { name: 'Confirmar' }).click();
   await expect(page.getByText('Rótulos locais de locutores atualizados.')).toBeVisible();

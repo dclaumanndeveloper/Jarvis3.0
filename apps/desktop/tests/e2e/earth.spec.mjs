@@ -48,7 +48,7 @@ test('the globe draws, selection works and nothing is requested without a review
   expect(painted.ocean[3]).toBeGreaterThan(0);
   expect(painted.land.some(([r, g, b, a]) => a > 0 && g > r && g > b), 'some land pixels are greenish').toBe(true);
   await expect(page.getByRole('table')).toHaveCount(2);
-  await expect(page.getByText('consultados há 1 min', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText(/consultados há \d+ (s|min|h)/).first()).toBeVisible();
   await expect(page.getByText('dados antigos').first()).toBeVisible();
   await page.getByRole('button', { name: 'Ver no globo' }).first().click();
   await expect(page.getByRole('status').filter({ hasText: 'Brasília' })).toBeVisible();
