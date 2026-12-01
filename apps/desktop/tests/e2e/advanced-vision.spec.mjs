@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
 
 test('advanced vision opens nothing on its own and face removal needs a reviewed confirmation', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: /Visão/ }).first().click();
+  await page.getByRole('button', { name: 'Visão Imagem revisada, análise local' }).click();
   await expect(page.getByText('Visão contínua (opcional, com limite de tempo)')).toBeVisible();
   await expect(page.locator('.capture-indicator')).toHaveCount(0);
   await expect(page.getByText('Diego')).toBeVisible();

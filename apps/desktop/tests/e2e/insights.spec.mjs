@@ -29,7 +29,7 @@ test('patterns are computed only when asked, with the chosen period and the loca
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.getByText('Padrões do seu histórico').click();
   expect(await page.evaluate(() => window.calls.filter(c => c.command === 'usage_insights').length)).toBe(0);
-  await page.getByLabel('Período').selectOption('60');
+  await page.locator('details').filter({ hasText: 'Padrões do seu histórico' }).getByLabel('Período').selectOption('60');
   await page.getByRole('button', { name: 'Calcular padrões' }).click();
   await expect(page.getByText('Criar nota por volta das 08h')).toBeVisible();
   await expect(page.getByRole('table').getByText('criar nota')).toBeVisible();

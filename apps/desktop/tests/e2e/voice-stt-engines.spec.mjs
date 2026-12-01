@@ -48,11 +48,13 @@ function install(page) {
         if (command === 'project_notebook') return { objective: '', description: '', decisions: [], resume_point: '' };
         if (command === 'local_ai_settings') return { enabled: false, url: 'http://127.0.0.1:11434', model: '' };
         if (command === 'ai_providers') return { profiles: [], default_id: '', project_id: 'personal', last_output: null };
-        if (command === 'profiles') return { active_id: 'main', next_id: 'main', profiles: [] };
-        if (command === 'local_mcp') return { servers: [], tools: [], pending: null, busy: false, history: [] };
+        if (command === 'profiles') return { session_open: true, active: { id: 'main', locked: false }, next: { id: 'main' }, profiles: [] };
+        if (command === 'local_mcp') return { enabled: false, servers: {}, catalog: {}, busy: false, message: '', validator_available: false, last_call: null };
         if (command === 'usage_insights') return { available: false, total: 0, summary: '', habits: [], sequences: [], failures: [], unconfirmed: [], suggestions: [] };
         if (command === 'self_report') return { available: false, summary: '', indicators: [], actions: [], limits: [] };
-        return {};
+        if (command === 'local_agenda') return { items: [] };
+        if (['proactive', 'autonomy', 'legacy_import'].includes(command)) throw new Error('Indisponível no teste');
+        throw new Error(`IPC não simulado: ${command}`);
       },
     };
   });
@@ -66,12 +68,12 @@ test('switches between whisper_cpp, vosk and faster_whisper without implicit sen
   const select = page.getByLabel('Motor de transcrição local (STT)');
   await select.selectOption('vosk');
   await page.getByLabel('Pasta do modelo Vosk (caminho absoluto)').fill('C:/models/vosk-pt');
-  await page.getByRole('button', { name: 'Salvar e aplicar' }).click();
+  await page.locator('.voice-settings').getByRole('button', { name: 'Salvar e aplicar' }).click();
   await expect(page.getByText('Preferências salvas e aplicadas.')).toBeVisible();
 
   await select.selectOption('faster_whisper');
   await page.getByLabel('Pasta do modelo faster-whisper (com model.bin)').fill('C:/models/fw-small');
-  await page.getByRole('button', { name: 'Validar arquivos' }).click();
+  await page.locator('.voice-settings').getByRole('button', { name: 'Validar arquivos' }).click();
   await expect(page.getByText(/faster_whisper validado/)).toBeVisible();
 
   const turns = await page.evaluate(() => window.calls.filter(c => c.command === 'submit_turn'));

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -10,6 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
@@ -42,8 +44,10 @@ class GitPatchToolTests(unittest.TestCase):
             self.assertTrue(res["untrusted_content"])
             self.assertIn("[chave de api removida]", res["content"])
 
-            subprocess.run(["git", "init"], cwd=root, capture_output=True, check=True)
-            status = inspect_workspace(root, "git_status")
+            env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            subprocess.run(["git", "init"], cwd=root, capture_output=True, check=True, env=env)
+            with patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1"}):
+                status = inspect_workspace(root, "git_status")
             self.assertEqual(status["action"], "git_status")
             self.assertIn("notes/", status["content"])
 

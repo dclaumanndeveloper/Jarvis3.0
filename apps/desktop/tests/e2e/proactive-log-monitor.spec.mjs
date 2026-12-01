@@ -105,7 +105,8 @@ function install(page) {
         if (command === 'project_notebook') return { objective: '', next_step: '', decisions: [] };
         if (command === 'local_mcp') return { servers: [] };
         if (command === 'list_schedules') return { items: [], overdue: [] };
-        return {};
+        if (command === 'local_agenda') return { items: [] };
+        throw new Error(`IPC não simulado: ${command}`);
       },
     };
   });

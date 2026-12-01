@@ -149,4 +149,14 @@ são acionados pelos testes.
 Referências oficiais consultadas:
 [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/),
 [NVIDIA NIM](https://docs.api.nvidia.com/nim/reference/mistralai-mixtral-8x22b-instruct-infer),
-[llama.cpp server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server).
+[llama.cpp server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) e
+[vLLM OpenAI-compatible server](https://docs.vllm.ai/en/latest/serving/openai_compatible_server/).
+
+## vLLM local (Fase 25.1)
+
+O perfil **vLLM** é local, opcional e compatível com a rota OpenAI Chat Completions em
+`http://127.0.0.1:8000/v1/chat/completions` (a porta pode ser alterada, mas o endereço precisa
+continuar em `127.0.0.1` ou `[::1]`). Ele não instala o vLLM, não baixa nem inicia modelos, não
+aceita chave e não permite hosts de rede. Cada teste ou geração ainda mostra o destino e o texto
+na revisão, exige confirmação única, não tem ferramentas, fallback ou repetição automática e trata
+qualquer resposta apenas como texto não confiável.

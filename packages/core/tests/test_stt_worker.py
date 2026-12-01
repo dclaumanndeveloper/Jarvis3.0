@@ -182,6 +182,7 @@ class SttWorkerTests(unittest.TestCase):
             env = {
                 **os.environ,
                 "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+                "PYTHONIOENCODING": "utf-8",
             }
             done = subprocess.run(
                 [
@@ -197,6 +198,7 @@ class SttWorkerTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 env=env,
             )
             self.assertEqual(done.returncode, 1)

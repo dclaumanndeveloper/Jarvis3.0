@@ -274,6 +274,10 @@ interface nativa:
 - **24.7–24.9 Código, imagem e voz:** confirme recusa de código sem Windows Sandbox ativo em `/v1/tools/code/*`, validação loopback/SSRF em `/v1/tools/image/*` e bloqueio antes de opt-in em `/v1/tools/voice/*`.
 - **24.10–24.11 Clima/câmbio e navegador a11y:** valide `GET /v1/tools/weather`, `GET /v1/tools/fx` e fluxo `/v1/browser/a11y/snapshot` → `/action/prepare` → `/action/confirm` confirmando recusa de campos sensíveis (`cc-number`, senha, CPF).
 
+## Fase 25: o que validar
+
+- **25.1 vLLM local:** inicie manualmente um servidor vLLM de teste em `127.0.0.1:8000` com um modelo já disponível. Em **Sistema → Provedores de IA**, cadastre um perfil `vLLM`, confira na prévia o destino `/v1/chat/completions` e que não há campo de chave, execute o teste somente após confirmar e valide uma resposta de texto. Tente um endereço fora do loopback (deve recusar). O Jarvis não instala, baixa nem inicia o vLLM.
+
 ## Autonomia por nível: o que validar
 
 Use um perfil **de teste**. Veja [Autonomia por nível](AUTONOMY.md).

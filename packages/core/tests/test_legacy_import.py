@@ -203,9 +203,13 @@ class LegacyImportTests(OfflineCase):
         if hasattr(os, "symlink"):
             outside = legacy_folder(self.root / "outra")
             (self.source / "projects.json").unlink()
-            os.symlink(outside / "projects.json", self.source / "projects.json")
-            with self.assertRaisesRegex(ValueError, "link simbólico"):
-                self.service.prepare("import", {"path": str(self.source)})
+            try:
+                os.symlink(outside / "projects.json", self.source / "projects.json")
+            except OSError:
+                pass
+            else:
+                with self.assertRaisesRegex(ValueError, "link simbólico"):
+                    self.service.prepare("import", {"path": str(self.source)})
         empty = self.root / "vazia"
         empty.mkdir()
         with self.assertRaisesRegex(ValueError, "Nada para importar"):

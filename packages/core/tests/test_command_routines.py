@@ -99,7 +99,10 @@ class StorageTests(RoutineCase):
     def test_symlinked_file_is_refused(self):
         target = self.root / "outside.json"
         target.write_text(json.dumps({"version": 1, "routines": [], "rules": []}), "utf-8")
-        os.symlink(target, self.root / FILE_NAME)
+        try:
+            os.symlink(target, self.root / FILE_NAME)
+        except OSError:
+            self.skipTest("links simbólicos indisponíveis")
         with self.assertRaises(ValueError):
             self.book.read()
 

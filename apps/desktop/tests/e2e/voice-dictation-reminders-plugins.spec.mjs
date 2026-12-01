@@ -63,11 +63,12 @@ function install(page) {
         if (command === 'project_notebook') return { objective: '', description: '', decisions: [], resume_point: '' };
         if (command === 'local_ai_settings') return { enabled: false, url: 'http://127.0.0.1:11434', model: '' };
         if (command === 'ai_providers') return { profiles: [], default_id: '', project_id: 'personal', last_output: null };
-        if (command === 'profiles') return { active_id: 'main', next_id: 'main', profiles: [] };
-        if (command === 'local_mcp') return { servers: [], tools: [], pending: null, busy: false, history: [] };
+        if (command === 'profiles') return { session_open: true, active: { id: 'main', locked: false }, next: { id: 'main' }, profiles: [] };
+        if (command === 'local_mcp') return { enabled: false, servers: {}, catalog: {}, busy: false, message: '', validator_available: false, last_call: null };
         if (command === 'usage_insights') return { available: false, total: 0, summary: '', habits: [], sequences: [], failures: [], unconfirmed: [], suggestions: [] };
         if (command === 'self_report') return { available: false, summary: '', indicators: [], actions: [], limits: [] };
-        return {};
+        if (command === 'local_agenda') return { items: [] };
+        throw new Error(`IPC não simulado: ${command}`);
       },
     };
   });
@@ -83,7 +84,7 @@ test('voice plugin review card requires click confirmation and voice reminder to
   await page.getByRole('button', { name: /Conversa/ }).click();
   await page.getByLabel('Mensagem para Jarvis').fill('executar plugin teste comando eco com texto oi');
   await page.getByRole('button', { name: 'Enviar mensagem' }).click();
-  await expect(page.getByText('Executar o plugin teste, comando eco')).toBeVisible();
+  await expect(page.getByText('Executar o plugin teste, comando eco', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.pluginExecuted)).toBe(false);
   await page.getByRole('button', { name: /Confirmar somente este comando/ }).click();
   expect(await page.evaluate(() => window.pluginExecuted)).toBe(true);

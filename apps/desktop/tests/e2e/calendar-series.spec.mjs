@@ -64,7 +64,7 @@ test('an occurrence can be edited but never deleted, and the review says it is o
 test('reading the series is its own reviewed step and the series edit only carries text', async ({ page }) => {
   await install(page);
   await open(page);
-  await page.getByRole('button', { name: 'Revisar leitura da série (para editá-la)' }).click();
+  await page.getByRole('button', { name: 'Revisar leitura da série (para editá-la ou excluí-la)' }).click();
   await expect(page.getByText(/Lê o evento-mestre da série/)).toBeVisible();
   const read = await page.evaluate(() => window.calls.find(c => c.args && c.args.action === 'preview').args.parameters);
   expect(read).toMatchObject({ action: 'series', event_id: 'inst-1', snapshot_id: 's1' });

@@ -210,10 +210,11 @@ class StrictPolicyTests(PublishCase):
         with patch("jarvis_core.developer_publish.shutil.which", return_value="gh"):
             with self.assertRaises(publish.PublishError):
                 policy.git_args()
-        with patch("jarvis_core.developer_publish.shutil.which", return_value="/opt/gh dir/bin/gh"):
+        fake_gh = str(Path.cwd() / "gh dir" / "gh")
+        with patch("jarvis_core.developer_publish.shutil.which", return_value=fake_gh):
             args = policy.git_args()
         self.assertIn("credential.helper=", args)
-        self.assertIn('credential.helper=!"/opt/gh dir/bin/gh" auth git-credential', args)
+        self.assertIn('credential.helper=!"' + fake_gh.replace("\\", "/") + '" auth git-credential', args)
         self.assertIn("protocol.allow=never", args)
         self.assertIn("protocol.https.allow=always", args)
         self.assertIn("http.followRedirects=false", args)

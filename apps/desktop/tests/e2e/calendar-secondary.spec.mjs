@@ -92,7 +92,7 @@ test('outlook: listing the calendars is its own reviewed, read-only step', async
 test('google: a typed calendar id is optional and defaults to the principal calendar', async ({ page }) => {
   await install(page);
   await open(page, 'google');
-  await expect(page.getByRole('button', { name: 'Revisar lista de calendários da conta' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Revisar lista de calendários da conta' })).toBeVisible();
   await page.getByRole('button', { name: 'Revisar consulta deste período' }).click();
   expect((await preview(page))[0].calendar).toBe('');
   await page.getByRole('button', { name: /Descartar/ }).first().click().catch(() => {});

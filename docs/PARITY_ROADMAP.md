@@ -91,6 +91,18 @@ Fora por não depender de código: webhooks de calendário (exigem servidor púb
 oficial), chave de assinatura das atualizações (do dono), Edge TTS (decisão), treino contínuo (sem sensores).
 A criptografia dos arquivos do perfil virou o item 16.6, por decisão do dono.
 
+## Fase 25: infraestrutura e acesso externo
+
+O cronograma complementar de OpenJarvis começa esta fase com motores de IA locais em entregas
+separadas. Cada motor é apenas um perfil opcional: não instala dependências, não baixa modelos e
+nunca inicia um servidor por conta própria.
+
+| Item | Entrega | Estado |
+| --- | --- | --- |
+| 25.1 | Perfil local vLLM, compatível com OpenAI Chat Completions e restrito a loopback | Feito no código e nos testes offline; falta servidor/modelo vLLM real |
+| 25.2 | SGLang, LM Studio e LiteLLM (um PR por motor) | Pendente |
+| 25.3–25.8 | API compatível com OpenAI, servidor MCP, CLI/SDK, acesso remoto, sandbox leve e rastreio de dados sensíveis | Pendente |
+
 ## O que ainda precisa de decisão ou de você
 
 - **Identificação facial** (Fase 10): implementada como **recurso local, opt-in e sem nuvem**, com cadastro por consentimento explícito, indicador visível quando a câmera está ativa e as salvaguardas biométricas descritas em [visão avançada](ADVANCED_VISION.md#3-identificação-facial-local-por-consentimento-10c). O limite de similaridade não foi calibrado com pessoas reais.

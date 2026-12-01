@@ -276,6 +276,7 @@ class ProviderTests(ProviderCase):
             {"provider": "llama_cpp", "url": "http://192.168.1.1:8080"},
             {"provider": "llama_cpp", "url": "http://127.0.0.1:8080/private"},
             {"provider": "llama_cpp", "url": "http://user:pass@127.0.0.1"},
+            {"provider": "vllm", "url": "http://10.0.0.2:8000"},
             {"provider": "ollama", "url": "http://127.0.0.1:11434", "model": "model:cloud"},
         ):
             with self.assertRaises(ValueError):
@@ -353,14 +354,14 @@ class ProtocolTests(OfflineCase):
                     ).encode()
                 )
 
-        for provider in ("openai", "nvidia", "llama_cpp"):
+        for provider in ("openai", "nvidia", "llama_cpp", "vllm"):
             p = profile(
                 {
                     "id": "a" * 32,
                     "name": "Teste",
                     "provider": provider,
                     "model": "test",
-                    "url": CLOUD.get(provider, "http://127.0.0.1:8080"),
+                    "url": "http://127.0.0.1:8000" if provider == "vllm" else CLOUD.get(provider, "http://127.0.0.1:8080"),
                 }
             )
             opener = Opener()
