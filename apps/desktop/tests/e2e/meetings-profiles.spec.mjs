@@ -72,7 +72,7 @@ test('meetings never auto-select cloud and require egress alert plus exact trans
   await expect(page.getByText(/na revisão abaixo você verá a transcrição exata/)).toBeVisible();
   await page.getByRole('button', { name: /Revisar geração de ata com OpenAI \(nuvem\)/ }).click();
 
-  const review = page.getByRole('generic').filter({ hasText: 'Isto envia a transcrição completa' }).first();
+  const review = page.locator('.proposal').filter({ hasText: 'Isto envia a transcrição completa' });
   await expect(page.getByRole('alert')).toContainText('para fora do seu computador');
   await expect(review).toContainText('https://api.openai.com/v1/chat/completions');
   await expect(review).toContainText('Ana deve revisar a entrega até 2026-12-01.');

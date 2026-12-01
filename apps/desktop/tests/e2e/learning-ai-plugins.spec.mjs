@@ -117,9 +117,10 @@ function install(page) {
         if (command === 'get_memory_settings') return { retention: 25 };
         if (command === 'voice_status') return { enabled: false, detail: 'off', available: false, reason: '' };
         if (command === 'speech_status') return { available: false, detail: 'off', engine: 'none', voice_reminders: false };
-        if (command === 'local_mcp') return { servers: [] };
+        if (command === 'local_mcp') return { enabled: false, servers: {}, catalog: {}, busy: false, message: '', validator_available: false, last_call: null };
         if (command === 'list_schedules') return { items: [], overdue: [] };
-        return {};
+        if (command === 'local_agenda') return { items: [] };
+        throw new Error(`IPC não simulado: ${command}`);
       },
     };
   });
@@ -128,7 +129,7 @@ function install(page) {
 test('aprendizado proposto sugere plugin aprovado apenas como rascunho e exige revisão separada para executar', async ({ page }) => {
   await install(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Sistema' }).click();
+  await page.locator('nav').getByRole('button', { name: /Sistema/ }).click();
   await page.getByText(/Aprendizado proposto e seleção revisada de plugins/).click();
   await page.getByLabel('Objetivo para escolher plugin aprovado').fill('ver clima');
   await page.getByRole('button', { name: 'Propor chamada com IA' }).click();

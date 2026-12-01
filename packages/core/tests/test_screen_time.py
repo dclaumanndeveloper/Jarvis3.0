@@ -436,7 +436,10 @@ class StoredFileTests(Base):
         folder.mkdir()
         target = self.root / "alvo.json"
         target.write_text(json.dumps({"version": 1, "days": {"2030-01-02": {"a.exe": 5}}}))
-        (folder / "screen-time.json").symlink_to(target)
+        try:
+            (folder / "screen-time.json").symlink_to(target)
+        except OSError:
+            self.skipTest("links simbólicos indisponíveis")
         self.assertIn("link simbólico", self.build().status()["problem"])
 
     def test_a_file_over_the_size_limit_is_ignored(self):

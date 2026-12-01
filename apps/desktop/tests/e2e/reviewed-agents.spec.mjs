@@ -67,7 +67,8 @@ function install(page) {
         if (command === 'speech_status') return { ready: false, detail: '' };
         if (command === 'list_schedules') return { schedules: [] };
         if (command === 'project_notebook') return { objective: '', description: '', decisions: [], resume_point: '' };
-        return {};
+        if (command === 'local_agenda') return { items: [] };
+        throw new Error(`IPC não simulado: ${command}`);
       },
     };
   });
@@ -81,6 +82,10 @@ test('multi-step reviewed agent plan stays visible and pending until confirmed p
 
   await page.getByLabel('Título da sessão').fill('Plano teste');
   await page.getByLabel('Objetivo geral').fill('Validar etapas revisadas');
+  await page.getByLabel('Título da etapa').fill('Passo de teste');
+  await page.getByLabel('Conteúdo / pergunta / título da tarefa').fill('Nota de teste');
+  await page.getByRole('button', { name: 'Adicionar etapa' }).click();
+  await page.getByRole('listitem').filter({ hasText: 'Registrar diagnóstico inicial' }).getByRole('button', { name: 'Remover' }).click();
   await page.getByRole('button', { name: 'Revisar criação do plano' }).click();
   await page.getByRole('button', { name: 'Preparar confirmação' }).click();
   await page.getByRole('button', { name: 'Confirmar somente esta ação' }).click();

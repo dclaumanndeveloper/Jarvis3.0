@@ -160,7 +160,7 @@ class ApprovalTests(PluginCase):
         self.write("clima")
         review = self.review("approve", "clima")
         preview = review["preview"]
-        self.assertEqual(preview["source"], GOOD)
+        self.assertEqual(preview["source"].encode("utf-8"), (self.folder / "clima.py").read_bytes())
         self.assertEqual(len(preview["sha256"]), 64)
         self.assertEqual(preview["permission_labels"], {"network": "usar a rede"})
         self.assertIn("ESTE arquivo exato", preview["effect"])

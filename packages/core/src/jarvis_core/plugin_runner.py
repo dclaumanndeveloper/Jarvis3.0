@@ -148,7 +148,7 @@ def run_plugin(data_dir, name, command, source, arguments, permissions, *, timeo
     layers = ["audit_hook"] + (["resource_limits"] if sys.platform != "win32" else []) + (["network_namespace"] if prefix else [])
     try:
         process = subprocess.Popen(
-            [*prefix, sys.executable, "-I", str(WORKER)], cwd=workdir, env=environment(workdir), stdin=subprocess.PIPE,
+            [*prefix, getattr(sys, "_base_executable", sys.executable) if sys.platform == "win32" else sys.executable, "-I", str(WORKER)], cwd=workdir, env=environment(workdir), stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, shell=False, **options,
         )
 

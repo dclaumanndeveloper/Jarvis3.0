@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import os
 import secrets
 import subprocess
 import time
@@ -119,6 +120,7 @@ def inspect_workspace(
             cwd=str(base),
             capture_output=True,
             text=True,
+            env={key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")},
             timeout=10,
             check=False,
         )
