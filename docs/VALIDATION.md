@@ -277,6 +277,7 @@ interface nativa:
 ## Fase 25: o que validar
 
 - **25.1 vLLM local:** inicie manualmente um servidor vLLM de teste em `127.0.0.1:8000` com um modelo já disponível. Em **Sistema → Provedores de IA**, cadastre um perfil `vLLM`, confira na prévia o destino `/v1/chat/completions` e que não há campo de chave, execute o teste somente após confirmar e valide uma resposta de texto. Tente um endereço fora do loopback (deve recusar). O Jarvis não instala, baixa nem inicia o vLLM.
+- **25.2a SGLang local:** igual ao 25.1, com um servidor SGLang de teste iniciado manualmente em `127.0.0.1:30000`; cadastre um perfil `SGLang`, confira a prévia (`/v1/chat/completions`, sem campo de chave) e recuse um host fora do loopback.
 
 ## Autonomia por nível: o que validar
 
