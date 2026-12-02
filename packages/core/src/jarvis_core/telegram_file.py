@@ -31,6 +31,22 @@ def _inside(child, parent):
     return True
 
 
+def _is_link(path):
+    """A symlink or, on Windows, a junction; never decided by comparing spellings of the path."""
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    return bool(is_junction and is_junction())
+
+
+def _has_link_or_dotdot(path):
+    # Comparing realpath with the given text is wrong on Windows: 8.3 short names (RUNNER~1)
+    # expand to the long name and would refuse every file under them. Check each component.
+    if ".." in path.parts:
+        return True
+    return any(_is_link(part) for part in (path, *path.parents))
+
+
 def check_path(value, workspace):
     """Return the validated ``Path`` or raise ``ValueError`` in Portuguese; reads nothing."""
     if (
@@ -44,7 +60,7 @@ def check_path(value, workspace):
     path = Path(value.strip())
     if not path.is_absolute():
         raise ValueError("Use o caminho completo do arquivo, começando pela raiz.")
-    if os.path.normcase(os.path.realpath(path)) != os.path.normcase(str(path)):
+    if _has_link_or_dotdot(path):
         raise ValueError("O caminho não pode passar por links nem por '..'.")
     if not path.is_file() or path.is_symlink():
         raise ValueError("O caminho precisa ser de um arquivo comum que exista.")
