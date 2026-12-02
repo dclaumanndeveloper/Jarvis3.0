@@ -150,7 +150,7 @@ mensagem, já que o canal é entrada não confiável.
 | API compatível com OpenAI | `/v1/chat/completions`, streaming, agentes, aprovações e conectores por HTTP | Não: o core é loopback com token efêmero, só para o app | M |
 | Servidor MCP | Expõe as ferramentas do Jarvis para outros clientes MCP | Não: o 3.0 é só cliente MCP | M |
 | Acesso remoto | Túnel Cloudflare e deploy em Docker/nuvem | Não | M |
-| Mais motores de IA | vLLM, SGLang, MLX, LM Studio, Exo, LiteLLM (Anthropic, Gemini e outros), Apple Foundation Models, gemma.cpp | Parcial: Ollama, llama.cpp e vLLM em loopback, OpenAI e NIM; SGLang, LM Studio, LiteLLM e demais motores continuam pendentes | P cada |
+| Mais motores de IA | vLLM, SGLang, MLX, LM Studio, Exo, LiteLLM (Anthropic, Gemini e outros), Apple Foundation Models, gemma.cpp | Parcial: Ollama, llama.cpp, vLLM e SGLang em loopback, OpenAI e NIM; LM Studio, LiteLLM e demais motores continuam pendentes | P cada |
 | Baixar e servir modelo em um comando | `jarvis host` escolhe backend e serve o modelo | Parcial: [instalador de GGUF](GGUF_MODELS.md) e [llama-server](LLAMA_SERVER.md) | P |
 | CLI e SDK Python | Linha de comando completa e SDK para scripts | Não | M |
 | Cofre de credenciais | `jarvis vault` criptografado | Parecido: cofre do sistema operacional | Sem lacuna |
