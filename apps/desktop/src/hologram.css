@@ -1,0 +1,95 @@
+/* Camada de tema "holograma": só aparência (cores, vidro, brilho). Nenhuma regra de layout ou
+   comportamento muda; remover a importação em main.tsx restaura o visual anterior. */
+:root {
+  --holo-cyan: #5fe9ff;
+  --holo-blue: #3d7bff;
+  --holo-glow: rgb(95 233 255 / 38%);
+  --holo-edge: rgb(95 233 255 / 34%);
+  --holo-glass: rgb(10 24 48 / 58%);
+  color: #e6f6ff;
+  background: #050a16;
+}
+body {
+  background:
+    radial-gradient(ellipse 60% 45% at 50% -8%, rgb(61 123 255 / 26%), transparent 70%),
+    radial-gradient(ellipse 45% 35% at 92% 100%, rgb(95 233 255 / 14%), transparent 70%),
+    #050a16;
+  background-attachment: fixed;
+}
+
+/* Painéis: vidro translúcido com borda luminosa, como os painéis flutuantes do holograma. */
+section, .context-dock {
+  background: linear-gradient(145deg, rgb(14 34 66 / 62%), var(--holo-glass));
+  border: 1px solid var(--holo-edge);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 3%), 0 0 22px rgb(61 123 255 / 14%);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
+  backdrop-filter: blur(10px) saturate(130%);
+}
+.hero-panel {
+  background:
+    radial-gradient(circle at 15% 0%, rgb(95 233 255 / 28%), transparent 42%),
+    linear-gradient(135deg, rgb(20 54 108 / 70%), rgb(12 26 52 / 70%));
+}
+.sidebar {
+  background: linear-gradient(180deg, rgb(10 24 48 / 82%), rgb(5 10 22 / 92%) 65%);
+  border-right: 1px solid var(--holo-edge);
+  box-shadow: 1px 0 24px rgb(61 123 255 / 12%);
+}
+.brand-mark {
+  background: radial-gradient(circle at 30% 30%, #c8ffff, var(--holo-cyan) 35%, var(--holo-blue) 75%);
+  box-shadow: 0 0 14px var(--holo-glow);
+}
+.nav-item.active {
+  background: linear-gradient(90deg, rgb(95 233 255 / 20%), rgb(61 123 255 / 10%));
+  border-color: var(--holo-edge);
+  box-shadow: inset 2px 0 0 var(--holo-cyan), 0 0 14px rgb(95 233 255 / 12%);
+}
+.notice { border-left-color: var(--holo-cyan); box-shadow: 0 0 16px rgb(95 233 255 / 10%); }
+.eyebrow, .text-button, .research-url, .voice-settings a { color: var(--holo-cyan); }
+.status-dot { box-shadow: 0 0 12px #4ad48c, 0 0 4px #4ad48c; }
+
+/* Botões e campos com brilho ciano. */
+button:not(.quiet-button):not(.secondary):not(.text-button):not(.nav-item):not(.danger) {
+  background: linear-gradient(135deg, var(--holo-cyan), var(--holo-blue));
+  color: #04101f;
+  box-shadow: 0 0 12px rgb(95 233 255 / 22%);
+}
+button:hover:not(:disabled):not(.quiet-button):not(.secondary):not(.text-button):not(.nav-item):not(.danger) {
+  box-shadow: 0 0 20px var(--holo-glow);
+  filter: brightness(1.08);
+}
+.quiet-button, .secondary { background: rgb(21 33 59 / 70%); border-color: var(--holo-edge); }
+input, select, textarea { background: rgb(5 14 30 / 70%); border-color: rgb(95 233 255 / 24%); }
+input:focus, select:focus, textarea:focus { border-color: var(--holo-cyan); box-shadow: 0 0 0 3px rgb(95 233 255 / 20%); }
+:focus-visible { outline: 2px solid var(--holo-cyan); outline-offset: 2px; }
+
+/* Núcleo do assistente: esfera holográfica com anéis de luz, no lugar do cilindro de vidro. */
+.system-pulse::after {
+  background-image:
+    linear-gradient(rgb(95 233 255 / 8%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(95 233 255 / 8%) 1px, transparent 1px);
+}
+.orb {
+  position: relative;
+  background: radial-gradient(circle at 35% 30%, #e6ffff, var(--holo-cyan) 24%, var(--holo-blue) 55%, #0b1a4a 78%);
+  border-color: #b6fbff;
+  margin: 12px 12px 12px 24px; /* espaço para os anéis, que passam do círculo */
+  box-shadow: 0 0 18px var(--holo-cyan), 0 0 52px rgb(61 123 255 / 55%);
+}
+.orb::before, .orb::after {
+  border: 1px solid var(--holo-edge);
+  border-radius: 50%;
+  content: "";
+  inset: -11px;
+  position: absolute;
+}
+.orb::after { border-color: rgb(95 233 255 / 18%); inset: -22px; }
+@media (prefers-reduced-motion: no-preference) {
+  .orb { animation: holo-breathe 4.2s ease-in-out infinite; }
+  .orb::before { animation: holo-ring 9s linear infinite; border-top-color: var(--holo-cyan); }
+  @keyframes holo-breathe { 50% { box-shadow: 0 0 26px var(--holo-cyan), 0 0 70px rgb(61 123 255 / 70%); } }
+  @keyframes holo-ring { to { transform: rotate(360deg); } }
+}
+@media (prefers-contrast: more) {
+  section, .context-dock { background: #0a1630; border-color: var(--holo-cyan); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
