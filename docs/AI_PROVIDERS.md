@@ -150,7 +150,8 @@ Referências oficiais consultadas:
 [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/),
 [NVIDIA NIM](https://docs.api.nvidia.com/nim/reference/mistralai-mixtral-8x22b-instruct-infer),
 [llama.cpp server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) e
-[vLLM OpenAI-compatible server](https://docs.vllm.ai/en/latest/serving/openai_compatible_server/).
+[vLLM OpenAI-compatible server](https://docs.vllm.ai/en/latest/serving/openai_compatible_server/) e
+[SGLang OpenAI-compatible APIs](https://docs.sglang.ai/basic_usage/openai_api.html).
 
 ## vLLM local (Fase 25.1)
 
@@ -160,3 +161,12 @@ continuar em `127.0.0.1` ou `[::1]`). Ele não instala o vLLM, não baixa nem in
 aceita chave e não permite hosts de rede. Cada teste ou geração ainda mostra o destino e o texto
 na revisão, exige confirmação única, não tem ferramentas, fallback ou repetição automática e trata
 qualquer resposta apenas como texto não confiável.
+
+## SGLang local (Fase 25.2a)
+
+O perfil **SGLang** segue o mesmo contrato do vLLM: local, opcional e compatível com OpenAI Chat
+Completions em `http://127.0.0.1:30000/v1/chat/completions` (porta padrão do SGLang; a porta pode
+mudar, mas o endereço precisa continuar em `127.0.0.1` ou `[::1]`). Não instala o SGLang, não baixa
+nem inicia modelos, não aceita chave e não permite hosts de rede. Prévia do destino e do texto,
+confirmação única, sem ferramentas, fallback ou repetição automática; a resposta é só texto não
+confiável.

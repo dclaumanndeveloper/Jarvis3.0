@@ -26,6 +26,7 @@ from regression_helpers import OfflineCase, proposal
 
 from scripts.downgrade_ai_history import downgrade
 
+LOCAL_URLS = {"vllm": "http://127.0.0.1:8000", "sglang": "http://127.0.0.1:30000"}
 SECRET = "sk-synthetic-" + "A" * 32
 
 
@@ -277,6 +278,7 @@ class ProviderTests(ProviderCase):
             {"provider": "llama_cpp", "url": "http://127.0.0.1:8080/private"},
             {"provider": "llama_cpp", "url": "http://user:pass@127.0.0.1"},
             {"provider": "vllm", "url": "http://10.0.0.2:8000"},
+            {"provider": "sglang", "url": "http://10.0.0.2:30000"},
             {"provider": "ollama", "url": "http://127.0.0.1:11434", "model": "model:cloud"},
         ):
             with self.assertRaises(ValueError):
@@ -354,14 +356,14 @@ class ProtocolTests(OfflineCase):
                     ).encode()
                 )
 
-        for provider in ("openai", "nvidia", "llama_cpp", "vllm"):
+        for provider in ("openai", "nvidia", "llama_cpp", "vllm", "sglang"):
             p = profile(
                 {
                     "id": "a" * 32,
                     "name": "Teste",
                     "provider": provider,
                     "model": "test",
-                    "url": "http://127.0.0.1:8000" if provider == "vllm" else CLOUD.get(provider, "http://127.0.0.1:8080"),
+                    "url": LOCAL_URLS.get(provider) or CLOUD.get(provider, "http://127.0.0.1:8080"),
                 }
             )
             opener = Opener()
