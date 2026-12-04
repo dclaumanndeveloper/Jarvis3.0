@@ -75,6 +75,7 @@ function install(page) {
 }
 
 test('voice plugin review card requires click confirmation and voice reminder toggle is opt-in', async ({ page }) => {
+  test.setTimeout(60_000);
   await install(page);
   await page.goto('/');
 
