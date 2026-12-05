@@ -26,6 +26,8 @@ test.beforeEach(async ({ page }) => {
 
 test('patterns are computed only when asked, with the chosen period and the local time zone', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
+  await page.getByRole('button', { name: 'Visão geral Hoje' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.getByText('Padrões do seu histórico').click();
   expect(await page.evaluate(() => window.calls.filter(c => c.command === 'usage_insights').length)).toBe(0);

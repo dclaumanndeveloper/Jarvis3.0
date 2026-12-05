@@ -193,7 +193,14 @@ export function ProviderChat({ projectId, draft, onDraftChange, disabled, childr
     } catch { /* the message is left as it was */ }
   }
 
-  return <div className="provider-chat"><div className="inline-form">
+  return <div className="provider-chat">
+    {target ? <form className="composer" onSubmit={e => { e.preventDefault(); if (!disabled) void flow.prepare("chat", { profile_id: target.id, text: draft.trim() }); }}>
+      <p>{cloud(target.provider) ? "Cloud: a mensagem sairá deste computador somente após revisão e confirmação. Pode gerar cobrança." : "Perfil local explícito: revisão antes de cada geração, sem fallback."} Neste modo não são enviados histórico, contexto de memória, anexos ou ferramentas; comandos são tratados apenas como texto.</p>
+      <textarea aria-label="Mensagem para o provedor selecionado" maxLength={4000} value={draft} disabled={locked} onChange={e => onDraftChange(e.target.value)} placeholder="Escreva a mensagem que deseja revisar" />
+      <button type="button" className="secondary" disabled={locked} onClick={() => void insertIdentity()}>Inserir identidade no início da mensagem</button>
+      <button disabled={locked || !draft.trim()}>Revisar envio ao modelo</button>
+    </form> : children}
+    <div className="inline-form">
     <label>Destino da conversa<select value={selected} disabled={locked} onChange={e => setSelected(e.target.value)}><option value="">Modo local atual · comandos e Ollama configurado</option>{flow.config?.profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {names[p.provider]} · {p.model}</option>)}</select></label>
     <label>Tarefa para sugestão<select value={routeTask} disabled={locked} onChange={e => setRouteTask(e.target.value)}>
       <option value="chat">Conversa</option><option value="code">Código</option><option value="research">Pesquisa</option><option value="meeting">Reunião</option><option value="plan">Plano MCP</option><option value="vision">Visão (somente local)</option><option value="embeddings">Embeddings (somente local)</option>
@@ -202,12 +209,6 @@ export function ProviderChat({ projectId, draft, onDraftChange, disabled, childr
   </div>
     {routeError && <p role="alert">{routeError}</p>}
     {routeHint && <div className="proposal" aria-label="Sugestão de roteamento"><p><strong>Sugestão: {routeHint.suggested_label}</strong>{routeHint.requires_cloud_review ? " · nuvem (requer revisão)" : routeHint.sensitive_local_only ? " · somente local" : ""}</p><p>{routeHint.reason}</p><small>{routeHint.notice}</small>{routeHint.provider !== "none" && <button type="button" className="secondary" disabled={locked} onClick={() => setSelected(routeHint.suggested_profile_id)}>Aplicar sugestão ao seletor</button>}</div>}
-    {target ? <form className="composer" onSubmit={e => { e.preventDefault(); if (!disabled) void flow.prepare("chat", { profile_id: target.id, text: draft.trim() }); }}>
-      <p>{cloud(target.provider) ? "Cloud: a mensagem sairá deste computador somente após revisão e confirmação. Pode gerar cobrança." : "Perfil local explícito: revisão antes de cada geração, sem fallback."} Neste modo não são enviados histórico, contexto de memória, anexos ou ferramentas; comandos são tratados apenas como texto.</p>
-      <textarea aria-label="Mensagem para o provedor selecionado" maxLength={4000} value={draft} disabled={locked} onChange={e => onDraftChange(e.target.value)} placeholder="Escreva a mensagem que deseja revisar" />
-      <button type="button" className="secondary" disabled={locked} onClick={() => void insertIdentity()}>Inserir identidade no início da mensagem</button>
-      <button disabled={locked || !draft.trim()}>Revisar envio ao modelo</button>
-    </form> : children}
     {!!flow.config?.profiles.length && <details><summary>Compor com outro perfil (Etapa 2 revisada)</summary>
       <p>Use o resultado da Etapa 1 (ou cole um trecho) como dado não confiável para revisão, refinamento ou comparação por outro perfil escolhido por você. Nenhuma segunda etapa é disparada sozinha.</p>
       {lastOutput && <button type="button" className="secondary" disabled={locked} onClick={() => { setComposeText(lastOutput.text); setComposeLabel(lastOutput.profile_label); setComposeStage1Id(lastOutput.id); }}>Usar última resposta confirmada ({lastOutput.profile_label})</button>}

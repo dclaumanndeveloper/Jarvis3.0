@@ -37,6 +37,7 @@ function install(page) {
 
 async function open(page) {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Produtividade/ }).first().click();
   await page.getByText('Telegram — envio revisado do resumo local').click();

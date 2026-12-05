@@ -40,6 +40,7 @@ test.beforeEach(async ({ page }) => {
 
 async function open(page) {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Sistema/ }).first().click();
   await page.getByText('Modelos GGUF locais — importar e apagar arquivos .gguf').click();

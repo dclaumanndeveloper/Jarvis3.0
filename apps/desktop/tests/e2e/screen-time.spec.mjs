@@ -32,6 +32,7 @@ function install(page, status) {
 
 async function open(page) {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Sistema/ }).first().click();
   await page.getByText('Tempo de tela — programas em foco por dia').click();

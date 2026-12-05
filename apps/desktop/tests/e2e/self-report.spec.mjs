@@ -28,6 +28,8 @@ test.beforeEach(async ({ page }) => {
 
 test('the self report is computed only when asked and shows its arithmetic and its disclaimers', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
+  await page.getByRole('button', { name: 'Visão geral Hoje' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.getByText('Estado e autoconhecimento do Jarvis').click();
   expect(await page.evaluate(() => window.calls.filter(c => c.command === 'self_report').length)).toBe(0);

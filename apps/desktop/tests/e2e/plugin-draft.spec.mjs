@@ -29,6 +29,7 @@ test.beforeEach(async ({ page }) => {
 
 test('a draft is only reviewed from the form; nothing is created before a confirmation', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Sistema/ }).first().click();
   await page.getByText('Plugins — código de terceiros aprovado por arquivo').click();

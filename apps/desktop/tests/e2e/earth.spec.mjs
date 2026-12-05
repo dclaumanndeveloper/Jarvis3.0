@@ -32,6 +32,7 @@ test.beforeEach(async ({ page }) => {
 
 test('the globe draws, selection works and nothing is requested without a review', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.calls.filter(c => c.command === 'geo').length)).toBe(0);
   await page.getByRole('button', { name: /Olho de Deus/ }).click();
@@ -75,6 +76,7 @@ test('reviewing is the only way to ask for a refresh and shows what leaves the c
     };
   });
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await page.getByRole('button', { name: /Olho de Deus/ }).click();
   await page.getByLabel(/Voos/).check();
   await page.getByRole('button', { name: 'Revisar consulta' }).click();
@@ -87,6 +89,7 @@ test('reviewing is the only way to ask for a refresh and shows what leaves the c
 
 test('the center can be chosen from a city list or by clicking the globe, with no network action', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await page.getByRole('button', { name: /Olho de Deus/ }).click();
   await page.getByLabel(/Voos/).check();
   await page.getByLabel('Cidade').selectOption('Helsinque');
@@ -105,6 +108,7 @@ test('the center can be chosen from a city list or by clicking the globe, with n
 
 test('zoom, hidden layers, filter and order only change the view, never ask the network', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await page.getByRole('button', { name: /Olho de Deus/ }).click();
   const globe = page.getByRole('img', { name: /Globo/ });
   await expect(globe).toHaveAttribute('aria-label', /de 2 contato/);
