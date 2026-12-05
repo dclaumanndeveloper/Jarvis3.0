@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const report = {
   window: { days: 30, confirmed_events: 12, zone: 'America/Sao_Paulo' }, enough_data: true, how: 'Calculado agora, só nomes de ação.',

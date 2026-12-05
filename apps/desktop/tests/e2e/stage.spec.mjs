@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -18,16 +18,45 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('context cards float beside the sphere and "Voz e contexto" is a collapsed drawer', async ({ page }) => {
+test('the user bubble, the highlighted figure and the context cards sit around the sphere', async ({ page }) => {
   await page.goto('/');
+  const bubble = page.getByLabel('O que você pediu');
+  await expect(bubble).toBeVisible({ timeout: 20000 });
+  await expect(bubble).toContainText('minhas tarefas');
+  await expect(bubble).toContainText('Resposta local');
   const cards = page.getByRole('list', { name: 'Contexto do momento' });
-  await expect(cards).toBeVisible({ timeout: 20000 });
-  await expect(cards.getByText('Última resposta')).toBeVisible();
-  await expect(cards.getByText('Você tem 3 tarefas abertas.')).toBeVisible();
-  await expect(cards.getByText('3 abertas · 2 para hoje · 1 atrasadas')).toBeVisible();
+  await expect(cards).toBeVisible();
+  // The figure of the reply is shown large and the rest becomes the caption.
+  const reply = cards.getByRole('listitem').filter({ hasText: 'Resposta' });
+  await expect(reply.locator('.stage-value')).toHaveText('3 tarefas');
+  await expect(reply).toContainText('Você tem abertas.');
+  const tasks = cards.getByRole('listitem').filter({ hasText: 'Tarefas abertas' });
+  await expect(tasks.locator('.stage-value')).toHaveText('3');
+  await expect(tasks).toContainText('2 para hoje · 1 atrasadas');
+});
+
+test('"Voz e contexto" is a collapsed drawer', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('list', { name: 'Contexto do momento' })).toBeVisible({ timeout: 20000 });
   const drawer = page.locator('details.context-drawer');
   await expect(drawer).not.toHaveAttribute('open', '');
   await expect(page.getByRole('button', { name: 'Segure para falar' })).toBeHidden();
   await drawer.getByText('Voz e contexto').click();
   await expect(page.getByRole('button', { name: 'Segure para falar' })).toBeVisible();
+});
+
+test('the stage is one screen without scroll and the history drawer opens on demand', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('jarvis.history', 'closed'));
+  await page.goto('/');
+  await expect(page.getByRole('list', { name: 'Contexto do momento' })).toBeVisible({ timeout: 20000 });
+  for (const size of [{ width: 1280, height: 800 }, { width: 480, height: 900 }]) {
+    await page.setViewportSize(size);
+    const overflow = await page.evaluate(() => ({ y: document.documentElement.scrollHeight - innerHeight, x: document.documentElement.scrollWidth - innerWidth }));
+    expect(overflow.y).toBeLessThanOrEqual(0);
+    expect(overflow.x).toBeLessThanOrEqual(0);
+  }
+  const toggle = page.getByRole('button', { name: 'Abrir histórico' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(page.getByRole('button', { name: 'Fechar histórico' })).toHaveAttribute('aria-expanded', 'true');
 });

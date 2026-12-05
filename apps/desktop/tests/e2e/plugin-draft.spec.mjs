@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const status = {
   results: [], busy: false, folder: '/p/plugins', drafts_folder: '/p/plugin_drafts', drafts: [], plugins: [], ignored_files: 0,
