@@ -93,7 +93,7 @@ test('cloud conversation requires the reviewed send and labels the returned text
   await prepareChat(page);
   await page.getByRole('complementary', { name: 'Revisão do provedor de IA' }).screenshot({ path: '../../.artifacts/e2e/provider-review.png' });
   await page.getByRole('button', { name: 'Confirmar somente esta operação de IA', exact: true }).click();
-  await expect(page.getByText('Resposta cloud fictícia', { exact: true })).toBeVisible();
+  await expect(page.locator('.conversation').getByText('Resposta cloud fictícia', { exact: true })).toBeVisible();
   await expect(page.getByText('IA cloud · envio revisado', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.aiCalls.filter(c => c.command === 'confirm_note').length)).toBe(1);
 });
@@ -110,7 +110,7 @@ test('lost cloud response blocks a second confirmation', async ({ page }) => {
 test('a confirmed send remains confirmed when refreshing the panel fails', async ({ page }) => {
   await prepareChat(page, '?refresh_failed');
   await page.getByRole('button', { name: 'Confirmar somente esta operação de IA', exact: true }).click();
-  await expect(page.getByText('Resposta cloud fictícia', { exact: true })).toBeVisible();
+  await expect(page.locator('.conversation').getByText('Resposta cloud fictícia', { exact: true })).toBeVisible();
   await expect(page.getByText(/Operação confirmada, mas o painel não pôde ser atualizado/)).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Mensagem para o provedor selecionado', exact: true })).toHaveValue('');
   expect(await page.evaluate(() => window.aiCalls.filter(c => c.command === 'confirm_note').length)).toBe(1);

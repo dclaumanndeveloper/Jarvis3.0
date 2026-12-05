@@ -1,7 +1,10 @@
 import { useEffect, useRef } from "react";
 import type { WakeState } from "./WakeListener";
 
+export type StageCard = { id: string; title: string; body: string; tone: "light" | "dark" };
+
 type Props = {
+  cards?: StageCard[];
   recording: boolean; speaking: boolean; busy: boolean; wakeActive: boolean;
   wake?: WakeState; voiceEnabled?: boolean; onToggleVoice?: () => void;
 };
@@ -68,7 +71,7 @@ function describe(props: Props): { label: string; hint: string; level: number | 
 }
 
 export function AssistantOrb(props: Props) {
-  const { recording, speaking, busy, wakeActive, wake, voiceEnabled, onToggleVoice } = props;
+  const { recording, speaking, busy, wakeActive, wake, voiceEnabled, onToggleVoice, cards = [] } = props;
   const { label, hint, level } = describe(props);
   const active = recording || speaking || busy || wakeActive;
   const energy = level !== null ? Math.min(level / 25, 1) : active ? 0.5 : 0;
@@ -86,5 +89,8 @@ export function AssistantOrb(props: Props) {
       : <div className="assistant-pill">{content}</div>}
     <div className={`assistant-sphere${active ? " active" : ""}`} aria-hidden="true"><ParticleSphere energy={energy} /></div>
     <p role="status">{hint}</p>
+    {cards.length > 0 && <ul className="stage-cards" aria-label="Contexto do momento">
+      {cards.slice(0, 3).map((card, index) => <li key={card.id} className={`stage-card stage-card-${card.tone} slot-${index}`}><strong>{card.title}</strong><span>{card.body}</span></li>)}
+    </ul>}
   </div>;
 }

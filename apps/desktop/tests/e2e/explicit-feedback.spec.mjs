@@ -64,7 +64,7 @@ test("records explicit thumbs up and thumbs down feedback without altering conve
   await page.goto("/");
   await page.getByRole("button", { name: "Abrir navegação" }).click();
   await page.getByRole("button", { name: /Conversa/ }).click();
-  await expect(page.getByText("Resposta local pronta.")).toBeVisible();
+  await expect(page.locator(".conversation").getByText("Resposta local pronta.")).toBeVisible();
 
   const upButton = page.getByRole("button", { name: /Útil/ });
   const downButton = page.getByRole("button", { name: /Não útil/ });
