@@ -394,7 +394,13 @@ class ObservabilityAPITests(OfflineCase):
         self.assertIn("api.not_found", codes)
         self.assertEqual(report["events"]["severity"], "watch")
         self.assertNotIn(SECRET, json.dumps(report))
-        self.assertNotIn("999", json.dumps(report["events"]))
+        # Timestamps can coincidentally contain the digits from the query.
+        event_fields = {**report["events"], "since": ""}
+        event_fields["recent"] = [
+            {key: value for key, value in event.items() if key != "at"}
+            for event in report["events"]["recent"]
+        ]
+        self.assertNotIn("999", json.dumps(event_fields))
 
     def test_without_a_provider_the_command_explains_and_executes_nothing(self):
         commands = ConversationCommands(self.root, CapabilityRegistry(), None, None, None)

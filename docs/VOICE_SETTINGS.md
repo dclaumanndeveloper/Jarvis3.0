@@ -7,6 +7,13 @@ caminhos absolutos:
 - **Whisper.cpp (`whisper_cpp`, padrão):** executável `whisper-cli.exe` e modelo local, como `ggml-base.bin`.
 - **Vosk offline (`vosk`):** pasta absoluta de um modelo Kaldi/Vosk local já extraído e, opcionalmente, o executável Python onde o pacote `vosk` está instalado (se vazio, usa a `.venv` do core).
 - **faster-whisper offline (`faster_whisper`):** pasta absoluta de um modelo CTranslate2 local contendo `model.bin` (`local_files_only=True`; nomes de repositórios do Hugging Face são recusados para impedir downloads implícitos) e, opcionalmente, o executável Python com `faster-whisper`.
+
+O extra `stt` inclui `faster-whisper` e CTranslate2 no setup do core. Ele não
+instala nenhum modelo: selecione uma pasta de modelo CTranslate2 já disponível e
+ative o motor em **Sistema → Voz**. Configurações existentes não são trocadas
+automaticamente. A qualidade depende do modelo, microfone e ambiente; a biblioteca
+não garante transcrição perfeita. Para a instalação, execute o setup explícito
+descrito em [Desenvolvimento](DEVELOPMENT.md).
 - **Piper (fala local):** executável `piper.exe` e arquivo de voz `.onnx`. Preserve os arquivos auxiliares
   exigidos pela distribuição do Piper, incluindo o `.onnx.json` ao lado da voz.
 

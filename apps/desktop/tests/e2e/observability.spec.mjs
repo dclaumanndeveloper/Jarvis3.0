@@ -43,6 +43,7 @@ test.beforeEach(async ({ page }) => {
 
 test('observability is read only when asked and shows stages, breakers and the own log by code', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Visão geral Hoje' }).click();
   await expect(page.getByText('Core local conectado.')).toBeVisible();
   await page.getByText('Observabilidade do Jarvis').click();
   expect(await page.evaluate(() => window.calls.filter(c => c.command === 'observability').length)).toBe(0);
