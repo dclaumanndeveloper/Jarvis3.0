@@ -61,7 +61,9 @@ class ExternalCalendarAPITests(OfflineCase):
             },
         )
         try:
-            with urlopen(request, timeout=3) as response:
+            # A loaded Windows CI runner can take longer to schedule the local server;
+            # the assertions still require the same response and state transitions.
+            with urlopen(request, timeout=10) as response:
                 return response.status, json.load(response)
         except HTTPError as error:
             with error:
