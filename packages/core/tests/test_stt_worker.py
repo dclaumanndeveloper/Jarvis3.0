@@ -1,5 +1,6 @@
 """Offline tests for the Vosk and faster-whisper subprocess STT worker."""
 
+import io
 import json
 import os
 import subprocess
@@ -9,6 +10,7 @@ import wave
 from array import array
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from jarvis_core import stt_worker
 
@@ -164,6 +166,7 @@ class SttWorkerTests(unittest.TestCase):
             self.assertTrue(fake.calls[0][1]["local_files_only"])
             self.assertEqual(fake.calls[0][1]["device"], "cpu")
             self.assertFalse(fake.transcribe_kwargs[0][1]["vad_filter"])
+            self.assertEqual(fake.transcribe_kwargs[0][1]["language"], "pt")
 
             def _missing():
                 raise ImportError("no faster_whisper")
@@ -204,6 +207,19 @@ class SttWorkerTests(unittest.TestCase):
             self.assertEqual(done.returncode, 1)
             payload = json.loads(done.stdout)
             self.assertIn("error", payload)
+
+    def test_cli_json_survives_windows_stdout_encoding(self):
+        args = ["--engine", "faster_whisper", "--audio", "audio.wav", "--model", "model"]
+        for result, expected_code, field in (
+            ("Olá, amanhã às três — ✓", 0, "text"),
+            (ValueError("Transcrição inválida — ✓"), 1, "error"),
+        ):
+            raw = io.BytesIO()
+            output = io.TextIOWrapper(raw, encoding="cp1252", write_through=True)
+            with patch.object(stt_worker, "run_engine", side_effect=result if isinstance(result, Exception) else None, return_value=result), patch.object(sys, "stdout", output):
+                self.assertEqual(stt_worker.main(args), expected_code)
+            payload = json.loads(raw.getvalue().decode("utf-8"))
+            self.assertEqual(payload[field], str(result))
 
 
 if __name__ == "__main__":

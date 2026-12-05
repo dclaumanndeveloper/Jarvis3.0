@@ -35,7 +35,42 @@ Não há restauração automática da autorização ou do modelo. Cada montagem 
 desativada. Os modelos treinados fora do projeto devem ser selecionados por caminho;
 esta entrega não substitui os pesos incluídos no checkout nem aprova implantação.
 
+## Escuta contínua (padrão ao ativar)
+
+A caixa **Escuta contínua** vem marcada. Com ela, **Ativar escuta contínua** mantém o
+microfone aberto sem o limite de um minuto e **volta a escutar 1,5 s depois de cada
+comando** (transcrição, rascunho vazio, captura ou transcrição expirada). Continua
+sendo opt-in: nada liga ao abrir o app, e a autorização e a escuta precisam ser
+reativadas a cada abertura. Desmarque a caixa para o modo anterior, de até um minuto.
+
+- Termina só em **Parar Wake e liberar microfone**, erro (permissão, dispositivo
+  desconectado, falha do worker), troca de projeto, outra operação ativa ou fechar
+  a janela. Erros nunca rearmam sozinhos.
+- Continua com a janela **minimizada ou oculta**; o modo de um minuto ainda para.
+- O push-to-talk fica bloqueado enquanto a escuta contínua está ativa (microfone
+  único): pare a escuta para usá-lo. Há uma pausa de ~1,5 s entre ciclos.
+- O envio automático segue separado e desmarcado por padrão. Com escuta contínua e
+  envio automático, qualquer fala depois de duas palmas vira comando; a política de
+  [autonomia](AUTONOMY.md) e as confirmações continuam valendo, mas prefira revisar o rascunho.
+- Palmas usam captura **sem** cancelamento de eco, supressão de ruído e ganho
+  automático (o processamento do Windows atenua palmas). A linha de status mostra o
+  **pico do microfone** da última janela de 3 s; uma palma real passa de ~10%.
+- **Resposta falada:** ao detectar o candidato (duas palmas ou Wake Word), o microfone
+  fecha e o Jarvis diz **"Sim, estou ouvindo."** com o Piper local; só depois a captura
+  de comando abre. Assim a própria voz não entra no microfone. Sem Piper configurado
+  ou se a fala falhar (limite de 8 s de espera), o fluxo segue em silêncio, só com o aviso
+  na tela. A frase é fixa, não vem de modelo, e não pode ser alterada por conteúdo externo.
+- "Fale agora" só aparece depois que a captura de comando abre; falar antes perdia o
+  início da frase.
+- A transcrição usa **português (`pt`) fixo** em faster-whisper e whisper.cpp. Com
+  detecção automática, uma fala curta em português foi reconhecida como espanhol
+  ("Mi estarefas." em vez de "minhas tarefas"), o que quebrava a gramática de comandos.
+  Outros idiomas não são suportados por esses dois motores nesta versão.
+
 ## Limites e ciclo de vida
+
+Os limites abaixo valem para o modo de um minuto. No modo contínuo, só o prazo de
+cada ciclo (8 s de captura de comando, 35 s de transcrição) continua valendo.
 
 - Captura mono 16 kHz: janela móvel de três segundos, passo de um segundo. Outros
   sample rates efetivos são recusados. O worklet mantém somente uma janela fixa.
@@ -63,6 +98,16 @@ esta entrega não substitui os pesos incluídos no checkout nem aprova implanta�
   remova o componente, helper e worklet; o caminho por push-to-talk permanece.
 
 ## Evidências e pendências
+
+**Medição em microfone real (05/12/2026, headset HB300, Windows 11, gravações
+temporárias descartadas):** palmas a 0,09–0,2 de RMS por quadro de 10 ms, decaindo em
+menos de 100 ms; fala sem palmas não disparou o detector (limiar 0,08). Baixar o
+limiar para 0,02 não trouxe ganho nessa amostra e foi descartado. O STT com `pt` fixo
+devolveu "Minhas tarefas." onde a detecção automática devolveu "Mi estarefas.". No app
+(`tauri dev`), observado em capturas de tela: "Segure para falar" gerou "Minhas
+tarefas." e o envio mostrou a lista local de tarefas; com a escuta contínua, o
+rascunho vazio passou a "Minhas tarefas." depois das palmas. Amostra pequena, um
+microfone, uma pessoa: não é taxa de falsos positivos nem validação de ruído.
 
 Testes Node cobrem buffers/rolling windows e cancelamento de permissão tardia.
 Browser com microfone/IPC simulados cobre opt-in, single-flight, comando/rascunho,

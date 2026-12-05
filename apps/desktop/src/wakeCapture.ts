@@ -4,9 +4,13 @@ import { samplesToWav } from './microphoneCapture';
 export async function captureWake(
   seconds: 3 | 5, signal: AbortSignal,
   onFrame: (wav: ArrayBuffer) => void, onError: (error: unknown) => void,
+  options: { clap?: boolean } = {},
 ): Promise<void> {
   if (signal.aborted) return;
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 }, video: false });
+  const audio = options.clap
+    ? { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    : { channelCount: 1 };
+  const stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
   let context: AudioContext | undefined;
   let source: MediaStreamAudioSourceNode | undefined;
   let node: AudioWorkletNode | undefined;
