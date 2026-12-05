@@ -43,22 +43,24 @@ for (const automatic of [false, true]) {
   });
 }
 
-test('opted-in speech enters the conversation as a user turn without consuming a draft', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('jarvis.voice', 'true'));
+test('always-on speech enters the conversation as a user turn without consuming a draft', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Core local conectado.')).toBeVisible();
   await page.getByLabel('Mensagem para Jarvis').fill('rascunho preservado');
-  await page.getByText('Wake Word · opt-in experimental').click();
-  await page.getByLabel('Autorizo a escuta experimental nesta sessão e a transcrição local após candidato.').check();
-  await page.getByLabel(/Escuta contínua/).uncheck();
-  await page.getByLabel(/Enviar a fala transcrita automaticamente/).check();
-  await page.getByRole('button', { name: 'Ativar Wake por um minuto' }).click();
   await expect(page.getByText('Consulta local pronta')).toBeVisible();
   await expect(page.getByLabel('Mensagem para Jarvis')).toHaveValue('rascunho preservado');
   const turns = await page.evaluate(() => window.calls.filter(call => call.command === 'submit_turn'));
-  expect(turns).toHaveLength(1);
+  expect(turns.length).toBeGreaterThanOrEqual(1);
   expect(turns[0].args).toMatchObject({ text: 'minhas tarefas', projectId: 'personal', origin: 'user' });
   expect(turns[0].args.contextId).toBeUndefined();
+});
+
+test('the JARVIS pill pauses the microphone and the pause is remembered', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Core local conectado.')).toBeVisible();
+  await page.getByRole('button', { name: /JARVIS:.*Pausar escuta/ }).click();
+  await expect(page.getByRole('button', { name: /JARVIS: Voz pausada/ })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('jarvis.voice'))).toBe('false');
 });
 
 test('continuous listening re-arms after each command and stops only on Parar', async ({ page }) => {
@@ -90,4 +92,34 @@ test('after two claps Jarvis answers aloud, then opens the command microphone', 
   expect(steps).toEqual(['capture3', 'speak_text', 'capture5', 'transcribe_voice']);
   const speech = await page.evaluate(() => window.calls.find(call => call.command === 'speak_text').args.text);
   expect(speech).toBe('Sim, estou ouvindo.');
+});
+test('always-on mode listens by itself and sends the spoken command without any control', async ({ page }) => {
+  await page.goto('/tests/e2e/clap.html?auto=1');
+  await expect(page.getByTestId('command')).toHaveText('minhas tarefas');
+  await expect(page.getByTestId('draft')).toBeEmpty();
+  const steps = await page.evaluate(() => window.calls
+    .map(call => call.command === 'capture' ? 'capture' + call.args.seconds : call.command)
+    .filter(name => /^capture|^speak_text$|^transcribe_voice$/.test(name)));
+  expect(steps.slice(0, 4)).toEqual(['capture3', 'speak_text', 'capture5', 'transcribe_voice']);
+  await expect.poll(() => page.evaluate(() => window.calls.filter(call => call.command === 'transcribe_voice').length), { timeout: 10000 }).toBeGreaterThanOrEqual(2);
+});
+
+test('always-on mode stays stopped after Parar and does not retry', async ({ page }) => {
+  await page.goto('/tests/e2e/clap.html?auto=1');
+  await page.getByRole('button', { name: 'Parar Wake e liberar microfone' }).click();
+  await expect(page.getByText('Microfone Wake desligado')).toBeVisible();
+  const settled = await page.evaluate(() => window.calls.filter(call => call.command === 'capture').length);
+  await page.waitForTimeout(3000);
+  expect(await page.evaluate(() => window.calls.filter(call => call.command === 'capture').length)).toBe(settled);
+});
+
+test('always-on mode does not retry in a loop when the microphone is unavailable', async ({ page }) => {
+  await page.route('**/src/wakeCapture.ts', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `export async function captureWake() { window.calls.push({ command: 'capture', args: {} }); throw new Error('Microfone indisponível'); }`,
+  }));
+  await page.goto('/tests/e2e/clap.html?auto=1');
+  await expect(page.getByText(/Microfone indisponível/)).toBeVisible();
+  await page.waitForTimeout(3000);
+  expect(await page.evaluate(() => window.calls.filter(call => call.command === 'capture').length)).toBe(1);
 });

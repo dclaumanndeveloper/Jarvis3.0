@@ -31,7 +31,9 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('startup loads the project without requesting effects or microphone', async ({ page }) => {
+test('startup with the voice paused loads the project without requesting effects or microphone', async ({ page }) => {
+  // Voice is always on by default (see WAKE_OPT_IN.md); a paused microphone must stay untouched.
+  await page.addInitScript(() => localStorage.setItem('jarvis.voice', 'false'));
   await page.goto('/');
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Conversa', exact: true, level: 1 })).toBeVisible();
