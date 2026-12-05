@@ -8,7 +8,8 @@ from scripts import merge_readiness
 
 
 class MergeReadinessTests(unittest.TestCase):
-    def run_preflight(self, *, unresolved=False, pending=False, paginated=False, state="CLEAN"):
+    def run_preflight(self, *, unresolved=False, pending=False, paginated=False, state="CLEAN",
+                      drop=None, extra_windows=False):
         pr = {
             "headRefOid": "a" * 40, "state": "OPEN", "isDraft": False,
             "mergeStateStatus": state,
@@ -17,11 +18,15 @@ class MergeReadinessTests(unittest.TestCase):
                 "pageInfo": {"hasNextPage": paginated},
             },
         }
-        names = ["Agentic gate"] + [
+        # A pull request runs the Linux matrix only; the Windows jobs run on main after the merge.
+        platforms = ("ubuntu-24.04", "windows-2025") if extra_windows else ("ubuntu-24.04",)
+        names = ["Agentic gate", "Plan verification matrix"] + [
             f"{scope} ({platform})"
             for scope in ("core", "frontend", "rust")
-            for platform in ("ubuntu-24.04", "windows-2025")
+            for platform in platforms
         ]
+        if drop:
+            names.remove(drop)
         runs = [{"name": name, "status": "completed", "conclusion": "success"} for name in names]
         if pending:
             runs[0].update(status="in_progress", conclusion=None)
@@ -49,6 +54,13 @@ class MergeReadinessTests(unittest.TestCase):
 
     def test_outdated_branch_blocks(self):
         self.assertEqual(self.run_preflight(state="BEHIND"), 1)
+
+    def test_a_missing_linux_job_or_the_plan_blocks(self):
+        self.assertEqual(self.run_preflight(drop="rust (ubuntu-24.04)"), 1)
+        self.assertEqual(self.run_preflight(drop="Plan verification matrix"), 1)
+
+    def test_windows_jobs_are_not_required_on_a_pull_request_but_do_not_hurt(self):
+        self.assertEqual(self.run_preflight(extra_windows=True), 0)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@
 - [ ] Versões/lockfiles compatíveis (`scripts/dev.py doctor`).
 - [ ] Check estático: informe comando, escopo e resultado.
 - [ ] Testes: informe se executados, não executados ou falharam (não confundir build com teste).
-- [ ] CI Linux/Windows: todos os jobs e `Agentic gate` verdes antes do merge.
+- [ ] CI do PR (Linux: 3 jobs, `Plan verification matrix` e `Agentic gate`) verde antes do merge; o Windows roda na main depois do merge.
 - [ ] Comentários de revisão resolvidos; sem exigir aprovação externa adicional.
 - [ ] Limitações de modelo real, hardware e interface explicitadas.
 
