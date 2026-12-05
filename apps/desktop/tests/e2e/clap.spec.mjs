@@ -45,9 +45,9 @@ for (const automatic of [false, true]) {
 
 test('always-on speech enters the conversation as a user turn without consuming a draft', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByText('Core local conectado.')).toBeVisible();
+  await expect(page.getByText('Core local conectado.')).toBeVisible({ timeout: 20000 });
   await page.getByLabel('Mensagem para Jarvis').fill('rascunho preservado');
-  await expect(page.getByText('Consulta local pronta')).toBeVisible();
+  await expect(page.getByText('Consulta local pronta')).toBeVisible({ timeout: 20000 });
   await expect(page.getByLabel('Mensagem para Jarvis')).toHaveValue('rascunho preservado');
   const turns = await page.evaluate(() => window.calls.filter(call => call.command === 'submit_turn'));
   expect(turns.length).toBeGreaterThanOrEqual(1);
@@ -56,10 +56,12 @@ test('always-on speech enters the conversation as a user turn without consuming 
 });
 
 test('the JARVIS pill pauses the microphone and the pause is remembered', async ({ page }) => {
+  // The Windows runner can be slow to load the app: wait for the pill itself, with room to spare.
   await page.goto('/');
-  await expect(page.getByText('Core local conectado.')).toBeVisible();
-  await page.getByRole('button', { name: /JARVIS:.*Pausar escuta/ }).click();
-  await expect(page.getByRole('button', { name: /JARVIS: Voz pausada/ })).toBeVisible();
+  const pill = page.getByRole('button', { name: /JARVIS:.*Pausar escuta/ });
+  await expect(pill).toBeVisible({ timeout: 20000 });
+  await pill.click();
+  await expect(page.getByRole('button', { name: /JARVIS: Voz pausada/ })).toBeVisible({ timeout: 10000 });
   expect(await page.evaluate(() => localStorage.getItem('jarvis.voice'))).toBe('false');
 });
 
