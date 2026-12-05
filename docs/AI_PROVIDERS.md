@@ -151,7 +151,8 @@ Referências oficiais consultadas:
 [NVIDIA NIM](https://docs.api.nvidia.com/nim/reference/mistralai-mixtral-8x22b-instruct-infer),
 [llama.cpp server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) e
 [vLLM OpenAI-compatible server](https://docs.vllm.ai/en/latest/serving/openai_compatible_server/) e
-[SGLang OpenAI-compatible APIs](https://docs.sglang.ai/basic_usage/openai_api.html).
+[SGLang OpenAI-compatible APIs](https://docs.sglang.ai/basic_usage/openai_api.html) e
+[LM Studio OpenAI compatibility](https://lmstudio.ai/docs/app/api/endpoints/openai).
 
 ## vLLM local (Fase 25.1)
 
@@ -170,3 +171,15 @@ mudar, mas o endereço precisa continuar em `127.0.0.1` ou `[::1]`). Não instal
 nem inicia modelos, não aceita chave e não permite hosts de rede. Prévia do destino e do texto,
 confirmação única, sem ferramentas, fallback ou repetição automática; a resposta é só texto não
 confiável.
+
+## LM Studio local (Fase 25.2b)
+
+O perfil **LM Studio** segue o mesmo contrato do vLLM e do SGLang: local, opcional e compatível com
+OpenAI Chat Completions em `http://127.0.0.1:1234/v1/chat/completions` (porta padrão do servidor local
+do LM Studio; a porta pode mudar, mas o endereço precisa continuar em `127.0.0.1` ou `[::1]`).
+O servidor local do LM Studio é ligado por você no aplicativo dele: o Jarvis não instala o LM Studio,
+não baixa nem carrega modelos, não inicia o servidor, não aceita chave e não permite hosts de rede
+(`localhost`, https, caminho e credenciais na URL também são recusados). Prévia do destino e do texto,
+confirmação única, sem ferramentas, fallback ou repetição automática; a resposta é só texto não
+confiável. O LiteLLM fica para um PR próprio (25.2c): ele pode apontar para provedores externos e
+exige uma decisão separada sobre chaves.
