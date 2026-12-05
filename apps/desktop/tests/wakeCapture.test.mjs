@@ -17,6 +17,11 @@ test('double clap detection rejects silence, one transient and sustained noise',
   assert.equal(hasDoubleClap(samplesToWav(samples, 16000)), false);
   assert.equal(hasDoubleClap(new ArrayBuffer(10)), false);
 });
+test('two strong transients over a quiet floor are claps; quieter ones are not', () => {
+  const clap = level => { const s = new Float32Array(48000).fill(.001); s.fill(level, 4000, 4320); s.fill(level, 10400, 10720); return samplesToWav(s, 16000); };
+  assert.equal(hasDoubleClap(clap(.12)), true);
+  assert.equal(hasDoubleClap(clap(.035)), false);
+});
 
 function processor() {
   let Constructor; const messages = [];
@@ -70,4 +75,15 @@ test('failed initialization releases microphone', async () => {
   const capture = captureSandbox(async () => ({ getTracks: () => [{ stop: () => stopped++ }] }), class { constructor() { throw Error('device'); } });
   await assert.rejects(capture(3, new AbortController().signal, () => {}, () => {}));
   assert.equal(stopped, 1);
+});
+
+test('clap mode requests an unprocessed microphone; speech keeps default settings', async () => {
+  const requests = [];
+  const capture = captureSandbox(async constraints => { requests.push(constraints); throw Error('stop'); }, class {});
+  await assert.rejects(capture(3, new AbortController().signal, () => {}, () => {}, { clap: true }));
+  await assert.rejects(capture(5, new AbortController().signal, () => {}, () => {}));
+  assert.equal(requests[0].audio.noiseSuppression, false);
+  assert.equal(requests[0].audio.echoCancellation, false);
+  assert.equal(requests[0].audio.autoGainControl, false);
+  assert.equal(requests[1].audio.noiseSuppression, undefined);
 });

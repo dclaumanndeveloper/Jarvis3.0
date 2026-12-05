@@ -78,7 +78,7 @@ pub(crate) fn transcribe_wav_file(settings: &super::voice_settings::VoiceSetting
     let text = if engine == "whisper_cpp" {
         let (binary, model) = settings.whisper()?;
         let mut command = Command::new(binary);
-        command.arg("-m").arg(model).arg("-f").arg(wav).arg("-nt");
+        command.arg("-m").arg(model).arg("-f").arg(wav).args(["-l", "pt"]).arg("-nt");
         let output = run(command, &work_dir.join(format!("transcript-{tag}.txt")), 120)?;
         if cancelled() { return Err("Transcrição cancelada.".into()); }
         String::from_utf8_lossy(&output).trim().to_string()

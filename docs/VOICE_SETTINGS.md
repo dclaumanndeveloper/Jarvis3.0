@@ -23,6 +23,11 @@ executar. **Não há fallback silencioso** entre motores quando o selecionado fa
 ou não está configurado. O **Edge TTS permanece fora do escopo** por enviar texto
 à Microsoft.
 
+A transcrição de **faster-whisper** e **Whisper.cpp** usa o idioma **português (`pt`)
+fixo, sem detecção automática**: em microfone real, frases curtas como "minhas
+tarefas" eram reconhecidas como espanhol e não casavam com os comandos. Não há campo
+de idioma nesta versão; o Vosk já depende do idioma do modelo escolhido.
+
 Clique em **Validar arquivos** para conferir a existência dos arquivos e em
 **Salvar e aplicar** para persistir a configuração. Campos vazios são permitidos
 para recursos que você ainda não usa. Arquivos informados que não existem ou

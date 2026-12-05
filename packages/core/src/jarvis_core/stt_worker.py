@@ -20,6 +20,9 @@ MAX_WAV_BYTES = 25 * 1024 * 1024
 MAX_DURATION_S = 300
 TARGET_RATE = 16_000
 MAX_TEXT_CHARS = 10_000
+# The command grammar is pt-BR; letting the model guess the language of a short
+# utterance made it hear Spanish.
+STT_LANGUAGE = "pt"
 _GENERIC_ERROR = (
     "Motor local de transcrição falhou. Confira o modelo local, o Python "
     "configurado e o WAV (PCM16, até 5 min) em Sistema → Voz; sem fallback automático."
@@ -206,6 +209,9 @@ def transcribe_faster_whisper(audio: Path, model_dir: Path, *, loader=None) -> s
         samples,
         vad_filter=False,
         without_timestamps=True,
+        # Auto-detect classified short pt-BR commands as Spanish on a real headset
+        # ("Mi estarefas." for "minhas tarefas"), breaking the command grammar.
+        language=STT_LANGUAGE,
     )
     parts = [getattr(segment, "text", "") for segment in segments]
     return _clean_text(parts)
@@ -227,13 +233,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         text = run_engine(args.engine, args.audio, args.model)
-        print(json.dumps({"text": text}, ensure_ascii=False))
+        print(json.dumps({"text": text}, ensure_ascii=True))
         return 0
     except ValueError as exc:
-        print(json.dumps({"error": str(exc)[:240]}, ensure_ascii=False))
+        print(json.dumps({"error": str(exc)[:240]}, ensure_ascii=True))
         return 1
     except Exception:
-        print(json.dumps({"error": _GENERIC_ERROR}, ensure_ascii=False))
+        print(json.dumps({"error": _GENERIC_ERROR}, ensure_ascii=True))
         return 1
 
 
