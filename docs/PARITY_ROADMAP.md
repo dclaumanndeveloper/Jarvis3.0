@@ -101,7 +101,8 @@ nunca inicia um servidor por conta própria.
 | --- | --- | --- |
 | 25.1 | Perfil local vLLM, compatível com OpenAI Chat Completions e restrito a loopback | Feito no código e nos testes offline; falta servidor/modelo vLLM real |
 | 25.2a | Perfil local SGLang, compatível com OpenAI Chat Completions e restrito a loopback | Feito no código e nos testes offline; falta servidor/modelo SGLang real |
-| 25.2b | LM Studio e LiteLLM (um PR por motor) | Pendente |
+| 25.2b | Perfil local LM Studio, compatível com OpenAI Chat Completions e restrito a loopback | Feito no código e nos testes offline; falta servidor/modelo LM Studio real |
+| 25.2c | LiteLLM (PR próprio: pode apontar para provedores externos e exige decisão sobre chaves) | Pendente |
 | 25.3–25.8 | API compatível com OpenAI, servidor MCP, CLI/SDK, acesso remoto, sandbox leve e rastreio de dados sensíveis | Pendente |
 
 ## O que ainda precisa de decisão ou de você

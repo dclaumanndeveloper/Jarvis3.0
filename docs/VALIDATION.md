@@ -278,6 +278,7 @@ interface nativa:
 
 - **25.1 vLLM local:** inicie manualmente um servidor vLLM de teste em `127.0.0.1:8000` com um modelo já disponível. Em **Sistema → Provedores de IA**, cadastre um perfil `vLLM`, confira na prévia o destino `/v1/chat/completions` e que não há campo de chave, execute o teste somente após confirmar e valide uma resposta de texto. Tente um endereço fora do loopback (deve recusar). O Jarvis não instala, baixa nem inicia o vLLM.
 - **25.2a SGLang local:** igual ao 25.1, com um servidor SGLang de teste iniciado manualmente em `127.0.0.1:30000`; cadastre um perfil `SGLang`, confira a prévia (`/v1/chat/completions`, sem campo de chave) e recuse um host fora do loopback.
+- **25.2b LM Studio local:** igual ao 25.1, com o servidor local do LM Studio ligado manualmente por você em `127.0.0.1:1234` e um modelo já carregado; cadastre um perfil `LM Studio`, confira a prévia (`/v1/chat/completions`, sem campo de chave) e recuse um host fora do loopback. O Jarvis não instala o LM Studio nem carrega modelos.
 
 ## Autonomia por nível: o que validar
 

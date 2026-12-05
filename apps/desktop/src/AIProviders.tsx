@@ -8,8 +8,8 @@ type Config = { profiles: Profile[]; default_id: string; project_id: string; las
 type JobStatus = { busy: boolean; job: { id: string; action: string; state: string; receipt: NoteReceipt | null } | null; last_output?: LastOutput | null };
 type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: string; profile?: Profile | null; endpoint?: string; text?: string; system?: string; effect?: string; key?: string; max_output_tokens?: number; mode?: string; source_label?: string } };
 type RouteHint = { task_kind: string; suggested_profile_id: string; suggested_label: string; provider: string; cloud: boolean; requires_cloud_review: boolean; sensitive_local_only: boolean; reason: string; notice: string };
-const names: Record<string, string> = { ollama: "Ollama", llama_cpp: "llama.cpp", vllm: "vLLM", sglang: "SGLang", openai: "OpenAI", nvidia: "NVIDIA NIM" };
-const urls: Record<string, string> = { ollama: "http://127.0.0.1:11434", llama_cpp: "http://127.0.0.1:8080", vllm: "http://127.0.0.1:8000", sglang: "http://127.0.0.1:30000", openai: "https://api.openai.com/v1/chat/completions", nvidia: "https://integrate.api.nvidia.com/v1/chat/completions" };
+const names: Record<string, string> = { ollama: "Ollama", llama_cpp: "llama.cpp", vllm: "vLLM", sglang: "SGLang", lmstudio: "LM Studio", openai: "OpenAI", nvidia: "NVIDIA NIM" };
+const urls: Record<string, string> = { ollama: "http://127.0.0.1:11434", llama_cpp: "http://127.0.0.1:8080", vllm: "http://127.0.0.1:8000", sglang: "http://127.0.0.1:30000", lmstudio: "http://127.0.0.1:1234", openai: "https://api.openai.com/v1/chat/completions", nvidia: "https://integrate.api.nvidia.com/v1/chat/completions" };
 const cloud = (provider: string) => provider === "openai" || provider === "nvidia";
 
 function useProviders(projectId: string, onFinished?: (receipt: NoteReceipt, action: string, sent?: string) => Promise<void>, onBusyChange?: (busy: boolean) => void) {
