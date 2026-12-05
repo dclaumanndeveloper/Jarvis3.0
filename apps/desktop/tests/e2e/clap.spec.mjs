@@ -20,6 +20,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/src/wakeCapture.ts', route => route.fulfill({
     contentType: 'application/javascript',
     body: `export async function captureWake(seconds, signal, onFrame) {
+      window.calls.push({ command: 'capture', args: { seconds } });
       const wav = new ArrayBuffer(44 + 48000 * 2), view = new DataView(wav);
       view.setUint32(24, 16000, true); view.setUint16(22, 1, true); view.setUint16(34, 16, true);
       for (const start of [4000, 10400]) for (let i = start; i < start + 320; i++) view.setInt16(44 + i * 2, 26000, true);
@@ -33,6 +34,7 @@ for (const automatic of [false, true]) {
     await page.goto('/tests/e2e/clap.html');
     await page.getByText('Wake Word · opt-in experimental').click();
     await page.getByLabel('Autorizo a escuta experimental nesta sessão e a transcrição local após candidato.').check();
+    await page.getByLabel(/Escuta contínua/).uncheck();
     if (automatic) await page.getByLabel(/Enviar a fala transcrita automaticamente/).check();
     await page.getByRole('button', { name: 'Ativar Wake por um minuto' }).click();
     await expect(page.getByTestId(automatic ? 'command' : 'draft')).toHaveText('minhas tarefas');
@@ -48,6 +50,7 @@ test('opted-in speech enters the conversation as a user turn without consuming a
   await page.getByLabel('Mensagem para Jarvis').fill('rascunho preservado');
   await page.getByText('Wake Word · opt-in experimental').click();
   await page.getByLabel('Autorizo a escuta experimental nesta sessão e a transcrição local após candidato.').check();
+  await page.getByLabel(/Escuta contínua/).uncheck();
   await page.getByLabel(/Enviar a fala transcrita automaticamente/).check();
   await page.getByRole('button', { name: 'Ativar Wake por um minuto' }).click();
   await expect(page.getByText('Consulta local pronta')).toBeVisible();
@@ -56,4 +59,35 @@ test('opted-in speech enters the conversation as a user turn without consuming a
   expect(turns).toHaveLength(1);
   expect(turns[0].args).toMatchObject({ text: 'minhas tarefas', projectId: 'personal', origin: 'user' });
   expect(turns[0].args.contextId).toBeUndefined();
+});
+
+test('continuous listening re-arms after each command and stops only on Parar', async ({ page }) => {
+  await page.goto('/tests/e2e/clap.html');
+  await page.getByText('Wake Word · opt-in experimental').click();
+  await page.getByLabel('Autorizo a escuta experimental nesta sessão e a transcrição local após candidato.').check();
+  await page.getByLabel(/Enviar a fala transcrita automaticamente/).check();
+  await page.getByRole('button', { name: 'Ativar escuta contínua' }).click();
+  await expect(page.getByTestId('command')).toHaveText('minhas tarefas');
+  await expect(page.getByText(/WAKE ATIVO · CONTÍNUO/)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.calls.filter(call => call.command === 'transcribe_voice').length), { timeout: 10000 }).toBeGreaterThanOrEqual(2);
+  await page.getByRole('button', { name: 'Parar Wake e liberar microfone' }).click();
+  await expect(page.getByText('Microfone Wake desligado')).toBeVisible();
+  const settled = await page.evaluate(() => window.calls.filter(call => call.command === 'transcribe_voice').length);
+  await page.waitForTimeout(2500);
+  expect(await page.evaluate(() => window.calls.filter(call => call.command === 'transcribe_voice').length)).toBe(settled);
+});
+
+test('after two claps Jarvis answers aloud, then opens the command microphone', async ({ page }) => {
+  await page.goto('/tests/e2e/clap.html');
+  await page.getByText('Wake Word · opt-in experimental').click();
+  await page.getByLabel('Autorizo a escuta experimental nesta sessão e a transcrição local após candidato.').check();
+  await page.getByLabel(/Escuta contínua/).uncheck();
+  await page.getByRole('button', { name: 'Ativar Wake por um minuto' }).click();
+  await expect(page.getByTestId('draft')).toHaveText('minhas tarefas');
+  const steps = await page.evaluate(() => window.calls
+    .map(call => call.command === 'capture' ? 'capture' + call.args.seconds : call.command)
+    .filter(name => /^capture|^speak_text$|^transcribe_voice$/.test(name)));
+  expect(steps).toEqual(['capture3', 'speak_text', 'capture5', 'transcribe_voice']);
+  const speech = await page.evaluate(() => window.calls.find(call => call.command === 'speak_text').args.text);
+  expect(speech).toBe('Sim, estou ouvindo.');
 });
