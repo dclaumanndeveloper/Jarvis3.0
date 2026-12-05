@@ -48,3 +48,32 @@ div.assistant-pill { cursor: default; }
 .assistant-canvas { height: 100%; width: 100%; }
 .assistant-stage p { color: #a2b3b2; font-size: 13px; max-width: 60ch; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .assistant-wave i { transition: none; } }
+
+/* Stage cards: short context floating beside the sphere, linked to it by a thin line. */
+.assistant-stage { position: relative; }
+.stage-cards { inset: 0; list-style: none; margin: 0; padding: 0; pointer-events: none; position: absolute; }
+.stage-card { border-radius: 14px; display: grid; font-size: 12px; gap: 3px; line-height: 1.4; max-width: min(260px, 24vw); padding: 11px 14px; pointer-events: auto; position: absolute; }
+.stage-card strong { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.stage-card-light { background: #eef3f1; color: #0b1112; }
+.stage-card-light strong { color: #31524a; }
+.stage-card-dark { backdrop-filter: blur(10px); background: rgba(16, 22, 24, .72); border: 1px solid #263234; color: #cfdad8; }
+.stage-card-dark strong { color: #8fb6ad; }
+.stage-card::after { background: #3a4a4c; content: ""; height: 1px; position: absolute; top: 50%; width: clamp(24px, 6vw, 90px); }
+.stage-card.slot-0 { left: 4%; top: 34%; }
+.stage-card.slot-0::after { left: 100%; }
+.stage-card.slot-1 { right: 4%; top: 28%; }
+.stage-card.slot-1::after { right: 100%; }
+.stage-card.slot-2 { right: 8%; top: 62%; }
+.stage-card.slot-2::after { right: 100%; }
+.assistant-view .conversation-panel, .assistant-view .context-dock { backdrop-filter: blur(8px); background: rgba(12, 16, 17, .72); }
+.context-drawer > summary { cursor: pointer; font-size: .78rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.context-drawer[open] > summary { margin-bottom: 12px; }
+.navigation-toggle { opacity: .5; transition: opacity .2s ease; }
+.navigation-toggle:hover, .navigation-toggle:focus-visible { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) { .stage-card { animation: stage-card-in .35s ease both; } @keyframes stage-card-in { from { opacity: 0; transform: translateY(6px); } } }
+@media (max-width: 860px) {
+  .stage-cards { display: grid; gap: 8px; inset: auto; position: static; width: 100%; }
+  .stage-card { max-width: none; position: static; }
+  .stage-card::after { display: none; }
+}
+@media (forced-colors: active) { .stage-card { border: 1px solid CanvasText; } }
