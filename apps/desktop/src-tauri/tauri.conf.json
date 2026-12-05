@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Jarvis 3", "width": 980, "height": 720, "minWidth": 640, "minHeight": 520 }],
+    "windows": [{ "title": "Jarvis 3", "width": 980, "height": 720, "minWidth": 640, "minHeight": 520, "decorations": false }],
     "security": {
       "csp": "default-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; base-uri 'none'; form-action 'none'"
     }

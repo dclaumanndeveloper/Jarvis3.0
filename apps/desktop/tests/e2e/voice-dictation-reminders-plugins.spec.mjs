@@ -78,6 +78,7 @@ test('voice plugin review card requires click confirmation and voice reminder to
   test.setTimeout(60_000);
   await install(page);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
 
   await page.getByRole('button', { name: /Sistema/ }).click();
   await expect(page.getByLabel('Ler novos lembretes da agenda com voz local (Piper)')).not.toBeChecked();

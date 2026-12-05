@@ -57,6 +57,7 @@ test.beforeEach(async ({ page }) => {
 
 test('profile review clears the API key and never exposes it in the preview', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.locator('nav').getByRole('button', { name: /Sistema/ }).click();
   await page.getByText('Cadastrar perfil', { exact: true }).click();
@@ -77,6 +78,7 @@ test('profile review clears the API key and never exposes it in the preview', as
 
 async function prepareChat(page, query = '') {
   await page.goto('/' + query);
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.locator('nav').getByRole('button', { name: /Conversa/ }).click();
   await page.getByRole('combobox', { name: 'Destino da conversa', exact: true }).selectOption(id);
@@ -116,6 +118,7 @@ test('a confirmed send remains confirmed when refreshing the panel fails', async
 
 test('a saved cloud default never submits automatically or uses the legacy send', async ({ page }) => {
   await page.goto('/?default');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.locator('nav').getByRole('button', { name: /Conversa/ }).click();
   await expect(page.getByRole('combobox', { name: 'Destino da conversa', exact: true })).toHaveValue(id);

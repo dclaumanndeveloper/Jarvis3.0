@@ -38,6 +38,7 @@ async function open(page, denyMicrophone = false, shortCaptures = 0) {
     window.__TAURI_INTERNALS__ = { invoke: async command => (command in values ? values[command] : null) };
   }, [answers, denyMicrophone, shortCaptures]);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Sistema/ }).first().click();
   await page.getByText('Calibração do microfone — medir ruído e nível da voz').click();

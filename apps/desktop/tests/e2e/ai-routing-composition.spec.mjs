@@ -113,6 +113,7 @@ function install(page) {
 test('routing suggestion, tool suggestion, and Stage 2 composition never auto-send or auto-execute', async ({ page }) => {
   await install(page);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
 
   await page.locator('nav').getByRole('button', { name: /Conversa/ }).click();

@@ -115,6 +115,8 @@ function install(page) {
 test('monitor de logs e política proativa exigem revisão e confirmação antes de aplicar candidato', async ({ page }) => {
   await install(page);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
+  await page.getByRole('button', { name: 'Visão geral Hoje' }).click();
   await page.getByText(/Monitor operacional de logs/).click();
   await expect(page.getByText(/Registrar resumo operacional na caixa de produtividade/)).toBeVisible();
   await page.getByRole('button', { name: 'Revisar sugestão' }).first().click();

@@ -4,6 +4,16 @@ A sandbox de plugins desta fase está em [Plugins](PLUGINS.md#executar-um-comand
 
 ## Janelas múltiplas e várias telas (12a)
 
+A janela principal usa moldura própria: arraste a faixa superior para movê-la e use
+os botões para minimizar, maximizar/restaurar, fechar ou alternar tela cheia. A
+Conversa abre inicialmente com a esfera visual e a navegação recolhida, que pode
+ser expandida pelo botão de menu. O campo de mensagem aparece antes do histórico e
+dos controles avançados; o projeto e Parar continuam acessíveis. A esfera indica gravação, reprodução ou processamento apenas
+quando o aplicativo informa esses estados; ela não ativa microfone nem integração.
+A animação respeita a preferência do sistema por movimento reduzido. As janelas
+de painel continuam usando a moldura do sistema operacional. A confirmação de
+ações, a seleção de projeto e o botão Parar continuam disponíveis.
+
 Cada vista (menos **Sistema**) tem **Abrir em outra janela** logo abaixo do título: escolha a tela (a lista
 vem do sistema operacional, com nome, resolução e qual é a da janela principal) e a vista abre numa janela
 própria, posicionada nessa tela. Uma janela por vista, até **4** janelas de painel; pedir de novo traz a

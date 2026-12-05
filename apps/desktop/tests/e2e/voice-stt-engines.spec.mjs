@@ -63,6 +63,7 @@ function install(page) {
 test('switches between whisper_cpp, vosk and faster_whisper without implicit send', async ({ page }) => {
   await install(page);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await page.getByRole('button', { name: /Sistema/ }).click();
 
   const select = page.getByLabel('Motor de transcrição local (STT)');

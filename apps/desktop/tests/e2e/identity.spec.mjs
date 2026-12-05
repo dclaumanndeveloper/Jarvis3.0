@@ -33,6 +33,7 @@ test.beforeEach(async ({ page }) => {
 
 test('editing the identity only reviews it; nothing is written before a confirmation', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Sistema/ }).first().click();
   await page.getByText('Identidade do Jarvis — nome, tom, valores e limites').click();

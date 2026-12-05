@@ -75,6 +75,7 @@ function install(page) {
 test('vision and semantic memory expose only local profiles and explain cloud refusal', async ({ page }) => {
   await install(page);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
 
   await page.locator('nav').getByRole('button', { name: 'Visão Imagem revisada, análise local' }).click();

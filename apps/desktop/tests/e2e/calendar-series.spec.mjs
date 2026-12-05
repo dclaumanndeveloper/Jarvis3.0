@@ -41,6 +41,7 @@ function install(page, withSeries = false) {
 
 async function open(page) {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Tarefas/ }).first().click();
   await page.getByText('Calendários externos — Google Calendar e Outlook').click();

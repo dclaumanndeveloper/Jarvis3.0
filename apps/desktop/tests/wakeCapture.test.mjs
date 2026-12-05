@@ -4,6 +4,19 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { samplesToWav } from '../src/microphoneCapture.ts';
+import { hasDoubleClap } from '../src/clapDetection.ts';
+
+test('double clap detection rejects silence, one transient and sustained noise', () => {
+  const samples = new Float32Array(48000);
+  assert.equal(hasDoubleClap(samplesToWav(samples, 16000)), false);
+  samples.fill(.8, 4000, 4320);
+  assert.equal(hasDoubleClap(samplesToWav(samples, 16000)), false);
+  samples.fill(.8, 10400, 10720);
+  assert.equal(hasDoubleClap(samplesToWav(samples, 16000)), true);
+  samples.fill(.8);
+  assert.equal(hasDoubleClap(samplesToWav(samples, 16000)), false);
+  assert.equal(hasDoubleClap(new ArrayBuffer(10)), false);
+});
 
 function processor() {
   let Constructor; const messages = [];
