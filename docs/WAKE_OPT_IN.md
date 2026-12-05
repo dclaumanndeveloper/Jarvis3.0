@@ -35,13 +35,41 @@ Não há restauração automática da autorização ou do modelo. Cada montagem 
 desativada. Os modelos treinados fora do projeto devem ser selecionados por caminho;
 esta entrega não substitui os pesos incluídos no checkout nem aprova implantação.
 
+## Voz sempre ligada (padrão da tela Conversa)
+
+**Mudança em relação ao contrato anterior, pedida e aprovada pelo proprietário:** na tela
+Conversa a escuta por duas palmas **liga sozinha ao abrir o app**, sem botão, sem marcar
+autorização e sem configurar. Os padrões passam a ser: autorização da sessão **dada**,
+escuta contínua **ligada** e envio automático da fala **ligado**. A permissão de microfone
+do sistema continua sendo pedida pelo próprio sistema na primeira vez.
+
+- A pílula **JARVIS** no topo mostra a fase (`escutando`, `respondendo`, `fale agora`,
+  `transcrevendo`), o pico do microfone e uma onda. Clicar nela **pausa** a escuta e libera o
+  microfone; clicar de novo religa. A pausa é lembrada em `localStorage` (`jarvis.voice`,
+  valor `false`; ausente ou `true` = ligada). Não há banco, backup nem dependência novos.
+- **Parar**, qualquer erro (permissão, dispositivo, worker) ou pausa **não reabrem sozinhos**:
+  ficam parados até um clique na pílula. Não há laço de tentativas.
+- Troca de projeto, outra operação ativa (processamento, resposta falada, cartão de
+  confirmação aberto) ou sair da tela Conversa interrompem a escuta; ela retoma sozinha ao
+  voltar a ser possível, exceto se parada por Parar ou por erro.
+- O envio automático **não elimina confirmações**: a [política de autonomia](AUTONOMY.md)
+  continua valendo. Nível 3, dupla desconhecida e proposta montada a partir de texto de fora
+  sempre pedem o seu clique.
+- Risco aceito: microfone aberto o tempo todo, sem identificar quem fala; qualquer voz ou
+  áudio reproduzido perto do microfone depois de duas palmas vira comando. O detector de
+  palmas ainda não tem taxa de falsos positivos medida.
+- As opções antigas (modo, caixas de autorização, escuta contínua e envio automático)
+  continuam no bloco recolhido **Wake Word · opt-in experimental** da gaveta, para quem
+  quiser desligar o envio automático ou usar Wake Word com modelo. Fora da tela principal
+  (componente sem `autoStart`) os padrões antigos, tudo desmarcado, continuam valendo.
+
 ## Escuta contínua (padrão ao ativar)
 
 A caixa **Escuta contínua** vem marcada. Com ela, **Ativar escuta contínua** mantém o
 microfone aberto sem o limite de um minuto e **volta a escutar 1,5 s depois de cada
 comando** (transcrição, rascunho vazio, captura ou transcrição expirada). Continua
-sendo opt-in: nada liga ao abrir o app, e a autorização e a escuta precisam ser
-reativadas a cada abertura. Desmarque a caixa para o modo anterior, de até um minuto.
+sendo opt-in fora do modo sempre ligado acima: nesse caso nada liga ao abrir o app, e a
+autorização e a escuta precisam ser reativadas a cada abertura. Desmarque a caixa para o modo anterior, de até um minuto.
 
 - Termina só em **Parar Wake e liberar microfone**, erro (permissão, dispositivo
   desconectado, falha do worker), troca de projeto, outra operação ativa ou fechar

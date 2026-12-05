@@ -13,6 +13,8 @@ const answers = {
 async function open(page, denyMicrophone = false, shortCaptures = 0) {
   await page.addInitScript(([values, deny, short]) => {
     window.mediaCalls = 0;
+    // The always-on listener would also open the microphone on the conversation screen; keep it paused here.
+    localStorage.setItem('jarvis.voice', 'false');
     // Simulates an audio clock that lags the wall clock: the first `short` captures deliver only 0.8 s of audio.
     if (short) {
       const Real = window.AudioWorkletNode;

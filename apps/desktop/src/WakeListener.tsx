@@ -1,10 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { cancelVoiceTranscription, speakText, transcribeVoice } from './core';
 import { captureWake } from './wakeCapture';
 import { hasDoubleClap, peakLevel } from './clapDetection';
 
-type Phase = 'off' | 'starting' | 'listening' | 'command' | 'transcribing';
+export type WakePhase = 'off' | 'starting' | 'listening' | 'command' | 'transcribing';
+type Phase = WakePhase;
+export type WakeState = { phase: WakePhase; level: number | null; notice: string; halted: boolean };
 type Session = { id: number; capture: AbortController; job: string; timer?: ReturnType<typeof setTimeout>; pending: boolean };
 
 const REARM_DELAY_MS = 1500;
@@ -12,11 +14,16 @@ const ACKNOWLEDGEMENT = 'Sim, estou ouvindo.';
 const SPEECH_WAIT_MS = 8000;
 const wakeReady = (mode: 'word' | 'clap', model: string, hash: string) => mode === 'clap' || (!!model.trim() && /^[a-f0-9]{64}$/i.test(hash.trim()));
 
-export function WakeListener({ disabled, onBusy, onDraft, onCommand }: { disabled: boolean; onBusy: (value: boolean) => void; onDraft: (text: string) => void; onCommand: (text: string) => void }) {
-  const [consent, setConsent] = useState(false), [phase, setPhase] = useState<Phase>('off');
+type Props = { disabled: boolean; onBusy: (value: boolean) => void; onDraft: (text: string) => void; onCommand: (text: string) => void; autoStart?: boolean; restartToken?: number; onState?: (state: WakeState) => void };
+
+// `autoStart` is the always-on mode: consent, continuous listening and automatic sending default to on and the
+// listener opens by itself. Stop, any error or a paused microphone halt it until the user resumes it.
+export function WakeListener({ disabled, onBusy, onDraft, onCommand, autoStart = false, restartToken = 0, onState }: Props) {
+  const [consent, setConsent] = useState(autoStart), [phase, setPhase] = useState<Phase>('off');
   const [model, setModel] = useState(''), [hash, setHash] = useState(''), [notice, setNotice] = useState('');
   const [mode, setMode] = useState<'word' | 'clap'>('clap');
-  const [sendAutomatically, setSendAutomatically] = useState(false);
+  const [sendAutomatically, setSendAutomatically] = useState(autoStart);
+  const [halted, setHalted] = useState(false);
   const [continuous, setContinuous] = useState(true);
   const [level, setLevel] = useState<number | null>(null);
   const session = useRef<Session | null>(null), sequence = useRef(0);
@@ -27,7 +34,8 @@ export function WakeListener({ disabled, onBusy, onDraft, onCommand }: { disable
   const alive = useRef(true), rearm = useRef(false), rearmTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // `keep` is only true after a normal end of one listen/command cycle in continuous mode. Every
   // other stop (button, error, hidden window, other operation, unmount) ends continuous listening.
-  function stop(message = 'Wake desligado. Microfone liberado.', keep = false) {
+  function stop(message = 'Wake desligado. Microfone liberado.', keep = false, halt = false) {
+    if (halt) setHalted(true);
     if (!keep) { rearm.current = false; clearTimeout(rearmTimer.current); }
     const previous = session.current; session.current = null; sequence.current++;
     previous?.capture.abort(); clearTimeout(previous?.timer);
@@ -49,6 +57,9 @@ export function WakeListener({ disabled, onBusy, onDraft, onCommand }: { disable
     return () => { alive.current = false; stop(); document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', leaving); };
   }, []);
   useLayoutEffect(() => { if (disabled) stop('Wake parado: outra operação está ativa.'); }, [disabled]);
+  useEffect(() => { setHalted(false); }, [restartToken]);
+  useEffect(() => { if (!autoStart) setHalted(false); }, [autoStart]);
+  useEffect(() => { onState?.({ phase, level, notice, halted }); }, [phase, level, notice, halted]);
   const current = (value: Session) => alive.current && session.current === value;
   async function command(value: Session) {
     const { sendAutomatically: auto } = latest.current;
@@ -71,8 +82,8 @@ export function WakeListener({ disabled, onBusy, onDraft, onCommand }: { disable
         value.job = '';
         if (text.trim()) { if (auto) callbacks.current.onCommand(text.trim()); else callbacks.current.onDraft(text); }
         finish(text.trim() ? (auto ? 'Transcrição encaminhada para processamento.' : 'Rascunho pronto. Revise e envie manualmente.') : 'Nenhuma fala transcrita.');
-      }).catch(error => { if (current(value)) stop(String(error)); });
-    }, error => { if (current(value)) stop(String(error)); });
+      }).catch(error => { if (current(value)) stop(String(error), false, true); });
+    }, error => { if (current(value)) stop(String(error), false, true); });
     if (current(value) && !received) setNotice(auto ? 'Fale agora: a transcrição será enviada como comando.' : 'Fale agora: captura de até cinco segundos; revise antes de enviar.');
   }
   async function start(rearmed = false) {
@@ -88,7 +99,7 @@ export function WakeListener({ disabled, onBusy, onDraft, onCommand }: { disable
         if (cfg.mode === 'clap') {
           value.job = '';
           setLevel(Math.round(peakLevel(wav) * 100));
-          if (hasDoubleClap(wav)) void command(value).catch(error => { if (current(value)) stop(String(error)); });
+          if (hasDoubleClap(wav)) void command(value).catch(error => { if (current(value)) stop(String(error), false, true); });
           else value.pending = false;
           return;
         }
@@ -96,14 +107,17 @@ export function WakeListener({ disabled, onBusy, onDraft, onCommand }: { disable
           if (!current(value)) return; value.job = '';
           if (result.candidate_windows.length) await command(value);
           else value.pending = false;
-        }).catch(error => { if (current(value)) stop(String(error)); });
-      }, error => { if (current(value)) stop(String(error)); }, { clap: cfg.mode === 'clap' });
+        }).catch(error => { if (current(value)) stop(String(error), false, true); });
+      }, error => { if (current(value)) stop(String(error), false, true); }, { clap: cfg.mode === 'clap' });
       if (current(value)) { setPhase('listening'); setNotice(rearm.current ? 'Escuta contínua ligada: microfone aberto até você clicar em Parar.' : 'Escutando localmente por até um minuto. Sem inferências simultâneas.'); }
-    } catch (error) { if (current(value)) stop(String(error)); }
+    } catch (error) { if (current(value)) stop(String(error), false, true); }
   }
+  useEffect(() => {
+    if (autoStart && !halted && !disabled && phase === 'off' && consent && !session.current && wakeReady(mode, model, hash)) void start();
+  }, [autoStart, halted, disabled, phase, consent, mode, model, hash]);
   const ready = !disabled && phase === 'off' && consent && wakeReady(mode, model, hash);
   return <div className="wake-listener"><p role="status">{phase === 'off' ? 'Microfone Wake desligado' : `● WAKE ATIVO${rearm.current ? ' · CONTÍNUO' : ''} · ${phase}`} · {notice}{phase === 'listening' && mode === 'clap' && level !== null ? ` · Pico do microfone: ${level}% (palma ≈ 10% ou mais)` : ''}</p>
-    {phase !== 'off' && <button type="button" className="danger" onClick={() => stop()}>Parar Wake e liberar microfone</button>}
+    {phase !== 'off' && <button type="button" className="danger" onClick={() => stop(undefined, false, true)}>Parar Wake e liberar microfone</button>}
     <details><summary>Wake Word · opt-in experimental</summary>
     <p>Há falsos disparos e perdas com ruído. Não aprovado para uso diário. Na escuta contínua o microfone fica aberto até você parar, inclusive com a janela minimizada, e volta a escutar depois de cada comando. Sem ela, cada ativação dura até um minuto. Após candidato, captura cinco segundos para transcrição. Por padrão prepara um rascunho; o envio automático é opcional e segue a política de autonomia. Erro de dispositivo ou permissão encerra a escuta; ela não retoma ao reabrir o app.</p>
     <label>Ativação <select disabled={phase !== 'off'} value={mode} onChange={event => setMode(event.target.value as 'word' | 'clap')}><option value="clap">Duas palmas</option><option value="word">Wake Word com modelo local</option></select></label>

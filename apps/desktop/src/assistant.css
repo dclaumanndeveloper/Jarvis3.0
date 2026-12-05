@@ -19,15 +19,7 @@
 .assistant-view .topbar h1 { color: #c9d2d2; font-size: .88rem; font-weight: 600; letter-spacing: .08em; margin: 0; text-transform: uppercase; }
 .assistant-view .eyebrow { color: #778887; font-size: .6rem; }
 .assistant-view .notice { background: transparent; border: 0; box-shadow: none; color: #96aaa6; font-size: .76rem; margin-bottom: 0; padding: 4px 0; }
-.assistant-stage { align-items: center; display: flex; flex-direction: column; justify-content: center; min-height: min(40vh, 360px); padding: 8px 16px 16px; }
-.assistant-pill { align-items: center; background: #14171a; border: 1px solid #262b2d; border-radius: 999px; color: #aab6b8; display: flex; font-size: 11px; gap: 12px; letter-spacing: .08em; padding: 10px 17px; }
-.assistant-pill strong { color: #f1f4f3; letter-spacing: .22em; }
-.assistant-indicator { background: #75c6ac; border-radius: 50%; height: 7px; width: 7px; }
-.assistant-wave { color: #93aaad; letter-spacing: 1px; }
-.assistant-sphere { background: radial-gradient(circle at 42% 32%, #1b292c, #090e10 65%, #030506); border: 1px solid #26383a; border-radius: 50%; box-shadow: 0 0 70px #7dcfbd13, inset 0 0 30px #000; height: clamp(170px, 20vw, 250px); margin: 22px 0 8px; overflow: hidden; position: relative; width: clamp(170px, 20vw, 250px); }
-.assistant-particles { background-image: radial-gradient(circle, #b9e2df 1px, transparent 1.5px); background-size: 9px 9px; border-radius: 50%; inset: 6%; opacity: .55; position: absolute; transform: rotate(-13deg); -webkit-mask-image: radial-gradient(circle, #000 15%, transparent 73%); mask-image: radial-gradient(circle, #000 15%, transparent 73%); }
-.assistant-sphere.active { box-shadow: 0 0 60px #7dcfbd4a, inset 0 0 30px #000; }
-.assistant-stage p { color: #a2b3b2; font-size: 13px; }
+.assistant-stage { align-items: center; display: flex; flex-direction: column; justify-content: center; min-height: min(56vh, 520px); padding: 8px 16px 16px; }
 .assistant-view .conversation-layout { margin: 0 auto; max-width: 1120px; }
 .assistant-view .conversation-panel, .assistant-view .context-dock { background: #0c1011; border-color: #222d2e; box-shadow: none; }
 .assistant-view .conversation-panel { display: flex; flex-direction: column; min-height: 0; }
@@ -36,6 +28,23 @@
 .assistant-view .composer textarea { background: #101617; border: 1px solid #32403f; border-radius: 18px; min-height: 62px; }
 .assistant-view .composer > div { margin-top: 6px; }
 .assistant-view .conversation { max-height: 42vh; }
-@media (prefers-reduced-motion: no-preference) { .assistant-particles { animation: particles-turn 36s linear infinite; } @keyframes particles-turn { to { transform: rotate(347deg); } } }
 @media (prefers-reduced-motion: reduce) { .window-controls { transition: none; } }
 @media (max-width: 860px) { .navigation-open .sidebar { padding-top: 54px; } .assistant-stage { min-height: 300px; } .assistant-sphere { height: 160px; width: 160px; } }
+
+.assistant-pill { align-items: center; background: #0f1214; border: 1px solid #1f2628; border-radius: 999px; color: #aab6b8; cursor: pointer; display: flex; font: inherit; font-size: 11px; gap: 10px; letter-spacing: .08em; padding: 9px 16px; }
+div.assistant-pill { cursor: default; }
+.assistant-stage button.assistant-pill, .assistant-stage button.assistant-pill.quiet-button { background: #0f1214; background-image: none; box-shadow: none; color: #aab6b8; font-weight: 500; min-height: 0; }
+.assistant-stage button.assistant-pill:hover { border-color: #33423f; filter: none; transform: none; }
+.assistant-pill:focus-visible { outline: 2px solid #9fdccf; outline-offset: 3px; }
+.assistant-pill strong { color: #f1f4f3; letter-spacing: .22em; }
+.assistant-label { min-width: 5ch; text-transform: lowercase; }
+.assistant-level { color: #8fa9a3; font-variant-numeric: tabular-nums; }
+.assistant-indicator { background: #5d6d6a; border-radius: 50%; height: 7px; width: 7px; }
+.assistant-indicator.live { background: #75c6ac; box-shadow: 0 0 8px #75c6ac99; }
+.assistant-indicator.off { background: #c27a5a; }
+.assistant-wave { align-items: center; display: inline-flex; gap: 2px; height: 14px; }
+.assistant-wave i { background: #93aaad; border-radius: 1px; display: block; transition: height .12s ease; width: 2px; }
+.assistant-sphere { height: clamp(220px, 34vw, 420px); margin: 16px 0 6px; position: relative; width: clamp(220px, 34vw, 420px); }
+.assistant-canvas { height: 100%; width: 100%; }
+.assistant-stage p { color: #a2b3b2; font-size: 13px; max-width: 60ch; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .assistant-wave i { transition: none; } }
