@@ -12,6 +12,7 @@ LABELS = {
     "llama_cpp": "llama.cpp",
     "vllm": "vLLM",
     "sglang": "SGLang",
+    "lmstudio": "LM Studio",
     "openai": "OpenAI",
     "nvidia": "NVIDIA NIM",
 }
