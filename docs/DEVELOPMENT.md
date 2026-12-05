@@ -143,12 +143,15 @@ pelo gate, sem aprovação/merge automáticos. Consulte também [SECURITY.md](..
 
 ## CI e gates de merge
 
-`.github/workflows/ci.yml` executa core, frontend e Rust em **Ubuntu 24.04** e
-**Windows 2025**, em PRs, pushes em main e execução manual. Testes existentes são
-habilitados explicitamente na CI. Jobs têm timeout e permissão somente leitura;
+`.github/workflows/ci.yml` executa core, frontend e Rust. Um job `plan` define a matriz:
+**em PRs, só Ubuntu 24.04** (3 jobs); **em pushes na main e execução manual, Ubuntu 24.04 e
+Windows 2025** (6 jobs). Falhas exclusivas do Windows, como as de caminhos curtos 8.3, só
+aparecem na main, depois do merge: confira a CI de main no SHA mergeado e valide no Windows
+(`scripts/windows_validation.py`) quando a mudança tocar caminhos, processos ou a GUI. Testes
+existentes são habilitados explicitamente na CI. Jobs têm timeout e permissão somente leitura;
 não usam dados pessoais, secrets de provedores nem `pull_request_target`.
-Actions estão fixadas por SHA. O job final **Agentic gate** só passa se todos os
-seis jobs passarem; falhas/cancelamentos não são sucesso.
+Actions estão fixadas por SHA. O job final **Agentic gate** só passa se o `plan` e todos os
+jobs planejados (3 no PR, 6 na main) passarem; falhas, cancelamentos e jobs pulados não são sucesso.
 Cada job publica o relatório JSON e, para frontend, relatório e diagnósticos de
 navegador em artefatos `evidence-<scope>-<os>`, retidos por sete dias. O resumo
 do run e esses artefatos são a evidência automática; checkboxes de PR podem
