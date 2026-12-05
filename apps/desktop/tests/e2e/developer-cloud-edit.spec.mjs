@@ -113,6 +113,7 @@ function install(page) {
 test('cloud profile is never auto-selected and review renders egress alert plus exact file text before send', async ({ page }) => {
   await install(page);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.locator('nav').getByRole('button', { name: /Desenvolvedor/ }).click();
 

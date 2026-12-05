@@ -35,10 +35,11 @@ test('startup loads the project without requesting effects or microphone', async
   await page.goto('/');
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Conversa', exact: true, level: 1 })).toBeVisible();
-  const navigation = page.getByRole('button', { name: 'Fechar navegação' });
-  await expect(navigation).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('button', { name: 'Visão geral Hoje' })).toBeVisible();
+  const navigation = page.getByRole('button', { name: 'Abrir navegação' });
+  await expect(navigation).toHaveAttribute('aria-expanded', 'false');
   await navigation.click();
+  await expect(page.getByRole('button', { name: 'Visão geral Hoje' })).toBeVisible();
+  await page.getByRole('button', { name: 'Fechar navegação' }).click();
   await expect(page.getByRole('button', { name: 'Abrir navegação' })).toHaveAttribute('aria-expanded', 'false');
   expect(await page.evaluate(() => window.calls.some(c => /confirm|transcribe|submit|capture/.test(c.command)))).toBe(false);
   expect(await page.evaluate(() => window.microphoneRequests)).toBe(0);

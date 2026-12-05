@@ -62,6 +62,7 @@ test.beforeEach(async ({ page }) => {
 
 test("records explicit thumbs up and thumbs down feedback without altering conversation text", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Abrir navegação" }).click();
   await page.getByRole("button", { name: /Conversa/ }).click();
   await expect(page.getByText("Resposta local pronta.")).toBeVisible();
 

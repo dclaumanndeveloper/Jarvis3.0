@@ -129,6 +129,7 @@ function install(page) {
 test('aprendizado proposto sugere plugin aprovado apenas como rascunho e exige revisão separada para executar', async ({ page }) => {
   await install(page);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await page.locator('nav').getByRole('button', { name: /Sistema/ }).click();
   await page.getByText(/Aprendizado proposto e seleção revisada de plugins/).click();
   await page.getByLabel('Objetivo para escolher plugin aprovado').fill('ver clima');

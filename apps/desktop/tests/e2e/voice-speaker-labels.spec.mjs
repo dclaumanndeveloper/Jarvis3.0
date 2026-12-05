@@ -62,6 +62,7 @@ function install(page) {
 test('opt-in speaker labels and reviewed relabel in meetings without biometric claims', async ({ page }) => {
   await install(page);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await page.getByRole('button', { name: /Reuniões/ }).click();
 
   await expect(page.getByText(/agrupamento acústico aproximado, sem identificação biométrica/)).toBeVisible();

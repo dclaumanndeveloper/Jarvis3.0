@@ -2,6 +2,8 @@
 .window-drag { align-items: center; color: #b5c1c7; display: flex; flex: 1; font-size: 10px; font-weight: 700; height: 100%; letter-spacing: .23em; padding-left: 18px; user-select: none; }
 .window-drag span { color: #63737a; margin-left: 7px; }
 .window-controls { display: flex; height: 100%; }
+.window-controls { opacity: .38; transition: opacity .2s ease; }
+.window-bar:hover .window-controls, .window-bar:focus-within .window-controls { opacity: 1; }
 .window-controls button.quiet-button { background: transparent; border: 0; border-radius: 0; color: #d6dce0; font-size: 18px; min-width: 44px; padding: 0; }
 .window-controls button.window-close:hover { background: #b83232; }
 .window-error { color: #ffb5b5; font-size: 12px; }
@@ -11,17 +13,29 @@
 .navigation-closed .sidebar { display: none; }
 .navigation-open .sidebar { padding-top: 58px; }
 .navigation-closed .workspace { padding-top: 56px; }
-.assistant-view { background: #050607; }
-.assistant-stage { align-items: center; display: flex; flex-direction: column; justify-content: center; min-height: 350px; padding: 12px 16px 30px; }
+.assistant-view { background: #030405; max-width: none; }
+.assistant-view .workspace { padding-bottom: 64px; }
+.assistant-view .topbar { margin-bottom: 10px; }
+.assistant-view .topbar h1 { color: #c9d2d2; font-size: .88rem; font-weight: 600; letter-spacing: .08em; margin: 0; text-transform: uppercase; }
+.assistant-view .eyebrow { color: #778887; font-size: .6rem; }
+.assistant-view .notice { background: transparent; border: 0; box-shadow: none; color: #96aaa6; font-size: .76rem; margin-bottom: 0; padding: 4px 0; }
+.assistant-stage { align-items: center; display: flex; flex-direction: column; justify-content: center; min-height: min(40vh, 360px); padding: 8px 16px 16px; }
 .assistant-pill { align-items: center; background: #14171a; border: 1px solid #262b2d; border-radius: 999px; color: #aab6b8; display: flex; font-size: 11px; gap: 12px; letter-spacing: .08em; padding: 10px 17px; }
 .assistant-pill strong { color: #f1f4f3; letter-spacing: .22em; }
 .assistant-indicator { background: #75c6ac; border-radius: 50%; height: 7px; width: 7px; }
 .assistant-wave { color: #93aaad; letter-spacing: 1px; }
-.assistant-sphere { background: radial-gradient(circle at 42% 32%, #1b292c, #090e10 65%, #030506); border: 1px solid #26383a; border-radius: 50%; box-shadow: 0 0 55px #7dcfbd13, inset 0 0 30px #000; height: 210px; margin: 28px 0 10px; overflow: hidden; position: relative; width: 210px; }
+.assistant-sphere { background: radial-gradient(circle at 42% 32%, #1b292c, #090e10 65%, #030506); border: 1px solid #26383a; border-radius: 50%; box-shadow: 0 0 70px #7dcfbd13, inset 0 0 30px #000; height: clamp(170px, 20vw, 250px); margin: 22px 0 8px; overflow: hidden; position: relative; width: clamp(170px, 20vw, 250px); }
 .assistant-particles { background-image: radial-gradient(circle, #b9e2df 1px, transparent 1.5px); background-size: 9px 9px; border-radius: 50%; inset: 6%; opacity: .55; position: absolute; transform: rotate(-13deg); -webkit-mask-image: radial-gradient(circle, #000 15%, transparent 73%); mask-image: radial-gradient(circle, #000 15%, transparent 73%); }
 .assistant-sphere.active { box-shadow: 0 0 60px #7dcfbd4a, inset 0 0 30px #000; }
 .assistant-stage p { color: #a2b3b2; font-size: 13px; }
 .assistant-view .conversation-layout { margin: 0 auto; max-width: 1120px; }
-.assistant-view .conversation-panel, .assistant-view .context-dock { background: #101315; border-color: #293033; box-shadow: none; }
+.assistant-view .conversation-panel, .assistant-view .context-dock { background: #0c1011; border-color: #222d2e; box-shadow: none; }
+.assistant-view .conversation-panel { display: flex; flex-direction: column; min-height: 0; }
+.assistant-view .provider-chat { display: flex; flex-direction: column; gap: 12px; }
+.assistant-view .provider-chat > .composer { border: 0; padding: 0; }
+.assistant-view .composer textarea { background: #101617; border: 1px solid #32403f; border-radius: 18px; min-height: 62px; }
+.assistant-view .composer > div { margin-top: 6px; }
+.assistant-view .conversation { max-height: 42vh; }
 @media (prefers-reduced-motion: no-preference) { .assistant-particles { animation: particles-turn 36s linear infinite; } @keyframes particles-turn { to { transform: rotate(347deg); } } }
+@media (prefers-reduced-motion: reduce) { .window-controls { transition: none; } }
 @media (max-width: 860px) { .navigation-open .sidebar { padding-top: 54px; } .assistant-stage { min-height: 300px; } .assistant-sphere { height: 160px; width: 160px; } }

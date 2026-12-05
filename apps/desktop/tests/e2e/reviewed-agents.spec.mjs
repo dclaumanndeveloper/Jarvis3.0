@@ -77,6 +77,7 @@ function install(page) {
 test('multi-step reviewed agent plan stays visible and pending until confirmed per step', async ({ page }) => {
   await install(page);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await page.getByRole('button', { name: /Tarefas/ }).click();
   await page.getByText('Agentes revisados de vários passos — plano visível, teto e confirmação por passo').click();
 

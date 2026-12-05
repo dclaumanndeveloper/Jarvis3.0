@@ -31,6 +31,7 @@ test.beforeEach(async ({ page }) => {
 
 test('history is read only when asked, with filters, and undo stays a reviewed step in Conversa', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.')).toBeVisible();
   await page.getByRole('button', { name: 'Visão geral Hoje' }).click();
   await page.getByText('Histórico de execução e desfazer').click();

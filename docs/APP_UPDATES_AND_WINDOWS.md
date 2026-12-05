@@ -6,8 +6,9 @@ A sandbox de plugins desta fase está em [Plugins](PLUGINS.md#executar-um-comand
 
 A janela principal usa moldura própria: arraste a faixa superior para movê-la e use
 os botões para minimizar, maximizar/restaurar, fechar ou alternar tela cheia. A
-Conversa abre inicialmente com a esfera visual e a navegação pode ser expandida
-pelo botão de menu. A esfera indica gravação, reprodução ou processamento apenas
+Conversa abre inicialmente com a esfera visual e a navegação recolhida, que pode
+ser expandida pelo botão de menu. O campo de mensagem aparece antes do histórico e
+dos controles avançados; o projeto e Parar continuam acessíveis. A esfera indica gravação, reprodução ou processamento apenas
 quando o aplicativo informa esses estados; ela não ativa microfone nem integração.
 A animação respeita a preferência do sistema por movimento reduzido. As janelas
 de painel continuam usando a moldura do sistema operacional. A confirmação de
