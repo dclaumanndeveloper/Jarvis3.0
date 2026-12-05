@@ -43,10 +43,9 @@ def main() -> int:
             raise ValueError("Invalid head SHA.")
         checks = gh("api", f"repos/{owner}/{name}/commits/{sha}/check-runs?per_page=100")
         runs = checks["check_runs"]
-        expected = {"Agentic gate"} | {
-            f"{scope} ({platform})"
-            for scope in ("core", "frontend", "rust")
-            for platform in ("ubuntu-24.04", "windows-2025")
+        # Pull requests run the Linux matrix only; Windows runs on main after the merge (ci.yml).
+        expected = {"Agentic gate", "Plan verification matrix"} | {
+            f"{scope} (ubuntu-24.04)" for scope in ("core", "frontend", "rust")
         }
         if checks["total_count"] > len(runs) or not expected <= {r["name"] for r in runs}:
             raise ValueError("Missing checks or incomplete check pagination.")

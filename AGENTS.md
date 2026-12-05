@@ -68,8 +68,11 @@ se impedirem uma verificação, registre a limitação, não invente aprovação
   quando houver proibição explícita do usuário.
 - Relate exatamente comando, plataforma, escopo e resultados. `compileall` não é
   execução funcional; TypeScript/Vite não valida Rust; cargo check não valida GUI.
-- CI Linux/Windows e `Agentic gate` precisam passar antes de merge como regra
-  geral; não use bypass administrativo (`--admin`) nem reduza gates para produzir
+- A CI do PR (Linux: core, frontend e Rust, mais `Plan verification matrix` e
+  `Agentic gate`) precisa passar antes de merge como regra geral. O Windows roda
+  só na main (e na execução manual), depois do merge: confira-o no SHA mergeado
+  e, se a mudança tocar caminhos, processos ou a GUI, rode também
+  `scripts/windows_validation.py` no Windows. Não use bypass administrativo (`--admin`) nem reduza gates para produzir
   verde. **Exceção autorizada pelo usuário:** quando o GitHub Actions não iniciar
   por limite de cota/cobrança da conta (sem falha de código) e o ruleset permitir
   merge padrão, o agente pode fazer o merge direto usando `--match-head-commit`

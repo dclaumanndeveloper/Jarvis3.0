@@ -14,13 +14,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    # Pull requests verify on Linux only (3 jobs); pushes to main and manual runs verify
+    # Linux and Windows (6 jobs). Windows-only failures are therefore found on main, after merge.
+    name: Plan verification matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - id: matrix
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            os='["ubuntu-24.04"]'
+          else
+            os='["ubuntu-24.04","windows-2025"]'
+          fi
+          echo "matrix={\"os\":$os,\"scope\":[\"core\",\"frontend\",\"rust\"]}" >> "$GITHUB_OUTPUT"
+
   verify:
     name: ${{ matrix.scope }} (${{ matrix.os }})
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-        scope: [core, frontend, rust]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env:
@@ -90,11 +110,13 @@ jobs:
   agentic-gate:
     name: Agentic gate
     if: always()
-    needs: [verify]
+    needs: [plan, verify]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
-      - name: Require every platform and scope to pass
+      - name: Require every planned platform and scope to pass
         env:
+          PLAN: ${{ needs.plan.result }}
           RESULT: ${{ needs.verify.result }}
-        run: test "$RESULT" = success
+        # A failed or skipped plan skips verify, which is not success: the gate fails closed.
+        run: test "$PLAN" = success && test "$RESULT" = success
