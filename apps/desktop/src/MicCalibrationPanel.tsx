@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { captureMicrophone } from "./microphoneCapture";
-import { analyze, measure, wavToSamples, type Assessment, type Measure } from "./micCalibration";
+import { analyze, measure, MIN_SECONDS, wavToSamples, type Assessment, type Measure } from "./micCalibration";
 
-const SECONDS = 3;
+const SECONDS = 3, RATE = 16000;
 type Phase = "idle" | "ambient" | "speech";
 
 const explain = (error: unknown): string => {
@@ -21,28 +21,38 @@ export function MicCalibrationPanel() {
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; cancelled.current = true; void stop.current?.(); }; }, []);
 
+  // One capture window. The audio clock can lag the wall clock (observed on a cold audio start), so the
+  // window may hold less audio than SECONDS. Returns null when cancelled.
+  async function capture(): Promise<Float32Array | null> {
+    const chunks: Float32Array[] = [];
+    let failure: unknown = null;
+    const release = await captureMicrophone(async audio => { chunks.push(wavToSamples(audio)); }, error => { failure = error; });
+    stop.current = release;
+    const started = Date.now();
+    while (!cancelled.current && !failure && Date.now() - started < SECONDS * 1000) {
+      if (mounted.current) setLeft(Math.max(0, Math.ceil(SECONDS - (Date.now() - started) / 1000)));
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    stop.current = null;
+    await release();
+    if (cancelled.current) return null;
+    if (failure) throw failure;
+    const total = chunks.reduce((sum, item) => sum + item.length, 0);
+    const samples = new Float32Array(total);
+    let offset = 0; for (const item of chunks) { samples.set(item, offset); offset += item.length; }
+    return samples;
+  }
+
   async function record(which: "ambient" | "speech") {
     if (phase !== "idle") return;
     setNotice(""); cancelled.current = false; setPhase(which); setLeft(SECONDS);
-    const chunks: Float32Array[] = [];
-    let failure: unknown = null;
     try {
-      const release = await captureMicrophone(async audio => { chunks.push(wavToSamples(audio)); }, error => { failure = error; });
-      stop.current = release;
-      const started = Date.now();
-      while (!cancelled.current && !failure && Date.now() - started < SECONDS * 1000) {
-        if (mounted.current) setLeft(Math.max(0, Math.ceil(SECONDS - (Date.now() - started) / 1000)));
-        await new Promise(resolve => setTimeout(resolve, 150));
-      }
-      stop.current = null;
-      await release();
-      if (cancelled.current) { if (mounted.current) setNotice("Medição cancelada. Nada foi guardado."); return; }
-      if (failure) throw failure;
-      const total = chunks.reduce((sum, item) => sum + item.length, 0);
-      if (!total) throw new Error("Nenhum áudio foi capturado.");
-      const samples = new Float32Array(total);
-      let offset = 0; for (const item of chunks) { samples.set(item, offset); offset += item.length; }
-      const result = measure(samples);
+      let samples = await capture();
+      // Measuring again has no effect outside the screen: nothing is recorded, stored or sent.
+      if (samples && samples.length > 0 && samples.length < MIN_SECONDS * RATE) { setLeft(SECONDS); samples = await capture(); }
+      if (!samples) { if (mounted.current) setNotice("Medição cancelada. Nada foi guardado."); return; }
+      if (!samples.length) throw new Error("Nenhum áudio foi capturado.");
+      const result = measure(samples, RATE);
       if (!mounted.current) return;
       if (which === "ambient") { setAmbient(result); setSpeech(null); } else setSpeech(result);
     } catch (error) { if (mounted.current) setNotice(explain(error)); }
@@ -51,8 +61,8 @@ export function MicCalibrationPanel() {
   async function cancel() { cancelled.current = true; await stop.current?.(); }
   function reset() { setAmbient(null); setSpeech(null); setNotice(""); }
 
-  let assessment: Assessment | null = null;
-  if (ambient) { try { assessment = analyze(ambient, speech); } catch (error) { assessment = null; } }
+  let assessment: Assessment | null = null, assessError = "";
+  if (ambient) { try { assessment = analyze(ambient, speech); } catch (error) { assessment = null; assessError = explain(error); } }
   const busy = phase !== "idle";
 
   return <section className="wide" aria-labelledby="mic-title">
@@ -68,6 +78,7 @@ export function MicCalibrationPanel() {
     {notice && <p role="alert">{notice}</p>}
     {ambient && <table><caption>Medições</caption><thead><tr><th scope="col">Medição</th><th scope="col">Nível médio</th><th scope="col">Pico</th><th scope="col">No máximo do sinal</th></tr></thead>
       <tbody>{([["Ambiente", ambient], ["Voz", speech]] as const).map(([name, item]) => item && <tr key={name}><th scope="row">{name}</th><td>{fmt(item.rmsDb)}</td><td>{fmt(item.peakDb)}</td><td>{(item.clipped * 100).toFixed(2).replace(".", ",")}%</td></tr>)}</tbody></table>}
+    {assessError && !busy && <p role="alert">{assessError} Repita a medição.</p>}
     {assessment && <div aria-live="polite"><h3>{assessment.headline}</h3><ul>{assessment.findings.map(text => <li key={text}>{text}</li>)}</ul>
       {!speech && assessment.tone !== "bad" && <p>Falta medir a voz (passo 2) para avaliar o nível e a relação sinal-ruído.</p>}</div>}
     <details><summary>Como ler os números</summary>
