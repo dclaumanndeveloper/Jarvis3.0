@@ -151,6 +151,8 @@ export function App() {
   const [voiceEnabled, setVoiceEnabled] = useState(() => localStorage.getItem("jarvis.voice") !== "false");
   const [recording, setRecording] = useState(false);
   const [wakeBusy, setWakeBusy] = useState(false);
+  const wakeBusyRef = useRef(false);
+  wakeBusyRef.current = wakeBusy;
   const [wakeState, setWakeState] = useState<WakeState>({ phase: "off", level: null, notice: "", halted: false });
   const [wakeRestart, setWakeRestart] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(() => { try { return localStorage.getItem("jarvis.history") === "open"; } catch { return false; } });
@@ -418,9 +420,15 @@ export function App() {
     localStorage.setItem("jarvis.voice", String(enabled)); setVoiceEnabled(enabled);
   }
   async function startRecording() {
-    if (!voiceEnabled || wakeBusy || recording) return;
+    if (!voiceEnabled || recording) return;
     const intent = ++recordingIntent.current;
     setRecording(true);
+    // The always-on listener owns the microphone; `recording` makes it let go (it is disabled while recording), so wait for that.
+    for (let waited = 0; wakeBusyRef.current && waited < 1500; waited += 50) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      if (intent !== recordingIntent.current) return;
+    }
+    if (wakeBusyRef.current) { setRecording(false); setNotice("O microfone ainda está em uso pela escuta. Tente de novo."); return; }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (intent !== recordingIntent.current) { stream.getTracks().forEach(track => track.stop()); return; }

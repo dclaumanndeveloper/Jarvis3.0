@@ -37,12 +37,15 @@ test('the voice dialog shows only the configured voice file name and plays a sam
 
 test('holding Space records and releasing it stops; typing a space in the composer does not record', async ({ page }) => {
   await install(page, { voice: true });
+  // An always-on listener that really holds the microphone (it stays "busy" until the app disables it), the default state.
+  await page.route('**/src/wakeCapture.ts', route => route.fulfill({ contentType: 'application/javascript', body: 'export async function captureWake() {}' }));
   await page.goto('/');
   await expect(page.getByRole('button', { name: /^JARVIS:/ })).toBeVisible({ timeout: 20000 });
   await page.getByLabel('Mensagem para Jarvis').click();
   await page.keyboard.type('a b');
   expect(await page.evaluate(() => window.__rec.length)).toBe(0);
   await page.locator('body').click({ position: { x: 5, y: 300 } });
+  await expect(page.getByRole('button', { name: /^JARVIS: Escutando/ })).toBeVisible({ timeout: 20000 });
   await page.keyboard.down('Space');
   await expect.poll(() => page.evaluate(() => window.__rec)).toContain('start');
   await page.keyboard.up('Space');
