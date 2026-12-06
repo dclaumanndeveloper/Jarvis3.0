@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const base = {
   supported: true, running: false, message: '', problem: '', started_at: null, today: [], today_total: 0, days: [],

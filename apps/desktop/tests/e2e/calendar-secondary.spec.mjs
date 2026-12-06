@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const account = (label, extra = {}) => ({ connected: true, label, writable: true, client_id: 'cid', snapshot: null, catalog: null, ...extra });
 const catalog = { catalog_id: 'c1', partial: false, calendars: [

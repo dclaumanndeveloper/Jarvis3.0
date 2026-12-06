@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const history = {
   window: { days: 30, zone: 'America/Sao_Paulo', total: 2 },

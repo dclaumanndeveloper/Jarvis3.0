@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const localId = 'a'.repeat(32);
 const cloudId = 'b'.repeat(32);

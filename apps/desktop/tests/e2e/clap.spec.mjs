@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -124,4 +124,14 @@ test('always-on mode does not retry in a loop when the microphone is unavailable
   await expect(page.getByText(/Microfone indisponível/)).toBeVisible();
   await page.waitForTimeout(3000);
   expect(await page.evaluate(() => window.calls.filter(call => call.command === 'capture').length)).toBe(1);
+});
+
+test('a spoken request is answered aloud, and a typed one is not', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.conversation').getByText('Consulta local pronta')).toBeVisible({ timeout: 20000 });
+  await expect.poll(() => page.evaluate(() => window.calls.filter(call => call.command === 'speak_text').map(call => call.args.text)), { timeout: 10000 })
+    .toContain('Consulta local pronta');
+  // The acknowledgement and the answer are the only spoken texts; the user's own words are never read back.
+  const spoken = await page.evaluate(() => window.calls.filter(call => call.command === 'speak_text').map(call => call.args.text));
+  expect(spoken.every(text => ['Sim, estou ouvindo.', 'Consulta local pronta'].includes(text))).toBe(true);
 });

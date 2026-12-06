@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const base = { version: 1, name: 'Jarvis', tone: 'neutro', traits: { curioso: 70, preciso: 80, protetor: 75, eficiente: 80, 'empático': 65, 'crítico': 50 }, values: ['Ser honesto.'], limits: ['Não finjo sentimentos.'], about: '' };
 const status = {
