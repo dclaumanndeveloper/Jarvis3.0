@@ -292,6 +292,7 @@ documento novo apareça nesta lista.
 - [Padrões do seu histórico (Fase 12a)](docs/USAGE_INSIGHTS.md)
 - [Validação em máquina real e estado do CI](docs/VALIDATION.md)
 - [Tema holográfico da interface](docs/UI_THEME.md)
+- [Roteiro de teste físico — microfone, voz e app nativo no Windows](docs/PHYSICAL_TEST.md)
 - [Preferências persistentes de voz](docs/VOICE_SETTINGS.md)
 - [Wake Word opt-in experimental](docs/WAKE_OPT_IN.md)
 - [Jarvis Wake v1 — treinamento próprio experimental](docs/WAKE_TRAINING.md)

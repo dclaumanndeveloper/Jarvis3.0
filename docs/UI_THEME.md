@@ -50,7 +50,9 @@ no topo, esfera de pontos finos sem borda). Sem imagens, arte ou logos do vídeo
   local); texto digitado não é falado.
 - **Segure Espaço para falar** (tela Conversa, só se nada que use a tecla tem foco: campo de
   texto, botão, lista, link): é o mesmo fluxo do botão "Segure para falar" (grava, transcreve
-  localmente e vai para revisão); a tecla não envia nada. Convive com o F8 global opt-in.
+  localmente e vai para revisão); a tecla não envia nada. Com a escuta contínua ligada, a gravação
+  pausa a escuta (que solta o microfone) e ela volta ao soltar a tecla. Convive com o F8 global opt-in.
+  Roteiro de teste físico: [PHYSICAL_TEST](PHYSICAL_TEST.md).
 - **Modal "Configurações · Voz do Jarvis"** (botão "⚙ Voz"): mostra só o **nome do arquivo** da
   voz Piper configurada (nunca o caminho), se está pronta e o botão **Ouvir**, que fala uma frase
   de teste e anima a esfera. Não há lista de várias vozes: o catálogo tem uma única voz Piper
