@@ -48,5 +48,14 @@ no topo, esfera de pontos finos sem borda). Sem imagens, arte ou logos do vídeo
   só texto exibido; a resposta continua dado não confiável.
 - Resposta **falada** só para pedidos que vieram por voz (trecho de até 400 caracteres, Piper
   local); texto digitado não é falado.
-- Pendente: modal de voz com lista e "Ouvir", push-to-talk por espaço, chrome só com pontos
-  de janela.
+- **Segure Espaço para falar** (tela Conversa, só se nada que use a tecla tem foco: campo de
+  texto, botão, lista, link): é o mesmo fluxo do botão "Segure para falar" (grava, transcreve
+  localmente e vai para revisão); a tecla não envia nada. Convive com o F8 global opt-in.
+- **Modal "Configurações · Voz do Jarvis"** (botão "⚙ Voz"): mostra só o **nome do arquivo** da
+  voz Piper configurada (nunca o caminho), se está pronta e o botão **Ouvir**, que fala uma frase
+  de teste e anima a esfera. Não há lista de várias vozes: o catálogo tem uma única voz Piper
+  com hash fixado (`pt_BR-faber-medium`); incluir outras exige baixar os arquivos para fixar
+  o SHA-256, o que depende de autorização. Baixar ou trocar voz continua só no painel Sistema.
+- **Chrome mínimo** (só no app Tauri): barra de janela sem fundo nem título, com quatro pontos
+  pequenos (tela cheia, minimizar, maximizar, fechar) que ganham cor ao passar o mouse. Visual
+  não verificado no app nativo (o navegador não renderiza essa barra).
