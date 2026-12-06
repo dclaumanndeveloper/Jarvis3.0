@@ -8,6 +8,7 @@ import { BrowserFormsPanel } from "./BrowserForms";
 import { PageMonitors } from "./PageMonitors";
 import { ConversationCommandReview } from "./ConversationCommandReview";
 import { WindowControls } from "./WindowControls";
+import { VoiceModal } from "./VoiceModal";
 import { AssistantOrb, type StageBubble, type StageCard } from "./AssistantOrb";
 import { clip, highlightOf, sourceLabel } from "./stageHighlight";
 import type { ConversationCommand, NoteReceipt } from "./core";
@@ -153,6 +154,8 @@ export function App() {
   const [wakeState, setWakeState] = useState<WakeState>({ phase: "off", level: null, notice: "", halted: false });
   const [wakeRestart, setWakeRestart] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(() => { try { return localStorage.getItem("jarvis.history") === "open"; } catch { return false; } });
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const talkKey = useRef({ start: () => {}, stop: () => {} });
   const [voiceDetail, setVoiceDetail] = useState("Verificando worker local…");
   const [speechDetail, setSpeechDetail] = useState("Verificando fala local…");
   const [speaking, setSpeaking] = useState(false);
@@ -428,6 +431,21 @@ export function App() {
     } catch { if (intent === recordingIntent.current) { setRecording(false); setNotice("Não foi possível iniciar o microfone."); } }
   }
   function stopRecording() { if (recorder.current) { recorder.current.stop(); recorder.current = null; } else { recordingIntent.current++; setRecording(false); } }
+  talkKey.current = { start: () => void startRecording(), stop: stopRecording };
+  // Space is hold-to-talk on the conversation screen when nothing that uses the key has focus. It is the same recording
+  // flow as the "Segure para falar" button: the transcription goes to review, nothing is sent by the key itself.
+  useEffect(() => {
+    if (activeView !== "conversation" || PANEL || voiceModalOpen) return;
+    let held = false;
+    const usesSpace = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY", "A"].includes(target.tagName));
+    const down = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || event.repeat || held || usesSpace(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+      event.preventDefault(); held = true; talkKey.current.start();
+    };
+    const up = (event: KeyboardEvent) => { if (event.code !== "Space" || !held) return; event.preventDefault(); held = false; talkKey.current.stop(); };
+    window.addEventListener("keydown", down); window.addEventListener("keyup", up);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); if (held) talkKey.current.stop(); };
+  }, [activeView, voiceModalOpen]);
   async function onSpeak(textToSpeak: string) { if (speaking) return; setSpeaking(true); try { await speakText(textToSpeak); } catch { setNotice("Não foi possível reproduzir a fala local. Verifique o Piper."); } finally { setSpeaking(false); } }
   async function onSessionSummary() {
     if (summaryBusy) return;
@@ -528,6 +546,8 @@ export function App() {
     <main className={PANEL ? "app-shell panel-mode" : `app-shell ${navigationOpen ? "navigation-open" : "navigation-closed"} ${activeView === "conversation" ? "assistant-view" : ""}${activeView === "conversation" && (historyOpen || command) ? " history-open" : ""}`}>
       {!PANEL && <WindowControls />}
       {!PANEL && <TimerCountdown />}
+      {!PANEL && activeView === "conversation" && <button className="quiet-button voice-gear" type="button" aria-haspopup="dialog" aria-label="Voz do Jarvis" onClick={() => setVoiceModalOpen(true)}>⚙ Voz</button>}
+      {voiceModalOpen && <VoiceModal speaking={speaking} onSpeak={onSpeak} onClose={() => setVoiceModalOpen(false)} onOpenSettings={() => { setVoiceModalOpen(false); setActiveView("system"); }} />}
       {!PANEL && activeView === "conversation" && <button className="quiet-button history-toggle" type="button" aria-expanded={historyOpen || !!command} aria-label={historyOpen ? "Fechar histórico" : "Abrir histórico"} onClick={() => setHistoryOpen(open => { try { localStorage.setItem("jarvis.history", open ? "closed" : "open"); } catch { /* ignore */ } return !open; })}>Histórico</button>}
       {!PANEL && <button className="quiet-button navigation-toggle" type="button" aria-expanded={navigationOpen} aria-label={navigationOpen ? "Fechar navegação" : "Abrir navegação"} onClick={() => setNavigationOpen(!navigationOpen)}>☰</button>}
       {!PANEL && <aside className="sidebar" aria-label="Navegação principal">

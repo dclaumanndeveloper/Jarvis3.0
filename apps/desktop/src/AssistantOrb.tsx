@@ -89,7 +89,7 @@ function describe(props: Props): { label: string; hint: string; level: number | 
   if (wake?.halted) return { label: "Escuta parada", hint: `${wake.notice} Toque em JARVIS para retomar.`, level: null };
   switch (wake?.phase) {
     case "starting": return { label: "Iniciando", hint: wake.notice, level: null };
-    case "listening": return { label: "Escutando", hint: "Bata duas palmas e fale.", level: wake.level };
+    case "listening": return { label: "Escutando", hint: "Bata duas palmas ou segure Espaço e fale.", level: wake.level };
     case "command": return wake.notice.includes("Fale agora")
       ? { label: "Fale agora", hint: wake.notice, level: null }
       : { label: wake.notice.includes("Abrindo") ? "Abrindo o microfone" : "Respondendo", hint: wake.notice, level: null };
