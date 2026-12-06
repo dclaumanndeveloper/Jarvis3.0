@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const id = 'a'.repeat(32);
 test.beforeEach(async ({ page }) => {
@@ -94,7 +94,7 @@ test('cloud conversation requires the reviewed send and labels the returned text
   await page.getByRole('complementary', { name: 'Revisão do provedor de IA' }).screenshot({ path: '../../.artifacts/e2e/provider-review.png' });
   await page.getByRole('button', { name: 'Confirmar somente esta operação de IA', exact: true }).click();
   await expect(page.locator('.conversation').getByText('Resposta cloud fictícia', { exact: true })).toBeVisible();
-  await expect(page.getByText('IA cloud · envio revisado', { exact: true })).toBeVisible();
+  await expect(page.locator('.conversation').getByText('IA cloud · envio revisado', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.aiCalls.filter(c => c.command === 'confirm_note').length)).toBe(1);
 });
 

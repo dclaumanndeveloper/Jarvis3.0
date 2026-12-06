@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const now = Date.now() / 1000;
 const contact = (layer, id, label, lat, lon, detail) => ({ id, layer, label, lat, lon, observed_at: now - 30, detail, source: 'Synthetic' });

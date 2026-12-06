@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const event = (id, rsvp) => ({ id, title: `Evento ${id}`, body: 'Texto externo', location: '', start: '2030-01-01T09:00:00Z', end: '2030-01-01T10:00:00Z', etag: '"v1"', editable: false, reason: 'Somente evento simples.', rsvp });
 const status = {

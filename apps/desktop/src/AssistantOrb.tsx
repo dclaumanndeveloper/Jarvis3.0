@@ -1,52 +1,80 @@
 import { useEffect, useRef } from "react";
 import type { WakeState } from "./WakeListener";
 
-export type StageCard = { id: string; title: string; body: string; tone: "light" | "dark" };
+export type StageCard = { id: string; title: string; body: string; tone: "light" | "dark"; value?: string };
+export type StageBubble = { text: string; source?: string };
 
 type Props = {
-  cards?: StageCard[];
+  cards?: StageCard[]; bubble?: StageBubble | null;
   recording: boolean; speaking: boolean; busy: boolean; wakeActive: boolean;
   wake?: WakeState; voiceEnabled?: boolean; onToggleVoice?: () => void;
 };
 
-const POINTS = 3400;
+const POINTS = 5200;
 const BARS = [0.5, 0.8, 1, 0.7, 0.45];
+type Mode = "idle" | "listen" | "think" | "speak";
 
-// Dots on a sphere, turned slowly around the vertical axis. Static when the user asks for reduced motion.
-function ParticleSphere({ energy }: { energy: number }) {
+// One set of dots on a sphere, always the same, so there is never a pop between states. What changes is the motion:
+// idle breathes slowly, listening swells with the microphone level, thinking spins faster with an inward ripple,
+// speaking pulses in rhythm. The rim is brighter than the middle, which is what gives the ball its shape.
+function ParticleSphere({ energy, mode }: { energy: number; mode: Mode }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const level = useRef(energy);
-  level.current = energy;
+  const live = useRef({ energy, mode });
+  live.current = { energy, mode };
   useEffect(() => {
     const element = canvas.current; const context = element?.getContext("2d");
     if (!element || !context) return;
-    const size = 420, ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const size = 460, ratio = Math.min(window.devicePixelRatio || 1, 2);
     element.width = size * ratio; element.height = size * ratio; context.scale(ratio, ratio);
-    // Seeded uniform points on the sphere: reads as fine grain, not as a regular lattice.
-    let seed = 7;
+    const golden = Math.PI * (3 - Math.sqrt(5));
+    let seed = 11;
     const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    const base = Array.from({ length: POINTS }, () => {
-      const y = random() * 2 - 1, radius = Math.sqrt(1 - y * y), angle = random() * Math.PI * 2;
-      return [Math.cos(angle) * radius, y, Math.sin(angle) * radius] as const;
+    // Fibonacci lattice with a little jitter: even coverage that still reads as grain.
+    const points = Array.from({ length: POINTS }, (_, index) => {
+      const y = 1 - ((index + 0.5) / POINTS) * 2, radius = Math.sqrt(1 - y * y), angle = index * golden;
+      const jitter = 0.012;
+      return { x: Math.cos(angle) * radius + (random() - 0.5) * jitter, y: y + (random() - 0.5) * jitter, z: Math.sin(angle) * radius + (random() - 0.5) * jitter, phase: random() * Math.PI * 2 };
     });
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let frame = 0, turn = 0, smooth = 0;
-    const draw = () => {
-      smooth += (level.current - smooth) * 0.08;
-      turn += 0.0035 + smooth * 0.01;
-      const scale = size * (0.4 + smooth * 0.03), center = size / 2, sin = Math.sin(turn), cos = Math.cos(turn);
+    const center = size / 2, radius0 = size * 0.36;
+    let frame = 0, spin = 0, level = 0, talk = 0, clock = 0, last = performance.now();
+    const draw = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.05); last = now; clock += still ? 0 : dt;
+      const { energy: target, mode: current } = live.current;
+      level += (target - level) * Math.min(1, dt * 5);
+      const speed = current === "think" ? 0.55 : current === "speak" ? 0.22 + talk * 0.5 : 0.14 + level * 0.25;
+      if (!still) spin += dt * speed;
+      const sin = Math.sin(spin), cos = Math.cos(spin);
+      // Speech has no audio feed here, so the voice is modelled: ~4 syllables a second, grouped in words, with short pauses.
+      const syllable = Math.pow(0.5 + 0.5 * Math.sin(clock * 26 + Math.sin(clock * 3.1) * 1.5), 1.4);
+      const word = 0.5 + 0.5 * Math.sin(clock * 5.3 + 1.2 * Math.sin(clock * 1.7));
+      const goal = current === "speak" ? Math.min(1, (0.2 + 0.8 * syllable) * (0.35 + 0.65 * word)) : 0;
+      talk += (goal - talk) * Math.min(1, dt * (goal > talk ? 28 : 9));
+      const pulse = current === "think" ? 0.5 + 0.5 * Math.sin(clock * 3) : 0;
+      const swell = current === "listen" ? level : current === "speak" ? talk : 0;
+      const breathe = 1 + 0.012 * Math.sin(clock * 0.9) + swell * (current === "speak" ? 0.09 : 0.05);
       context.clearRect(0, 0, size, size);
-      for (const [x, y, z] of base) {
-        const rx = x * cos - z * sin, rz = x * sin + z * cos, depth = (rz + 1) / 2;
-        const edge = Math.sqrt(rx * rx + y * y);
-        const alpha = Math.max(0, (0.28 + depth * 0.72) * (1 - Math.pow(edge, 6) * 0.85));
-        context.fillStyle = `rgba(226,240,238,${alpha.toFixed(3)})`;
-        const dot = 0.6 + depth * 0.8;
-        context.fillRect(center + rx * scale - dot / 2, center + y * scale - dot / 2, dot, dot);
+      const glow = context.createRadialGradient(center, center, radius0 * 0.2, center, center, radius0 * 1.5);
+      glow.addColorStop(0, `rgba(120,200,185,${(0.05 + swell * 0.1).toFixed(3)})`); glow.addColorStop(1, "rgba(120,200,185,0)");
+      context.fillStyle = glow; context.fillRect(0, 0, size, size);
+      for (const point of points) {
+        const rx = point.x * cos - point.z * sin, rz = point.x * sin + point.z * cos;
+        // A slow wave travels over the surface; it grows with the mode's energy.
+        const wave = Math.sin(point.y * 4.2 + rx * 2.4 - clock * (current === "think" ? -2.6 : 1.4) + point.phase * 0.35);
+        // While speaking each dot is thrown outward by a different amount, so the surface bristles with the voice.
+        const spike = current === "speak" ? talk * 0.16 * Math.pow(0.5 + 0.5 * Math.sin(point.phase * 5 + clock * 13 + point.y * 7), 2) : 0;
+        const push = 1 + wave * (0.006 + (current === "idle" ? 0 : current === "speak" ? 0.012 + talk * 0.05 : 0.03 + swell * 0.05)) * (current === "think" ? 1 + pulse : 1) + spike;
+        const scale = radius0 * breathe * push;
+        const depth = (rz + 1) / 2, edge = Math.sqrt(rx * rx + point.y * point.y);
+        const rim = Math.pow(edge, 3) * 0.55;
+        const alpha = Math.min(1, 0.14 + depth * 0.5 + rim + (current === "idle" ? 0 : 0.08 + level * 0.15)) * (rz < -0.2 ? 0.55 : 1);
+        const dot = 0.55 + depth * 0.75 + (current === "idle" ? 0 : level * 0.3) + (current === "speak" ? spike * 5 : 0);
+        context.fillStyle = `rgba(228,242,240,${alpha.toFixed(3)})`;
+        context.fillRect(center + rx * scale - dot / 2, center + point.y * scale - dot / 2, dot, dot);
       }
     };
-    const loop = () => { if (!document.hidden) draw(); frame = requestAnimationFrame(loop); };
-    if (still) draw(); else frame = requestAnimationFrame(loop);
+    const loop = (now: number) => { if (!document.hidden) draw(now); frame = requestAnimationFrame(loop); };
+    if (still) draw(performance.now()); else frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
   }, []);
   return <canvas ref={canvas} className="assistant-canvas" aria-hidden="true" />;
@@ -71,10 +99,11 @@ function describe(props: Props): { label: string; hint: string; level: number | 
 }
 
 export function AssistantOrb(props: Props) {
-  const { recording, speaking, busy, wakeActive, wake, voiceEnabled, onToggleVoice, cards = [] } = props;
+  const { recording, speaking, busy, wakeActive, wake, voiceEnabled, onToggleVoice, cards = [], bubble = null } = props;
   const { label, hint, level } = describe(props);
   const active = recording || speaking || busy || wakeActive;
-  const energy = level !== null ? Math.min(level / 25, 1) : active ? 0.5 : 0;
+  const mode: Mode = speaking ? "speak" : busy || wake?.phase === "transcribing" ? "think" : recording || level !== null || wake?.phase === "command" ? "listen" : "idle";
+  const energy = level !== null ? Math.min(level / 25, 1) : mode === "idle" ? 0 : 0.5;
   const bars = BARS.map(weight => Math.max(0.18, Math.min(1, weight * (0.25 + energy))));
   const toggleable = !!onToggleVoice;
   const content = <>
@@ -84,13 +113,14 @@ export function AssistantOrb(props: Props) {
     <span className="assistant-wave" aria-hidden="true">{bars.map((height, index) => <i key={index} style={{ height: `${Math.round(height * 14)}px` }} />)}</span>
   </>;
   return <div className="assistant-stage">
+    {bubble && <div className="stage-bubble" aria-label="O que você pediu"><span className="stage-bubble-text">{bubble.text}</span>{bubble.source && <span className="stage-bubble-source">{bubble.source}</span>}</div>}
     {toggleable
       ? <button type="button" className="assistant-pill quiet-button" aria-pressed={voiceEnabled !== false && !wake?.halted} aria-label={`JARVIS: ${label}. ${voiceEnabled === false || wake?.halted ? "Ligar escuta" : "Pausar escuta"}`} onClick={onToggleVoice}>{content}</button>
       : <div className="assistant-pill">{content}</div>}
-    <div className={`assistant-sphere${active ? " active" : ""}`} aria-hidden="true"><ParticleSphere energy={energy} /></div>
+    <div className={`assistant-sphere${active ? " active" : ""}`} aria-hidden="true"><ParticleSphere energy={energy} mode={mode} /></div>
     <p role="status">{hint}</p>
     {cards.length > 0 && <ul className="stage-cards" aria-label="Contexto do momento">
-      {cards.slice(0, 3).map((card, index) => <li key={card.id} className={`stage-card stage-card-${card.tone} slot-${index}`}><strong>{card.title}</strong><span>{card.body}</span></li>)}
+      {cards.slice(0, 3).map((card, index) => <li key={card.id} className={`stage-card stage-card-${card.tone} slot-${index}`}><strong>{card.title}</strong>{card.value && <b className="stage-value">{card.value}</b>}{card.body && <span>{card.body}</span>}</li>)}
     </ul>}
   </div>;
 }

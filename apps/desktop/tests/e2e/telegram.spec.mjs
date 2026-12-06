@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const status = {
   connection: 'connected', chat: '…4321', pending: 0, diagnosis: null,

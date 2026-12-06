@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const report = {
   window: { days: 30, confirmed_events: 9, zone: 'UTC' }, statement: 'Sou um programa. Não tenho experiências, sentimentos nem consciência.',
