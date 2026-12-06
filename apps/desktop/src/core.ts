@@ -114,7 +114,7 @@ export type LabeledTranscriptionResult = { text: string; segments: SpeakerSegmen
 export const inspectVoiceSpeakers = (audio: number[], maxSpeakers: number = 4, jobId: string = crypto.randomUUID()) => invoke<SpeakerInspectionResult>("inspect_voice_speakers", { audio, maxSpeakers, jobId });
 export const transcribeVoiceLabeled = (audio: number[], maxSpeakers: number = 4, centroids: number[][] = [], jobId: string = crypto.randomUUID()) => invoke<LabeledTranscriptionResult>("transcribe_voice_labeled", { audio, maxSpeakers, centroids, jobId });
 export const getSpeechStatus = () => invoke<{ ready: boolean; detail: string }>("speech_status");
-export const speakText = (text: string) => invoke<void>("speak_text", { text });
+export const speakText = (text: string, voice?: string) => invoke<void>("speak_text", { text, voice: voice ?? null });
 export const setGlobalPushToTalk = (enabled: boolean) => invoke<void>("global_ptt", { enabled });
 export const profiles = <T,>(action: string, parameters: object = {}) => invoke<T>("profiles", { action, parameters });
 /** Opens another profile now (or unlocks the one chosen at opening); the core restarts on its folder. */

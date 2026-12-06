@@ -454,7 +454,7 @@ export function App() {
     window.addEventListener("keydown", down); window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); if (held) talkKey.current.stop(); };
   }, [activeView, voiceModalOpen]);
-  async function onSpeak(textToSpeak: string) { if (speaking) return; setSpeaking(true); try { await speakText(textToSpeak); } catch { setNotice("Não foi possível reproduzir a fala local. Verifique o Piper."); } finally { setSpeaking(false); } }
+  async function onSpeak(textToSpeak: string, voice?: string) { if (speaking) return; setSpeaking(true); try { await speakText(textToSpeak, voice); } catch { setNotice("Não foi possível reproduzir a fala local. Verifique o Piper."); } finally { setSpeaking(false); } }
   async function onSessionSummary() {
     if (summaryBusy) return;
     setSummaryBusy(true);

@@ -166,3 +166,6 @@ body:not(:has(.assistant-view)) .voice-gear { display: none; }
 .voice-item.selected { border-color: #5a8f86; }
 .voice-item small { color: #8ea09e; display: block; }
 .voice-modal-note { color: #8ea09e; font-size: .8rem; }
+.voice-modal { max-height: 90vh; overflow-y: auto; }
+.voice-actions { display: flex; flex-shrink: 0; gap: 6px; }
+.voice-modal .proposal { margin: 10px 0; word-break: break-all; }

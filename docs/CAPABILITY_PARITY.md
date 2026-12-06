@@ -158,3 +158,4 @@ Para marcar uma linha como **Migrada**, a entrega deve demonstrar:
    incompatibilidade;
 4. documentação de dependências locais, permissões e validação no computador
    alvo quando envolver hardware, modelos ou credenciais.
+- **Atualização em 06/12/2026 (lista de vozes Piper):** catálogo de vozes ganha Cadu, Jeff e Edresson (pt-BR) com URL e SHA-256 fixados (`voice_download.py`, `model_catalog.py`); o app lista, pré-escuta (`speak_text` com id), troca (`select_piper_voice`) e baixa com revisão de host/hash no modal "Voz do Jarvis" ([UI_THEME](UI_THEME.md)). Validado por testes de catálogo, `cargo test piper_voices` e e2e com mocks; download real e áudio de cada voz não foram executados.

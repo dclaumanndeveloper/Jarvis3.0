@@ -16,6 +16,9 @@ VOICE = {
     "whisper_model": ("Modelo de transcrição whisper.cpp (ggml-base)", "Voz → whisper.cpp"),
     "piper": ("Programa de voz Piper (Windows x64)", "Voz → leitura em voz alta"),
     "piper_model": ("Voz Piper em português (faber, média)", "Voz → leitura em voz alta"),
+    "piper_model_cadu": ("Voz Piper em português (cadu, média)", "Voz → leitura em voz alta"),
+    "piper_model_edresson": ("Voz Piper em português (edresson, baixa qualidade)", "Voz → leitura em voz alta"),
+    "piper_model_jeff": ("Voz Piper em português (jeff, média)", "Voz → leitura em voz alta"),
     "vad_model": ("Detector de fala Silero VAD", "Voz → detecção de fala"),
 }
 OTHERS = (

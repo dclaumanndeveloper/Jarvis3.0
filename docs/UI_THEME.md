@@ -53,11 +53,17 @@ no topo, esfera de pontos finos sem borda). Sem imagens, arte ou logos do vídeo
   localmente e vai para revisão); a tecla não envia nada. Com a escuta contínua ligada, a gravação
   pausa a escuta (que solta o microfone) e ela volta ao soltar a tecla. Convive com o F8 global opt-in.
   Roteiro de teste físico: [PHYSICAL_TEST](PHYSICAL_TEST.md).
-- **Modal "Configurações · Voz do Jarvis"** (botão "⚙ Voz"): mostra só o **nome do arquivo** da
-  voz Piper configurada (nunca o caminho), se está pronta e o botão **Ouvir**, que fala uma frase
-  de teste e anima a esfera. Não há lista de várias vozes: o catálogo tem uma única voz Piper
-  com hash fixado (`pt_BR-faber-medium`); incluir outras exige baixar os arquivos para fixar
-  o SHA-256, o que depende de autorização. Baixar ou trocar voz continua só no painel Sistema.
+- **Modal "Configurações · Voz do Jarvis"** (botão "⚙ Voz"): lista fixa de vozes Piper pt-BR que o
+  Jarvis sabe instalar (Faber, Cadu, Jeff, Edresson), cada uma com origem e SHA-256 fixados no código
+  (`voice_download.py`; comandos Tauri `piper_voices`, `select_piper_voice`, `speak_text(text, voice)`).
+  Estados: **Em uso**, **Instalada**, **Não instalada**. **Ouvir** toca a frase de teste com aquela
+  voz sem trocar a voz em uso e anima a esfera; **Usar** troca só o modelo Piper e mantém o resto das
+  preferências; **Baixar** abre uma revisão com o host e o SHA-256 de cada arquivo, e o download só
+  começa em **Confirmar download**. O front envia só o id da voz, nunca um caminho; a tela mostra só
+  nomes de arquivo, nunca o caminho local. Uma voz configurada fora da lista aparece como uma linha
+  só com o nome do arquivo. Vozes de terceiros: a qualidade "baixa" da Edresson é mais fraca.
+  Hashes conferidos pelo OID LFS do Hugging Face; o download real e o áudio de cada voz não foram
+  ouvidos nesta entrega.
 - **Chrome mínimo** (só no app Tauri): barra de janela sem fundo nem título, com quatro pontos
   pequenos (tela cheia, minimizar, maximizar, fechar) que ganham cor ao passar o mouse. Visual
   não verificado no app nativo (o navegador não renderiza essa barra).

@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::State;
 mod voice_settings;
+mod piper_voices;
 mod voice_transcription;
 mod external_calendars;
 mod telegram;
@@ -47,7 +48,7 @@ async fn download_voice_asset(asset: String) -> Result<serde_json::Value, String
     if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
         return Err("Downloads automáticos disponíveis para Windows x64 nesta versão.".into());
     }
-    if !matches!(asset.as_str(), "vad_model" | "piper" | "whisper_model" | "piper_model") { return Err("Recurso inválido. Whisper 1.9.2 foi retirado; configure 1.9.5 ou superior manualmente.".into()); }
+    if !matches!(asset.as_str(), "vad_model" | "piper" | "whisper_model" | "piper_model" | "piper_model_cadu" | "piper_model_edresson" | "piper_model_jeff") { return Err("Recurso inválido. Whisper 1.9.2 foi retirado; configure 1.9.5 ou superior manualmente.".into()); }
     let (python, source) = core_launch_paths()?;
     let root = voice_settings::assets_directory()?;
     let output = tauri::async_runtime::spawn_blocking(move || {
@@ -833,9 +834,17 @@ async fn test_wake_engine(audio: Vec<u8>, model: String, sha256: String, job_id:
 #[tauri::command]
 fn speech_status() -> SpeechStatus { match piper_configuration() { Ok(_) => SpeechStatus{ready:true,detail:"Worker Piper local pronto.".into()}, Err(detail) => SpeechStatus{ready:false,detail} } }
 #[tauri::command]
-fn speak_text(text: String) -> Result<(), String> {
+fn piper_voices() -> Result<Vec<piper_voices::VoiceEntry>, String> { piper_voices::list() }
+#[tauri::command]
+fn select_piper_voice(voice: String) -> Result<(), String> { piper_voices::select(&voice) }
+#[tauri::command]
+fn speak_text(text: String, voice: Option<String>) -> Result<(), String> {
     if text.trim().is_empty() || text.len() > 10_000 { return Err("Texto para fala inválido.".into()); }
-    let (binary, model) = piper_configuration()?; let directory = create_session_dir().ok_or("Não foi possível criar diretório temporário de fala.")?; let wav = directory.join("speech.wav");
+    // A voice id (never a path) previews an installed voice without changing the saved one.
+    let (binary, model) = match voice {
+        Some(id) => voice_settings::read()?.piper_with(&piper_voices::installed_path(&id)?)?,
+        None => piper_configuration()?,
+    }; let directory = create_session_dir().ok_or("Não foi possível criar diretório temporário de fala.")?; let wav = directory.join("speech.wav");
     let mut worker = Command::new(binary).arg("--model").arg(model).arg("--output_file").arg(&wav).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_| "Não foi possível iniciar o worker Piper local.")?;
     worker.stdin.take().ok_or("Worker Piper sem entrada.")?.write_all(text.as_bytes()).map_err(|_| "Não foi possível enviar texto ao Piper.")?;
     if !worker.wait().map_err(|_| "Worker Piper interrompido.")?.success() || !wav.is_file() { let _=fs::remove_dir_all(directory); return Err("O worker Piper local falhou ao gerar áudio.".into()); }
@@ -1301,7 +1310,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(global_ptt::plugin())
         .manage(AppState { startup_error: Mutex::new(startup_error), core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), command_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
-.invoke_handler(tauri::generate_handler![autonomy::autonomy, pdf_reader::pdf_reader, response_feedback::response_feedback, response_feedback::session_summary, documents::documents, user_profile::user_profile, connectors::connectors, memory_graph, knowledge_graph, browser_forms, ai_providers::ai_providers, agents::agents, proactive::proactive, learning::learning, external_calendars::external_calendars, telegram::telegram, developer::developer, plugins::plugins, geo::geo, insights::usage_insights, insights::self_report, history::execution_history, history::undo_entries, history::observability, windows::list_monitors, windows::open_panel_window, app_update::app_update, app_update::model_catalog, legacy_import::legacy_import, identity::identity, face_identity::face_identity, gguf::gguf, llama_server::llama_server, screen_time::screen_time, global_ptt::global_ptt, profiles::profiles, switch_profile, page_monitors, web_research, conversation_commands, local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, cancel_voice_transcription, inspect_voice_speakers, transcribe_voice_labeled, bundled_wake_model, test_wake_engine, speech_status, speak_text, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+.invoke_handler(tauri::generate_handler![autonomy::autonomy, pdf_reader::pdf_reader, response_feedback::response_feedback, response_feedback::session_summary, documents::documents, user_profile::user_profile, connectors::connectors, memory_graph, knowledge_graph, browser_forms, ai_providers::ai_providers, agents::agents, proactive::proactive, learning::learning, external_calendars::external_calendars, telegram::telegram, developer::developer, plugins::plugins, geo::geo, insights::usage_insights, insights::self_report, history::execution_history, history::undo_entries, history::observability, windows::list_monitors, windows::open_panel_window, app_update::app_update, app_update::model_catalog, legacy_import::legacy_import, identity::identity, face_identity::face_identity, gguf::gguf, llama_server::llama_server, screen_time::screen_time, global_ptt::global_ptt, profiles::profiles, switch_profile, page_monitors, web_research, conversation_commands, local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, cancel_voice_transcription, inspect_voice_speakers, transcribe_voice_labeled, bundled_wake_model, test_wake_engine, speech_status, speak_text, piper_voices, select_piper_voice, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis")
         .run(|app, event| {
