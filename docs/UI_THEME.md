@@ -33,6 +33,10 @@ no topo, esfera de pontos finos sem borda). Sem imagens, arte ou logos do vídeo
   numa **gaveta** aberta pelo botão "Histórico" (a escolha fica em `localStorage`
   `jarvis.history`; abre sozinha quando há comando aguardando confirmação). A navegação é uma
   sobreposição acima do palco. Barra de janela e topo ficam translúcidos.
+  Dentro da gaveta a conversa vem **primeiro**, como balões (usuário à direita, Jarvis à esquerda,
+  rótulos pequenos em caixa alta), e os controles de destino e perfil ficam por último, com campos
+  só com linha inferior e botões discretos. Só visual: nenhum fluxo, confirmação ou política mudou.
+  A gaveta é opaca e sem `backdrop-filter`, que viraria o bloco de contenção do campo de texto fixo.
 - O orbe é uma esfera de ~5 200 pontos em `canvas` 2D (semente fixa; mesmo conjunto em todos os
   estados, sem "salto"). Ocioso respira devagar; ouvindo incha com o nível do microfone;
   pensando gira mais rápido com onda para dentro; **falando** pulsa em ritmo de sílabas (~4/s,

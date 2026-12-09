@@ -169,3 +169,25 @@ body:not(:has(.assistant-view)) .voice-gear { display: none; }
 .voice-modal { max-height: 90vh; overflow-y: auto; }
 .voice-actions { display: flex; flex-shrink: 0; gap: 6px; }
 .voice-modal .proposal { margin: 10px 0; word-break: break-all; }
+
+/* The history drawer reads as a chat, not a form: messages first as soft bubbles, the provider controls last and quiet.
+   No backdrop-filter here: it would turn the drawer into the containing block of the fixed composer. */
+.assistant-view .conversation-layout { background: #060a0b; }
+.assistant-view .conversation-panel { display: flex; flex-direction: column; gap: 14px; }
+.assistant-view .conversation-panel > .section-heading { order: 1; }
+.assistant-view .conversation-panel > .conversation { max-height: none; order: 2; overflow: visible; padding: 0; }
+.assistant-view .conversation-panel > details { order: 3; }
+.assistant-view .conversation-panel > .provider-chat { order: 4; }
+.assistant-view .message { border: 0; border-radius: 18px; max-width: 88%; padding: 10px 14px; }
+.assistant-view .message-user { background: #16312f; border-bottom-right-radius: 6px; }
+.assistant-view .message-assistant { background: #0f1819; border-bottom-left-radius: 6px; }
+.assistant-view .message strong { color: #7fa39d; font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; }
+.assistant-view .message small { color: #6f827f; }
+.assistant-view .conversation-layout label:not(.toggle) { color: #8ea09e; display: grid; font-size: .7rem; gap: 4px; letter-spacing: .08em; text-transform: uppercase; }
+.assistant-view .conversation-layout select, .assistant-view .conversation-layout input:not([type="checkbox"]) { background: transparent; border: 0; border-bottom: 1px solid #1f2b2c; border-radius: 0; box-shadow: none; color: #d7e2e0; padding: 6px 0; }
+.assistant-view .conversation-layout button.secondary, .assistant-view .conversation-layout .text-button { background: transparent; border: 1px solid #1f2b2c; box-shadow: none; color: #9fb4b0; }
+.assistant-view .conversation-layout button.secondary:hover:not(:disabled) { background: #0f1819; }
+.assistant-view .conversation-layout button.secondary { font-size: .8rem; font-weight: 500; padding: 6px 12px; }
+.assistant-view .conversation-layout .proposal { background: rgba(255, 255, 255, .03); border-left-color: #5a8f86; }
+.assistant-view .conversation-layout details > summary { color: #8ea09e; cursor: pointer; font-size: .8rem; }
+.assistant-view .conversation-layout .provider-chat .inline-form { align-items: end; flex-wrap: wrap; gap: 10px; }
