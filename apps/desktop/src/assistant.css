@@ -166,6 +166,9 @@ body:not(:has(.assistant-view)) .voice-gear { display: none; }
 .voice-item.selected { border-color: #5a8f86; }
 .voice-item small { color: #8ea09e; display: block; }
 .voice-modal-note { color: #8ea09e; font-size: .8rem; }
+.voice-modal { max-height: 90vh; overflow-y: auto; }
+.voice-actions { display: flex; flex-shrink: 0; gap: 6px; }
+.voice-modal .proposal { margin: 10px 0; word-break: break-all; }
 
 /* The history drawer reads as a chat, not a form: messages first as soft bubbles, the provider controls last and quiet.
    No backdrop-filter here: it would turn the drawer into the containing block of the fixed composer. */

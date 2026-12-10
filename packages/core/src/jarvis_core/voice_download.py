@@ -19,8 +19,19 @@ CATALOG = {
         (HF + "/rhasspy/piper-voices/resolve/5041a7a49ae5b3a0f30e6837769eb03fdbb231bd/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx.json", "7e694de195ae3fc36dd732c445eb04fb49b649854893cb5506b978f0d50a1d6f", "pt_BR-faber-medium.onnx.json"),
     ],
 }
+PIPER_REVISION = "5041a7a49ae5b3a0f30e6837769eb03fdbb231bd"
+PIPER_VOICES = {
+    "piper_model_cadu": ("cadu", "medium", "765f0809a6ea9035d4a6d0d008dbf8876e68b2dd32029312672fa8f405bdb535", "5fe03aa3d4901880554905b12075713cd552598c8a350455a1ec73f8b4e6be19"),
+    "piper_model_edresson": ("edresson", "low", "de4cecee38b30bb1a6378a337af605d59f0c377df702c6a6752870db8991cd84", "f138992d2e777d1e3aa0bbb14c2d324307b0f342c1bcf20978765b3bea506c56"),
+    "piper_model_jeff": ("jeff", "medium", "3a6f4c46355813c2b7bbc4d16b6d13d60ed72074b952a393baace82a7d0c94b5", "7bf8145b572b36806f5ce0f1d3322b6711975bc7d0473e8d36fced4a9ec0030d"),
+}
+for _asset, (_voice, _quality, _model_hash, _config_hash) in PIPER_VOICES.items():
+    _base = f"{HF}/rhasspy/piper-voices/resolve/{PIPER_REVISION}/pt/pt_BR/{_voice}/{_quality}/pt_BR-{_voice}-{_quality}.onnx"
+    CATALOG[_asset] = [(_base, _model_hash, f"pt_BR-{_voice}-{_quality}.onnx"), (_base + ".json", _config_hash, f"pt_BR-{_voice}-{_quality}.onnx.json")]
 EXPECTED = {"whisper": ("whisper_cli", "whisper-cli.exe"), "piper": ("piper_cli", "piper.exe"), "whisper_model": ("whisper_model", "ggml-base.bin"), "piper_model": ("piper_model", "pt_BR-faber-medium.onnx")}
 EXPECTED["vad_model"] = ("vad_model", "silero_vad.onnx")
+for _asset, (_voice, _quality, _model_hash, _config_hash) in PIPER_VOICES.items():
+    EXPECTED[_asset] = ("piper_model", f"pt_BR-{_voice}-{_quality}.onnx")
 
 
 def download(url, destination, expected_hash):
@@ -75,7 +86,7 @@ def install(asset, root):
     candidates = [path for path in target.rglob(name) if path.is_file() and not path.is_symlink()]
     if len(candidates) != 1:
         raise ValueError("Instalação incompleta; revise os arquivos locais.")
-    if asset == "piper_model" and not candidates[0].with_suffix(".onnx.json").is_file():
+    if asset.startswith("piper_model") and not candidates[0].with_suffix(".onnx.json").is_file():
         raise ValueError("Configuração auxiliar da voz Piper ausente.")
     if asset == "vad_model":
         with candidates[0].open("rb") as source:

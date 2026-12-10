@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.mjs';
 
-function install(page, { voice }) {
-  return page.addInitScript(enabled => {
+function install(page, { voice, voices = false }) {
+  return page.addInitScript(([enabled, withVoices]) => {
     localStorage.setItem('jarvis.voice', String(enabled));
     window.__calls = []; window.__rec = [];
     const values = {
@@ -12,12 +12,26 @@ function install(page, { voice }) {
       transcribe_voice: { text: '', language: 'pt' },
       list_projects: { projects: [{ id: 'personal', name: 'Pessoal' }], active_id: 'personal' },
     };
-    window.__TAURI_INTERNALS__ = { invoke: async (command, args) => { window.__calls.push({ command, args }); return values[command] ?? null; } };
+    const sha = 'a'.repeat(64);
+    const voices = [
+      { id: 'faber', asset: 'piper_model', label: 'Faber · pt-BR, média', installed: true, selected: true },
+      { id: 'cadu', asset: 'piper_model_cadu', label: 'Cadu · pt-BR, média', installed: false, selected: false },
+    ];
+    if (withVoices) {
+      values.piper_voices = voices;
+      values.model_catalog = { how: '', others: [], voice: [{ asset: 'piper_model_cadu', name: 'Voz Cadu', where: '', files: [{ file: 'pt_BR-cadu-medium.onnx', host: 'huggingface.co', sha256: sha }] }] };
+    }
+    window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+      window.__calls.push({ command, args });
+      if (command === 'download_voice_asset') { voices[1].installed = true; return { paths: {} }; }
+      if (command === 'select_piper_voice') { voices.forEach(item => { item.selected = item.id === args.voice; }); return null; }
+      return values[command] ?? null;
+    } };
     if (enabled) {
       navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [{ stop() {}, onended: null }] });
       window.MediaRecorder = class { constructor() { window.__rec.push('new'); } start() { window.__rec.push('start'); } stop() { window.__rec.push('stop'); this.onstop?.(); } };
     }
-  }, voice);
+  }, [voice, voices]);
 }
 
 test('the voice dialog shows only the configured voice file name and plays a sample on request', async ({ page }) => {
@@ -50,4 +64,28 @@ test('holding Space records and releasing it stops; typing a space in the compos
   await expect.poll(() => page.evaluate(() => window.__rec)).toContain('start');
   await page.keyboard.up('Space');
   await expect.poll(() => page.evaluate(() => window.__rec)).toContain('stop');
+});
+
+test('the voice list previews an installed voice, and a download starts only after the host and hash are reviewed', async ({ page }) => {
+  await install(page, { voice: false, voices: true });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Voz do Jarvis' }).click();
+  const dialog = page.getByRole('dialog', { name: /Voz do Jarvis/ });
+  const list = dialog.getByRole('list', { name: 'Vozes disponíveis' });
+  await expect(list).toContainText('Faber');
+  await expect(list).toContainText('Em uso');
+  await expect(list).toContainText('Não instalada');
+  await expect(dialog.getByRole('button', { name: 'Usar Cadu · pt-BR, média' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Baixar Cadu · pt-BR, média' }).click();
+  const review = dialog.getByRole('complementary', { name: 'Revisão do download' });
+  await expect(review).toContainText('huggingface.co');
+  await expect(review).toContainText('a'.repeat(64));
+  expect(await page.evaluate(() => window.__calls.filter(call => call.command === 'download_voice_asset').length)).toBe(0);
+  await review.getByRole('button', { name: 'Confirmar download' }).click();
+  await expect.poll(() => page.evaluate(() => window.__calls.filter(call => call.command === 'download_voice_asset').map(call => call.args.asset))).toEqual(['piper_model_cadu']);
+  await dialog.getByRole('button', { name: 'Ouvir Cadu · pt-BR, média' }).click();
+  await expect.poll(() => page.evaluate(() => window.__calls.filter(call => call.command === 'speak_text').map(call => call.args.voice))).toEqual(['cadu']);
+  await dialog.getByRole('button', { name: 'Usar Cadu · pt-BR, média' }).click();
+  await expect.poll(() => page.evaluate(() => window.__calls.filter(call => call.command === 'select_piper_voice').map(call => call.args.voice))).toEqual(['cadu']);
+  await expect(list.locator('.voice-item.selected')).toContainText('Cadu');
 });

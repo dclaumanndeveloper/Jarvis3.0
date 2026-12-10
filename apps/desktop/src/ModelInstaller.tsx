@@ -24,7 +24,7 @@ export function ModelInstaller() {
     } catch (failure) { if (mounted.current) setNotice(String(failure)); }
     finally { if (mounted.current) setBusy(false); }
   }
-  const key = (asset: string) => ({ piper: "piper_cli", whisper_model: "whisper_model", piper_model: "piper_model", vad_model: "vad_model" } as Record<string, string>)[asset];
+  const key = (asset: string) => asset.startsWith("piper_model") ? "piper_model" : ({ piper: "piper_cli", whisper_model: "whisper_model", piper_model: "piper_model", vad_model: "vad_model" } as Record<string, string>)[asset];
   return <section aria-labelledby="models-title">
     <h3 id="models-title">Instalador de modelos</h3>
     {catalog && <p>{catalog.how}</p>}

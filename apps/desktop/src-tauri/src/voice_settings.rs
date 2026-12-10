@@ -163,6 +163,11 @@ impl VoiceSettings {
     pub fn piper(&self) -> Result<(PathBuf, PathBuf), String> {
         pair(&self.piper_cli, &self.piper_model, "Piper")
     }
+
+    /// Mesmo executável Piper configurado, com outro modelo (pré-escuta de uma voz instalada).
+    pub fn piper_with(&self, model: &Path) -> Result<(PathBuf, PathBuf), String> {
+        pair(&self.piper_cli, &model.to_string_lossy(), "Piper")
+    }
 }
 
 fn optional_python(raw: &str, label: &str) -> Result<Option<PathBuf>, String> {
