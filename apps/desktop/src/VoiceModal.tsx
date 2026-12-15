@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getSpeechStatus } from "./core";
+import { FloatingOrbToggle } from "./FloatingOrbToggle";
 
 type Props = { speaking: boolean; onSpeak: (text: string, voice?: string) => Promise<void> | void; onClose: () => void; onOpenSettings: () => void };
 type VoiceEntry = { id: string; asset: string; label: string; installed: boolean; selected: boolean };
@@ -99,6 +100,7 @@ export function VoiceModal({ speaking, onSpeak, onClose, onOpenSettings }: Props
       {notice && <p role="status">{notice}</p>}
       <p role="status">{detail}</p>
       <p className="voice-modal-note">Nada é baixado sem a sua confirmação nesta tela ou no painel Sistema.</p>
+      <FloatingOrbToggle />
       <div className="row-actions"><button type="button" className="secondary" onClick={onOpenSettings}>Abrir configurações de voz</button><button type="button" className="secondary" onClick={onClose}>Fechar</button></div>
     </div>
   </div>;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { NeuralOrb } from "./neuralOrb";
 import { OrbParams, resolveOrbState, type Effort, type HudPhase, type OrbState } from "./orbStates";
 import type { WakeState } from "./WakeListener";
+import { IDLE_SNAPSHOT, sameSnapshot, type OrbSnapshot } from "./orbWindow";
 
 export type StageCard = { id: string; title: string; body: string; tone: "light" | "dark"; value?: string };
 export type StageBubble = { text: string; source?: string };
@@ -12,6 +13,8 @@ type Props = {
   wake?: WakeState; voiceEnabled?: boolean; onToggleVoice?: () => void;
   /** Orb detail: how heavy the work is, tools running now, and a counter that bumps on each failure. */
   effort?: Effort; tools?: number; alertKey?: number;
+  /** Called when the orb's motion changes, and once with an idle snapshot on unmount; feeds the floating orb window. */
+  onDrive?: (snapshot: OrbSnapshot) => void;
 };
 
 const POINTS = 5200;
@@ -131,7 +134,7 @@ function NeuralSphere({ energy, mode, wakeBeat, effort, tools, alertKey, onUnava
 }
 
 // The neural orb is animated continuously, so reduced motion keeps the still 2D sphere.
-function Sphere(props: SphereProps) {
+export function Sphere(props: SphereProps) {
   const [neuralFailed, setNeuralFailed] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const unavailable = useCallback(() => setNeuralFailed(true), []);
   return neuralFailed
@@ -165,6 +168,17 @@ export function AssistantOrb(props: Props) {
   const energy = level !== null ? Math.min(level / 25, 1) : mode === "idle" ? 0 : 0.5;
   const bars = BARS.map(weight => Math.max(0.18, Math.min(1, weight * (0.25 + energy))));
   const toggleable = !!onToggleVoice;
+  const wakeBeat = wake?.phase === "command";
+  const lastDrive = useRef<OrbSnapshot | null>(null);
+  const onDrive = props.onDrive;
+  useEffect(() => {
+    if (!onDrive) return;
+    const next: OrbSnapshot = { mode, energy, effort, tools, alertKey: alertKey ?? 0, wakeBeat };
+    if (lastDrive.current && sameSnapshot(lastDrive.current, next)) return;
+    lastDrive.current = next;
+    onDrive(next);
+  }, [onDrive, mode, energy, effort, tools, alertKey, wakeBeat]);
+  useEffect(() => () => { if (onDrive) onDrive(IDLE_SNAPSHOT); }, [onDrive]);
   const content = <>
     <span className={`assistant-indicator${active ? " live" : ""}${voiceEnabled === false || wake?.halted ? " off" : ""}`} />
     <strong>JARVIS</strong><span className="assistant-label">{label}</span>

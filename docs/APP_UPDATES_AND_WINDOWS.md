@@ -53,8 +53,23 @@ Em **Sistema → Instalador de modelos**, uma lista única (`GET /v1/models/cata
 - como instalar o resto pelos fluxos revisados que já existem: GGUF (importar arquivo local), Ollama (pull
   revisado em cada painel), Vosk/faster-whisper (caminho manual) e palavra de ativação.
 
+## Orb flutuante
+
+Em **Conversa → ⚙ Voz → Abrir orb flutuante** abre-se uma janela pequena (180×180), transparente, sem moldura e
+sempre no topo, que só desenha a orb. Arraste para mover; clique duas vezes (ou o mesmo botão) para fechar.
+
+- **O que ela recebe:** o evento `orb-state` com modo, energia, esforço, ferramentas, contador de erro e batida de
+  ativação (`orbWindow.ts`, validado e limitado antes de usar). Nenhum texto, id, token ou URL do core passa por ali.
+- **O que ela não faz:** não liga microfone, câmera nem captura, não chama o core e não executa ação. Abrir ou fechar
+  não muda configuração nem grava nada. Janela única (`orb-float`); abrir de novo não cria outra.
+- **Posição:** nasce perto do canto inferior direito da tela da janela principal; a posição não é guardada.
+- **Quando a Conversa não está aberta:** a orb volta para o estado parado (a Conversa é quem calcula o movimento).
+- **Permissões:** `orb-float` usa as permissões padrão da janela de painel mais arrastar (`orb-window.json`).
+- **Limites:** transparência e "sempre no topo" foram escritos para Windows; macOS exige o recurso
+  `macos-private-api` do Tauri e não foi habilitado. Não validado na GUI real (só e2e no navegador e CI).
+
 ## O que não foi validado
 
-Testes: `test_plugin_sandbox.py`, `test_app_update.py`, `test_model_catalog.py`, `panelWindow.test.mjs` e
-`cargo check`. Não validados: janelas e telas reais na GUI Tauri, Job Object, `PrintWindow` e instaladores no
+Testes: `test_plugin_sandbox.py`, `test_app_update.py`, `test_model_catalog.py`, `panelWindow.test.mjs`, `orbWindow.test.mjs`,
+`floating-orb.spec.mjs` e `cargo check`. Não validados: janelas e telas reais na GUI Tauri, Job Object, `PrintWindow` e instaladores no
 Windows, e downloads reais (Fase 14).
