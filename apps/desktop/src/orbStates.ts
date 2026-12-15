@@ -67,7 +67,8 @@ export function resolveOrbState(i: OrbInputs): OrbState {
 /** The live parameter row, eased toward a state's row with time constant `tau` seconds. */
 export class OrbParams {
   readonly v = Float32Array.from(ORB_PARAMS.idle);
-  constructor(private tau = 0.32) {}
+  private readonly tau: number;
+  constructor(tau = 0.32) { this.tau = tau; }
   step(state: OrbState, dt: number): Float32Array {
     const target = ORB_PARAMS[state];
     const k = 1 - Math.exp(-Math.max(0, Math.min(dt, 0.25)) / this.tau);
