@@ -131,7 +131,7 @@ class WorkerTests(unittest.TestCase):
             clear.assert_called_once_with()
             for bad in ({"action": "set_brightness"}, {"action": "clipboard_set", "text": "x", "x": 1},
                         {"action": "clipboard_clear", "force": True}):
-                with self.assertRaises(Exception):
+                with self.assertRaises(ValueError):
                     desktop_worker.operate(bad)
             self.assertEqual((brightness.call_count, copy.call_count, clear.call_count), (1, 1, 1))
 
