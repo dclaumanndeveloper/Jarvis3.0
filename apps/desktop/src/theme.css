@@ -90,3 +90,18 @@ input:focus, select:focus, textarea:focus { border-color: var(--color-accent); b
 .state-disabled { background: var(--color-bg-tertiary); color: var(--color-text-secondary); }
 .status-dot { background: var(--color-success); box-shadow: 0 0 10px var(--color-success); }
 @media (prefers-contrast: more) { section, .context-dock { background: #000; border-color: var(--color-accent); } }
+
+/* Paleta "Ir para…" (Ctrl+K). */
+.palette-toggle { font-size: .72rem; left: 60px; opacity: .5; padding: 7px 10px; position: fixed; top: 49px; transition: opacity .2s ease; z-index: 90; }
+.palette-toggle:hover, .palette-toggle:focus-visible { opacity: 1; }
+.assistant-view .palette-toggle { z-index: 45; }
+.palette-backdrop { align-items: flex-start; background: rgb(0 0 0 / 55%); display: flex; inset: 0; justify-content: center; padding-top: 14vh; position: fixed; z-index: 200; }
+.palette { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); display: grid; gap: 8px; max-height: 70vh; padding: 12px; width: min(560px, calc(100vw - 32px)); }
+.palette-input { border-radius: var(--radius-lg); }
+.palette ul { display: grid; gap: 2px; list-style: none; margin: 0; max-height: 46vh; overflow-y: auto; padding: 0; }
+.palette li { align-items: baseline; border-radius: var(--radius-md); cursor: pointer; display: flex; gap: 10px; justify-content: space-between; padding: 9px 12px; }
+.palette li small { color: var(--color-text-tertiary); }
+.palette li.active { background: var(--color-accent-subtle); box-shadow: inset 2px 0 0 var(--color-accent); }
+.palette li[aria-disabled="true"] { cursor: not-allowed; opacity: .5; }
+.palette-empty, .palette-note, .palette-keys { color: var(--color-text-secondary); font-size: .76rem; margin: 0; padding: 2px 6px; }
+.palette-keys { color: var(--color-text-tertiary); font-family: var(--font-hud); }
