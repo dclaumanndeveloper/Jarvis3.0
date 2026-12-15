@@ -93,10 +93,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--color-accent); b
 
 /* Barra lateral, cabeçalho e conversa (refino no estilo do OpenUltron). */
 /* O hover genérico de botão (styles.css, especificidade maior) pintava o item do menu de azul vivo. */
-.nav-item:hover:not(:disabled) { background: var(--color-bg-tertiary); box-shadow: none; color: var(--color-text); filter: none; }
+.nav-item:hover:not(:disabled) { background: var(--color-bg-tertiary); box-shadow: none; color: var(--color-text); filter: none; transform: none; }
 .nav-item.active:hover:not(:disabled) { background: var(--color-accent-subtle); }
 .nav-item { font-weight: 600; transition: background .15s ease, color .15s ease; }
-.sidebar .brand { margin-bottom: 26px; }
+@media (min-width: 861px) { .sidebar .brand { margin-bottom: 26px; } }
 .brand span:last-child { color: var(--color-text); font-family: var(--font-display); }
 .brand small { color: var(--color-text-tertiary); font-family: var(--font-hud); }
 .sidebar-status { border-top-color: var(--color-border); color: var(--color-text-secondary); }
