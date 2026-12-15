@@ -71,3 +71,23 @@ no topo, esfera de pontos finos sem borda). Sem imagens, arte ou logos do vídeo
 - **Chrome mínimo** (só no app Tauri): barra de janela sem fundo nem título, com quatro pontos
   pequenos (tela cheia, minimizar, maximizar, fechar) que ganham cor ao passar o mouse. Visual
   não verificado no app nativo (o navegador não renderiza essa barra).
+
+## Orb neural (WebGL2) e tema escuro, inspirados no OpenUltron
+
+- `apps/desktop/src/neuralOrb.ts` e `orbStates.ts` são derivados do
+  [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) (Apache-2.0,
+  © 2026 Nitish; o OpenUltron, por sua vez, deriva do OpenJarvis, também Apache-2.0).
+  Alterações: caminhos de importação e remoção do protocolo de quadros de status
+  do OpenUltron; o renderizador e as tabelas de estado são os originais. A licença
+  exige manter esse aviso nos arquivos.
+- O palco usa a orb WebGL2 (cerca de 96 mil grãos, 10 estados) na cor ciano do
+  tema. Os modos do palco mapeiam assim: escutando → `listen`, processando →
+  `normal`, respondendo → `speak`, fim do processamento → `success` (breve),
+  gatilho de ativação por voz → `wake` (breve). Os estados `easy`/`hard`, `tool` e
+  `error` existem na tabela, mas **ainda não recebem eventos do core**.
+- Sem WebGL2/alvos de ponto flutuante, ou com `prefers-reduced-motion`, o palco
+  mantém a esfera 2D anterior (que desenha um único quadro com movimento reduzido).
+- A fala não tem áudio de saída acessível: o nível da voz da orb é modelado, como
+  na esfera 2D. Validado por captura no Chromium (SwiftShader); desempenho em GPU
+  real e na GUI Tauri **não** foi medido.
+- `theme.css`: paleta escura do OpenUltron (superfícies planas, acento ciano); só CSS.
