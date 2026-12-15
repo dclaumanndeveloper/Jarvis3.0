@@ -33,7 +33,9 @@ class DeveloperCloudEditGuardTests(OfflineCase):
     def test_ordinary_code_with_an_email_or_a_short_password_word_is_still_sent(self):
         answer = {"files": [{"path": "a.py", "content": "x = 2\n"}]}
         opener = Opener(completion(json.dumps(answer)))
-        files = [{"path": "a.py", "content": "# autor: dev@example.com\npassword_field = None\nx = 1\n"}]
+        files = [
+            {"path": "a.py", "content": "# autor: dev@example.com\npassword_field = None\nx = 1\n"}
+        ]
         self.assertEqual(edit_model.cloud_edit(CLOUD, "mudar x", files, KEY, opener=opener), answer)
         self.assertEqual(len(opener.requests), 1)
 
@@ -45,21 +47,32 @@ class ResearchCloudMaskingTests(OfflineCase):
         vault = FakeVault({(ai_worker.service(workspace, CLOUD), "api-key"): KEY})
         text = f"{QUOTE} Contato: ana@example.com, chave {TOKEN}."
         request = {
-            "engine": "cloud", "workspace": workspace, "config": CLOUD,
-            "question": f"O que diz a fonte? (token {TOKEN})", "criteria": None,
-            "sources": [{"label": "S1", "title": "Fonte 1", "url": "https://example.org/1", "text": text}],
+            "engine": "cloud",
+            "workspace": workspace,
+            "config": CLOUD,
+            "question": f"O que diz a fonte? (token {TOKEN})",
+            "criteria": None,
+            "sources": [
+                {"label": "S1", "title": "Fonte 1", "url": "https://example.org/1", "text": text}
+            ],
         }
         reply = {
             "findings": [{"text": "Achado.", "evidence": [{"source": "S1", "quote": QUOTE}]}],
-            "disagreements": [], "gaps": ["Lacuna."],
+            "disagreements": [],
+            "gaps": ["Lacuna."],
         }
         opener = Opener(completion(json.dumps(reply)))
         out = research_synthesis_worker.execute_request(
-            request, vault=vault,
-            cloud_http=lambda p, s, u, k, **kw: edit_model.cloud_json(p, s, u, k, opener=opener, **kw),
+            request,
+            vault=vault,
+            cloud_http=lambda p, s, u, k, **kw: edit_model.cloud_json(
+                p, s, u, k, opener=opener, **kw
+            ),
         )
         self.assertEqual(out, {"result": reply, "sent": True})
         wire = opener.requests[0][0].data.decode("utf-8")
         self.assertNotIn(TOKEN, wire)
         self.assertNotIn("ana@example.com", wire)
-        self.assertIn(QUOTE, json.loads(json.loads(wire)["messages"][1]["content"])["sources"][0]["text"])
+        self.assertIn(
+            QUOTE, json.loads(json.loads(wire)["messages"][1]["content"])["sources"][0]["text"]
+        )
