@@ -83,8 +83,12 @@ no topo, esfera de pontos finos sem borda). Sem imagens, arte ou logos do vídeo
 - O palco usa a orb WebGL2 (cerca de 96 mil grãos, 10 estados) na cor ciano do
   tema. Os modos do palco mapeiam assim: escutando → `listen`, processando →
   `normal`, respondendo → `speak`, fim do processamento → `success` (breve),
-  gatilho de ativação por voz → `wake` (breve). Os estados `easy`/`hard`, `tool` e
-  `error` existem na tabela, mas **ainda não recebem eventos do core**.
+  gatilho de ativação por voz → `wake` (breve). Os estados de esforço, ferramenta e erro vêm de sinais do app: `easy` enquanto
+o core processa um turno e `hard` enquanto um perfil de IA gera uma resposta;
+`tool` enquanto um comando revisado confirmado está executando (o cartão de
+revisão avisa por `onWorkingChange`); `error` por alguns segundos quando o envio
+do turno ao core falha. Outras falhas (notas, tarefas, painéis) ainda **não**
+disparam o estado de erro.
 - Sem WebGL2/alvos de ponto flutuante, ou com `prefers-reduced-motion`, o palco
   mantém a esfera 2D anterior (que desenha um único quadro com movimento reduzido).
 - A fala não tem áudio de saída acessível: o nível da voz da orb é modelado, como

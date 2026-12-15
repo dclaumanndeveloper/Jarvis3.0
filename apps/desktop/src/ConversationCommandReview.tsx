@@ -4,12 +4,14 @@ import { finishConversationCommand, type ConversationCommand, type NoteReceipt }
 const capabilities: Record<string, string> = { notes: "Nota", tasks: "Tarefa", agenda: "Compromisso/lembrete", media: "Volume e mídia", desktop: "Abrir no computador" };
 const actions: Record<string, string> = { create: "Criar", complete: "Concluir", reopen: "Reabrir", delete: "Excluir", apply: "Alterar agenda", set_volume: "Definir volume", set_mute: "Silenciar/ativar som", key: "Enviar tecla de mídia", session: "Controlar sessão de mídia", open_search: "Abrir busca no YouTube", open_video: "Abrir vídeo do YouTube", open_folder: "Abrir pasta", open_download: "Abrir último download", open_site: "Abrir site", open_app: "Abrir aplicativo", close_app: "Fechar aplicativo", close_packaged: "Fechar aplicativo da Store", open_start_app: "Abrir pelo menu Iniciar", open_site_in: "Abrir site em outro navegador", screenshot: "Capturar tela", lock_screen: "Bloquear tela" };
 
-export function ConversationCommandReview({ command, expiresAt, disabled, onFinished }: { command: ConversationCommand; expiresAt: number; disabled: boolean; onFinished: (receipt: NoteReceipt | null) => Promise<void> }) {
+export function ConversationCommandReview({ command, expiresAt, disabled, onFinished, onWorkingChange }: { command: ConversationCommand; expiresAt: number; disabled: boolean; onFinished: (receipt: NoteReceipt | null) => Promise<void>; onWorkingChange?: (working: boolean) => void }) {
   const deadline = expiresAt;
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [notice, setNotice] = useState("");
+  // Lets the stage orb show the "tool" state while a confirmed command runs.
+  useEffect(() => { onWorkingChange?.(busy); return () => onWorkingChange?.(false); }, [busy, onWorkingChange]);
   const working = useRef(false), active = useRef(false);
   useEffect(() => { active.current = true; const timer = setInterval(() => setNow(Date.now()), 1000); return () => { active.current = false; clearInterval(timer); }; }, []);
   const expired = now >= deadline;

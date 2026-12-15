@@ -105,3 +105,26 @@ input:focus, select:focus, textarea:focus { border-color: var(--color-accent); b
 .palette li[aria-disabled="true"] { cursor: not-allowed; opacity: .5; }
 .palette-empty, .palette-note, .palette-keys { color: var(--color-text-secondary); font-size: .76rem; margin: 0; padding: 2px 6px; }
 .palette-keys { color: var(--color-text-tertiary); font-family: var(--font-hud); }
+
+/* Barra lateral, cabeçalho e conversa (refino no estilo do OpenUltron). */
+/* O hover genérico de botão (styles.css, especificidade maior) pintava o item do menu de azul vivo. */
+.nav-item:hover:not(:disabled) { background: var(--color-bg-tertiary); box-shadow: none; color: var(--color-text); filter: none; transform: none; }
+.nav-item.active:hover:not(:disabled) { background: var(--color-accent-subtle); }
+.nav-item { font-weight: 600; transition: background .15s ease, color .15s ease; }
+@media (min-width: 861px) { .sidebar .brand { margin-bottom: 26px; } }
+.brand span:last-child { color: var(--color-text); font-family: var(--font-display); }
+.brand small { color: var(--color-text-tertiary); font-family: var(--font-hud); }
+.sidebar-status { border-top-color: var(--color-border); color: var(--color-text-secondary); }
+
+.topbar h1 { font-family: var(--font-display); font-size: clamp(1.35rem, 2.4vw, 1.8rem); font-weight: 600; letter-spacing: -.02em; }
+.eyebrow { font-family: var(--font-hud); font-size: .64rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.topbar-actions select, .topbar-actions .quiet-button { border-radius: var(--radius-md); }
+h2 { color: var(--color-text-secondary); font-family: var(--font-display); }
+.hero-panel h2 { color: var(--color-text); }
+
+.message { border-radius: var(--radius-lg); }
+.message strong { color: var(--color-text-secondary); font-family: var(--font-hud); font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; }
+.message-assistant { border-color: var(--color-border); }
+.composer { border-top-color: var(--color-border); }
+.composer textarea { border-radius: var(--radius-lg); }
+.live-chip { color: var(--color-accent); font-family: var(--font-hud); }
