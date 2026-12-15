@@ -23,6 +23,11 @@ MAX_TEXT_CHARS = 10_000
 # The command grammar is pt-BR; letting the model guess the language of a short
 # utterance made it hear Spanish.
 STT_LANGUAGE = "pt"
+# Fixed, non-personal vocabulary hint (never user data) so short commands bias
+# towards the words the command grammar actually uses. Keep in sync with
+# STT_PROMPT in apps/desktop/src-tauri/src/voice_transcription.rs.
+STT_PROMPT = "Jarvis, minhas tarefas, minhas notas, agenda, lembrete, reunião, memória."
+STT_BEAM_SIZE = 5
 _GENERIC_ERROR = (
     "Motor local de transcrição falhou. Confira o modelo local, o Python "
     "configurado e o WAV (PCM16, até 5 min) em Sistema → Voz; sem fallback automático."
@@ -212,6 +217,10 @@ def transcribe_faster_whisper(audio: Path, model_dir: Path, *, loader=None) -> s
         # Auto-detect classified short pt-BR commands as Spanish on a real headset
         # ("Mi estarefas." for "minhas tarefas"), breaking the command grammar.
         language=STT_LANGUAGE,
+        beam_size=STT_BEAM_SIZE,
+        initial_prompt=STT_PROMPT,
+        # Each utterance is independent; carrying text over invites repetition loops.
+        condition_on_previous_text=False,
     )
     parts = [getattr(segment, "text", "") for segment in segments]
     return _clean_text(parts)

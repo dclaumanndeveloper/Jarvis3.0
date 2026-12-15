@@ -167,6 +167,9 @@ class SttWorkerTests(unittest.TestCase):
             self.assertEqual(fake.calls[0][1]["device"], "cpu")
             self.assertFalse(fake.transcribe_kwargs[0][1]["vad_filter"])
             self.assertEqual(fake.transcribe_kwargs[0][1]["language"], "pt")
+            self.assertEqual(fake.transcribe_kwargs[0][1]["beam_size"], stt_worker.STT_BEAM_SIZE)
+            self.assertEqual(fake.transcribe_kwargs[0][1]["initial_prompt"], stt_worker.STT_PROMPT)
+            self.assertFalse(fake.transcribe_kwargs[0][1]["condition_on_previous_text"])
 
             def _missing():
                 raise ImportError("no faster_whisper")

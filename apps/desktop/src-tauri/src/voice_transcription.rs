@@ -73,12 +73,15 @@ fn run(command: Command, output: &Path, seconds: u64) -> Result<Vec<u8>, String>
     run_with_kind(command, output, seconds, false)
 }
 
+/// Fixed vocabulary hint, never user data. Keep in sync with `STT_PROMPT` in jarvis_core/stt_worker.py.
+const STT_PROMPT: &str = "Jarvis, minhas tarefas, minhas notas, agenda, lembrete, reunião, memória.";
+
 pub(crate) fn transcribe_wav_file(settings: &super::voice_settings::VoiceSettings, wav: &Path, work_dir: &Path, tag: &str) -> Result<String, String> {
     let engine = settings.normalized_engine()?.to_string();
     let text = if engine == "whisper_cpp" {
         let (binary, model) = settings.whisper()?;
         let mut command = Command::new(binary);
-        command.arg("-m").arg(model).arg("-f").arg(wav).args(["-l", "pt"]).arg("-nt");
+        command.arg("-m").arg(model).arg("-f").arg(wav).args(["-l", "pt", "--prompt", STT_PROMPT]).arg("-nt");
         let output = run(command, &work_dir.join(format!("transcript-{tag}.txt")), 120)?;
         if cancelled() { return Err("Transcrição cancelada.".into()); }
         String::from_utf8_lossy(&output).trim().to_string()
