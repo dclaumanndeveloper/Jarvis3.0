@@ -49,12 +49,12 @@ section, .context-dock {
 .status-dot { box-shadow: 0 0 12px #4ad48c, 0 0 4px #4ad48c; }
 
 /* Botões e campos com brilho ciano. */
-button:not(.quiet-button):not(.secondary):not(.text-button):not(.nav-item):not(.danger) {
+button:not(.quiet-button):not(.secondary):not(.text-button):not(.nav-item):not(.danger):not(.source-link):not(.capture-indicator *):not(.saved-notes li > :first-child) {
   background: linear-gradient(135deg, var(--holo-cyan), var(--holo-blue));
   color: #04101f;
   box-shadow: 0 0 12px rgb(95 233 255 / 22%);
 }
-button:hover:not(:disabled):not(.quiet-button):not(.secondary):not(.text-button):not(.nav-item):not(.danger) {
+button:hover:not(:disabled):not(.quiet-button):not(.secondary):not(.text-button):not(.nav-item):not(.danger):not(.source-link):not(.capture-indicator *):not(.saved-notes li > :first-child) {
   box-shadow: 0 0 20px var(--holo-glow);
   filter: brightness(1.08);
 }

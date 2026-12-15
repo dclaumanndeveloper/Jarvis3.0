@@ -62,13 +62,14 @@ section, .context-dock, .hero-panel {
 .text-button:hover:not(:disabled) { color: var(--color-accent-hover); }
 small, .section-heading p, .conversation > p { color: var(--color-text-secondary); }
 
-button:not(.quiet-button):not(.secondary):not(.text-button):not(.nav-item):not(.danger) {
+/* Exclui os botões com visual próprio em styles.css (links de fonte, parar captura, nota salva). */
+button:not(.quiet-button):not(.secondary):not(.text-button):not(.nav-item):not(.danger):not(.source-link):not(.capture-indicator *):not(.saved-notes li > :first-child) {
   background: var(--color-accent);
   border-radius: var(--radius-md);
   box-shadow: none;
   color: var(--color-on-accent);
 }
-button:hover:not(:disabled):not(.quiet-button):not(.secondary):not(.text-button):not(.nav-item):not(.danger) {
+button:hover:not(:disabled):not(.quiet-button):not(.secondary):not(.text-button):not(.nav-item):not(.danger):not(.source-link):not(.capture-indicator *):not(.saved-notes li > :first-child) {
   background: var(--color-accent-hover);
   box-shadow: 0 0 16px var(--color-accent-glow);
   filter: none;
