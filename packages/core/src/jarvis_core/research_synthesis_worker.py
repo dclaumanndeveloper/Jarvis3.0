@@ -141,7 +141,9 @@ def _cloud(request, mark_sent, *, vault=None, cloud_http=None):
     question = mask_secrets(question, include_pii=True)[0]
     if criteria is not None:
         criteria = [mask_secrets(item, include_pii=True)[0] for item in criteria]
-    sources = [{**item, "text": mask_secrets(item["text"], include_pii=True)[0]} for item in sources]
+    sources = [
+        {**item, "text": mask_secrets(item["text"], include_pii=True)[0]} for item in sources
+    ]
     if criteria is not None:
         schema, system = COMPARE_SCHEMA, COMPARE_SYSTEM
         user = {"objective": question, "criteria": criteria, "sources": sources}
