@@ -40,7 +40,9 @@ class BrightnessClipboardConversationTests(DesktopCase):
         self.assertEqual(self.shell.calls, [])
 
     def test_clipboard_set_copies_only_the_typed_text_after_review(self):
-        outcome = self.commands.prepare("copie para a área de transferência: reunião às 15h, sala 2")
+        outcome = self.commands.prepare(
+            "copie para a área de transferência: reunião às 15h, sala 2"
+        )
         self.assertEqual(outcome["review"]["action"], "clipboard_set")
         self.assertEqual(outcome["review"]["data"]["text"], "reunião às 15h, sala 2")
         self.assertEqual(self.shell.calls, [])
@@ -48,14 +50,20 @@ class BrightnessClipboardConversationTests(DesktopCase):
         self.assertEqual(receipt.state, EffectState.DISPATCHED)
         self.assertNotIn("reunião", receipt.message)
         self.assertNotIn("reunião", str(receipt.evidence))
-        self.assertEqual(self.shell.calls[-1], {"action": "clipboard_set", "text": "reunião às 15h, sala 2"})
+        self.assertEqual(
+            self.shell.calls[-1], {"action": "clipboard_set", "text": "reunião às 15h, sala 2"}
+        )
 
     def test_clipboard_clear_and_no_reading_command(self):
         outcome = self.commands.prepare("limpar a área de transferência")
         self.assertEqual(outcome["review"]["action"], "clipboard_clear")
         self.assertEqual(self.apply(outcome).state, EffectState.DISPATCHED)
         self.assertEqual(self.shell.calls[-1], {"action": "clipboard_clear"})
-        for text in ("ler a área de transferência", "o que tem na área de transferência", "cole o que copiei"):
+        for text in (
+            "ler a área de transferência",
+            "o que tem na área de transferência",
+            "cole o que copiei",
+        ):
             self.assertFalse(self.commands.recognizes(text), text)
 
     def test_clipboard_text_limits(self):
@@ -70,12 +78,23 @@ class BrightnessClipboardConversationTests(DesktopCase):
 
     def test_desktop_rejects_bad_parameters_without_calling_the_worker(self):
         for action, parameters in (
-            ("set_brightness", {"level": 101}), ("set_brightness", {"level": -1}), ("set_brightness", {"level": True}),
-            ("set_brightness", {"level": "50"}), ("set_brightness", {}), ("set_brightness", {"level": 5, "x": 1}),
-            ("clipboard_set", {"text": ""}), ("clipboard_set", {"text": "x" * 501}), ("clipboard_set", {"text": "a\x00b"}),
-            ("clipboard_set", {"text": 3}), ("clipboard_clear", {"force": True}),
+            ("set_brightness", {"level": 101}),
+            ("set_brightness", {"level": -1}),
+            ("set_brightness", {"level": True}),
+            ("set_brightness", {"level": "50"}),
+            ("set_brightness", {}),
+            ("set_brightness", {"level": 5, "x": 1}),
+            ("clipboard_set", {"text": ""}),
+            ("clipboard_set", {"text": "x" * 501}),
+            ("clipboard_set", {"text": "a\x00b"}),
+            ("clipboard_set", {"text": 3}),
+            ("clipboard_clear", {"force": True}),
         ):
-            self.assertEqual(self.desktop(proposal("desktop", action, parameters)).state, EffectState.FAILED, (action, parameters))
+            self.assertEqual(
+                self.desktop(proposal("desktop", action, parameters)).state,
+                EffectState.FAILED,
+                (action, parameters),
+            )
         self.assertEqual(self.shell.calls, [])
 
 
@@ -119,18 +138,31 @@ class WorkerTests(unittest.TestCase):
         self.assertIn("Set-Clipboard -Value $null", calls[1][0][-1])
 
     def test_operate_routes_only_exact_shapes(self):
-        with mock.patch.object(desktop_worker.sys, "platform", "win32"), \
-                mock.patch.object(desktop_worker, "set_brightness", return_value={"ok": True}) as brightness, \
-                mock.patch.object(desktop_worker, "clipboard_set", return_value={"ok": True}) as copy, \
-                mock.patch.object(desktop_worker, "clipboard_clear", return_value={"ok": True}) as clear:
-            self.assertEqual(desktop_worker.operate({"action": "set_brightness", "level": 20}), {"ok": True})
+        with (
+            mock.patch.object(desktop_worker.sys, "platform", "win32"),
+            mock.patch.object(
+                desktop_worker, "set_brightness", return_value={"ok": True}
+            ) as brightness,
+            mock.patch.object(desktop_worker, "clipboard_set", return_value={"ok": True}) as copy,
+            mock.patch.object(
+                desktop_worker, "clipboard_clear", return_value={"ok": True}
+            ) as clear,
+        ):
+            self.assertEqual(
+                desktop_worker.operate({"action": "set_brightness", "level": 20}), {"ok": True}
+            )
             self.assertEqual(desktop_worker.operate({"action": "clipboard_clear"}), {"ok": True})
-            self.assertEqual(desktop_worker.operate({"action": "clipboard_set", "text": "oi"}), {"ok": True})
+            self.assertEqual(
+                desktop_worker.operate({"action": "clipboard_set", "text": "oi"}), {"ok": True}
+            )
             brightness.assert_called_once_with(20)
             copy.assert_called_once_with("oi")
             clear.assert_called_once_with()
-            for bad in ({"action": "set_brightness"}, {"action": "clipboard_set", "text": "x", "x": 1},
-                        {"action": "clipboard_clear", "force": True}):
+            for bad in (
+                {"action": "set_brightness"},
+                {"action": "clipboard_set", "text": "x", "x": 1},
+                {"action": "clipboard_clear", "force": True},
+            ):
                 with self.assertRaises(ValueError):
                     desktop_worker.operate(bad)
             self.assertEqual((brightness.call_count, copy.call_count, clear.call_count), (1, 1, 1))
