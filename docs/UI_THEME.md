@@ -95,3 +95,14 @@ disparam o estado de erro.
   na esfera 2D. Validado por captura no Chromium (SwiftShader); desempenho em GPU
   real e na GUI Tauri **não** foi medido.
 - `theme.css`: paleta escura do OpenUltron (superfícies planas, acento ciano); só CSS.
+
+## Paleta "Ir para…" (Ctrl+K)
+
+- **Ctrl+K** (ou **Cmd+K**) e o botão discreto "Ir para…" abrem uma paleta que lista as
+  13 telas (inclusive as que só o menu lateral alcançava: Notas, Memória, Reuniões,
+  Produtividade, Saúde, Visão, Pesquisa, Desenvolvedor, Olho de Deus e Sistema). Digite
+  para filtrar, ↑↓ para escolher, Enter para abrir, Esc para fechar.
+- A paleta **só navega entre telas**: não executa ação, não envia nada e não pula revisão
+  ou confirmação. Fica desativada (com aviso) enquanto uma IA gera resposta, como o menu.
+- Não funciona em janelas de painel (`#panel`), que abrem uma única tela.
+- O botão ☰ e a barra lateral continuam; trocá-los pelo palco sem menu é a etapa seguinte.

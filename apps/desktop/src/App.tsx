@@ -9,6 +9,7 @@ import { PageMonitors } from "./PageMonitors";
 import { ConversationCommandReview } from "./ConversationCommandReview";
 import { WindowControls } from "./WindowControls";
 import { VoiceModal } from "./VoiceModal";
+import { CommandPalette } from "./CommandPalette";
 import { AssistantOrb, type StageBubble, type StageCard } from "./AssistantOrb";
 import { clip, highlightOf, sourceLabel } from "./stageHighlight";
 import type { ConversationCommand, NoteReceipt } from "./core";
@@ -88,6 +89,7 @@ async function wavFromBlob(blob: Blob): Promise<number[]> {
 export function App() {
   const [activeView, setActiveView] = useState<View>(PANEL ?? "conversation");
   const [navigationOpen, setNavigationOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [providerBusy, setProviderBusy] = useState(false);
   const [researchArea, setResearchArea] = useState<"sources" | "monitors">("sources");
   const [command, setCommand] = useState<(ConversationCommand & { origin_epoch: number; expires_at: number }) | null>(null);
@@ -537,6 +539,15 @@ export function App() {
     ...(lastReply ? [{ id: "reply", title: "Resposta", value: replyFigure?.value, body: clip(replyFigure ? replyFigure.rest : lastReply.content, 160), tone: "dark" as const }] : []),
     ...(productivity && (productivity.open > 0 || productivity.overdue > 0) ? [{ id: "tasks", title: "Tarefas abertas", value: String(productivity.open), body: `${productivity.due_today} para hoje${productivity.overdue ? ` · ${productivity.overdue} atrasadas` : ""}`, tone: "dark" as const }] : []),
   ];
+  useEffect(() => {
+    if (PANEL) return;
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") { event.preventDefault(); setPaletteOpen(open => !open); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const navigation: { id: View; label: string; hint: string }[] = [
     { id: "overview", label: "Visão geral", hint: "Hoje" },
     { id: "conversation", label: "Conversa", hint: "Falar com Jarvis" },
@@ -560,6 +571,8 @@ export function App() {
       {!PANEL && activeView === "conversation" && <button className="quiet-button voice-gear" type="button" aria-haspopup="dialog" aria-label="Voz do Jarvis" onClick={() => setVoiceModalOpen(true)}>⚙ Voz</button>}
       {voiceModalOpen && <VoiceModal speaking={speaking} onSpeak={onSpeak} onClose={() => setVoiceModalOpen(false)} onOpenSettings={() => { setVoiceModalOpen(false); setActiveView("system"); }} />}
       {!PANEL && activeView === "conversation" && <button className="quiet-button history-toggle" type="button" aria-expanded={historyOpen || !!command} aria-label={historyOpen ? "Fechar histórico" : "Abrir histórico"} onClick={() => setHistoryOpen(open => { try { localStorage.setItem("jarvis.history", open ? "closed" : "open"); } catch { /* ignore */ } return !open; })}>Histórico</button>}
+      {!PANEL && <button className="quiet-button palette-toggle" type="button" aria-haspopup="dialog" aria-label="Ir para uma tela" title="Ir para… (Ctrl+K)" onClick={() => setPaletteOpen(true)}>Ir para…</button>}
+      {paletteOpen && <CommandPalette items={navigation} disabled={providerBusy} onSelect={id => setActiveView(id as View)} onClose={() => setPaletteOpen(false)} />}
       {!PANEL && <button className="quiet-button navigation-toggle" type="button" aria-expanded={navigationOpen} aria-label={navigationOpen ? "Fechar navegação" : "Abrir navegação"} onClick={() => setNavigationOpen(!navigationOpen)}>☰</button>}
       {!PANEL && <aside className="sidebar" aria-label="Navegação principal">
         <div className="brand"><span className="brand-mark">J</span><span><strong>JARVIS</strong><small>3.0 LOCAL</small></span></div>
