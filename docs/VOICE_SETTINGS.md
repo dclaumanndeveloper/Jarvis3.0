@@ -28,6 +28,13 @@ fixo, sem detecção automática**: em microfone real, frases curtas como "minha
 tarefas" eram reconhecidas como espanhol e não casavam com os comandos. Não há campo
 de idioma nesta versão; o Vosk já depende do idioma do modelo escolhido.
 
+Os dois motores também recebem uma **dica de vocabulário fixa** (`Jarvis, minhas
+tarefas, minhas notas, agenda, lembrete, reunião, memória.`), constante no código e
+nunca montada com dados do usuário, para favorecer as palavras da gramática de
+comandos. O faster-whisper usa ainda `beam_size=5` e `condition_on_previous_text=False`
+(cada fala é independente). Não troca de modelo nem baixa nada; o efeito na precisão
+**não foi medido** com microfone real, e o prompt pode ser ajustado se causar falsos textos.
+
 Clique em **Validar arquivos** para conferir a existência dos arquivos e em
 **Salvar e aplicar** para persistir a configuração. Campos vazios são permitidos
 para recursos que você ainda não usa. Arquivos informados que não existem ou
