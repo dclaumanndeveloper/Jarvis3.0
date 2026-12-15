@@ -1,0 +1,91 @@
+/* Tema escuro inspirado no OpenUltron (Apache-2.0, https://github.com/codeWithNitish01/OpenUltron):
+   paleta zinc/ciano, superfícies planas com borda fina, raios de 8–12 px. Só aparência: nenhuma
+   regra de layout ou comportamento muda, e remover a importação em main.tsx restaura o tema holográfico.
+   Carregado depois de hologram.css e antes de assistant.css (o palco do assistente mantém o seu preto). */
+:root {
+  --color-bg: #0a0a0b;
+  --color-bg-secondary: #121214;
+  --color-bg-tertiary: #18181b;
+  --color-surface: #121214;
+  --color-sidebar: rgb(12 12 14 / 72%);
+  --color-border: rgb(255 255 255 / 9%);
+  --color-border-subtle: rgb(255 255 255 / 5%);
+  --color-text: #ededef;
+  --color-text-secondary: #8d8d93;
+  --color-text-tertiary: #5c5c63;
+  --color-accent: #22d3ee;
+  --color-accent-hover: #67e8f9;
+  --color-accent-subtle: rgb(34 211 238 / 10%);
+  --color-accent-glow: rgb(34 211 238 / 30%);
+  --color-success: #3ddc97;
+  --color-warning: #f5a524;
+  --color-error: #ff6b6b;
+  --color-input-bg: #0c121a;
+  --color-input-border: rgb(79 209 255 / 12%);
+  --color-on-accent: #070b11;
+  --color-disabled-bg: #121a24;
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 40%);
+  --shadow-md: 0 4px 14px -2px rgb(0 0 0 / 50%), 0 0 0 1px rgb(79 209 255 / 4%);
+  --shadow-lg: 0 18px 40px -12px rgb(0 0 0 / 70%), 0 0 0 1px rgb(79 209 255 / 6%);
+  --radius-sm: .375rem;
+  --radius-md: .5rem;
+  --radius-lg: .75rem;
+  --radius-xl: 1rem;
+  --font-display: "Chakra Petch", "Space Grotesk", system-ui, sans-serif;
+  --font-hud: "IBM Plex Mono", "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+  /* Alinha as variáveis holográficas à paleta nova, para o que ainda as usa. */
+  --holo-cyan: var(--color-accent);
+  --holo-edge: var(--color-border);
+  --holo-glow: var(--color-accent-glow);
+  color: var(--color-text);
+  color-scheme: dark;
+}
+body { background: var(--color-bg); }
+
+section, .context-dock, .hero-panel {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.sidebar { background: var(--color-sidebar); border-right: 1px solid var(--color-border); box-shadow: none; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.brand-mark { background: var(--color-accent); border-color: transparent; box-shadow: 0 0 14px var(--color-accent-glow); color: var(--color-on-accent); }
+.nav-item { border-radius: var(--radius-md); color: var(--color-text-secondary); }
+.nav-item small { color: var(--color-text-tertiary); }
+.nav-item:hover { background: var(--color-bg-tertiary); color: var(--color-text); }
+.nav-item.active { background: var(--color-accent-subtle); border-color: transparent; box-shadow: inset 2px 0 0 var(--color-accent); color: var(--color-text); }
+.nav-item.active small { color: var(--color-accent); }
+.notice { background: var(--color-bg-secondary); border: 1px solid var(--color-border); border-left: 3px solid var(--color-accent); border-radius: var(--radius-md); box-shadow: none; color: var(--color-text); }
+.eyebrow, .text-button, .research-url, .voice-settings a { color: var(--color-accent); }
+.text-button:hover:not(:disabled) { color: var(--color-accent-hover); }
+small, .section-heading p, .conversation > p { color: var(--color-text-secondary); }
+
+button:not(.quiet-button):not(.secondary):not(.text-button):not(.nav-item):not(.danger) {
+  background: var(--color-accent);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  color: var(--color-on-accent);
+}
+button:hover:not(:disabled):not(.quiet-button):not(.secondary):not(.text-button):not(.nav-item):not(.danger) {
+  background: var(--color-accent-hover);
+  box-shadow: 0 0 16px var(--color-accent-glow);
+  filter: none;
+}
+button:disabled { background: var(--color-disabled-bg); color: var(--color-text-tertiary); opacity: 1; }
+.quiet-button, .secondary { background: var(--color-bg-tertiary); border-color: var(--color-border); color: var(--color-text); }
+.quiet-button:hover:not(:disabled), .secondary:hover:not(:disabled) { background: #202024; }
+.danger { background: var(--color-error); color: #1a0606; }
+input, select, textarea { background: var(--color-input-bg); border: 1px solid var(--color-input-border); border-radius: var(--radius-md); }
+input:focus, select:focus, textarea:focus { border-color: var(--color-accent); box-shadow: 0 0 0 3px var(--color-accent-subtle); }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+.compact-list li, .saved-notes li, .audit li, .monitor-list li, .note-content, .metrics span, .proposal, .message-assistant { background: var(--color-bg-secondary); border-color: var(--color-border); }
+.message-user { background: rgb(79 209 255 / 14%); border-color: var(--color-input-border); color: #e6f1ff; }
+.state-ready { background: rgb(61 220 151 / 16%); color: var(--color-success); }
+.state-degraded { background: rgb(245 165 36 / 16%); color: var(--color-warning); }
+.state-failed { background: rgb(255 107 107 / 16%); color: var(--color-error); }
+.state-disabled { background: var(--color-bg-tertiary); color: var(--color-text-secondary); }
+.status-dot { background: var(--color-success); box-shadow: 0 0 10px var(--color-success); }
+@media (prefers-contrast: more) { section, .context-dock { background: #000; border-color: var(--color-accent); } }
