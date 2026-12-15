@@ -196,6 +196,57 @@ def _lock():
     return {"ok": True}
 
 
+_BRIGHTNESS_SCRIPT = (
+    "$m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop; "
+    "if (-not $m) { exit 3 }; "
+    "$m | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{Timeout=[uint32]1; Brightness=[byte]%d} "
+    "-ErrorAction Stop | Out-Null"
+)
+_CLIPBOARD_SET_SCRIPT = (
+    "[Console]::InputEncoding = [Text.Encoding]::UTF8; "
+    "$t = [Console]::In.ReadToEnd(); Set-Clipboard -Value $t"
+)
+_CLIPBOARD_CLEAR_SCRIPT = "Set-Clipboard -Value $null"
+
+
+def _run_powershell(script, *, run, system_root, stdin=None):
+    from .desktop_more import _powershell
+
+    tool = _powershell(system_root)
+    _STATE["applied"] = True
+    result = run(
+        [str(tool), "-NoProfile", "-NonInteractive", "-Command", script],
+        shell=False,
+        input=stdin,
+        capture_output=True,
+        timeout=10,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if result.returncode != 0:
+        _STATE["applied"] = False
+        raise OSError("powershell")
+    return {"ok": True}
+
+
+def set_brightness(level, *, run=subprocess.run, system_root=None):
+    """Set the built-in panel brightness through WMI. Only an integer 0-100 reaches the script."""
+    if type(level) is not int or not 0 <= level <= 100:
+        raise ValueError("Pedido inválido.")
+    return _run_powershell(_BRIGHTNESS_SCRIPT % level, run=run, system_root=system_root)
+
+
+def clipboard_set(text, *, run=subprocess.run, system_root=None):
+    """Replace the clipboard text. The text travels on stdin, never inside the command line."""
+    if not isinstance(text, str) or not 1 <= len(text) <= 500 or "\x00" in text:
+        raise ValueError("Pedido inválido.")
+    return _run_powershell(_CLIPBOARD_SET_SCRIPT, run=run, system_root=system_root, stdin=text.encode("utf-8"))
+
+
+def clipboard_clear(*, run=subprocess.run, system_root=None):
+    return _run_powershell(_CLIPBOARD_CLEAR_SCRIPT, run=run, system_root=system_root)
+
+
 def _windows(image):
     """Visible, unowned top-level windows whose process image is exactly ``image``."""
     import ctypes
@@ -431,6 +482,12 @@ def operate(value):
         return capture(user_folder("imagens"))
     if value == {"action": "lock_screen"}:
         return _lock()
+    if isinstance(value, dict) and set(value) == {"action", "level"} and value.get("action") == "set_brightness":
+        return set_brightness(value["level"])
+    if isinstance(value, dict) and set(value) == {"action", "text"} and value.get("action") == "clipboard_set":
+        return clipboard_set(value["text"])
+    if value == {"action": "clipboard_clear"}:
+        return clipboard_clear()
     resolved = target(value)
     _STATE["applied"] = True
     try:

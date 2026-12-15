@@ -20,6 +20,9 @@ computador do Jarvis 2.0, ao lado de [volume e mídia](MEDIA_CONTROL.md).
 | `esvaziar a lixeira`, `limpar lixeira` | Proposta de apagar em definitivo o conteúdo da Lixeira, com a contagem atual |
 | `desligar o computador`, `reiniciar o pc` | Proposta de desligar ou reiniciar o Windows com prazo de 60 segundos |
 | `cancelar desligamento` | Proposta de abortar um desligamento ou reinício pendente |
+| `defina o brilho para 40`, `ajuste o brilho da tela em 80%` | Proposta de mudar o brilho do painel interno (0–100) |
+| `copie para a área de transferência: texto` | Proposta de copiar exatamente o texto digitado (até 500 caracteres) |
+| `limpar a área de transferência` | Proposta de apagar o que estiver copiado |
 | `hibernar o computador`, `suspender o notebook` | Proposta de hibernar ou suspender o Windows em cerca de 3 segundos, sem aviso e sem como cancelar |
 
 - **Pastas:** documentos, downloads, imagens, músicas, vídeos e área de trabalho
@@ -38,6 +41,20 @@ A gramática é determinística e ancorada no início da mensagem, como os demai
 ou `aplicativo` só é comando quando o nome inteiro está em uma das listas;
 "abrir a porta" ou um caminho como `abrir C:\...` seguem para a conversa comum.
 Respostas de modelos, memória e documentos não geram ações.
+
+## Brilho e área de transferência
+
+- **Brilho:** valor inteiro de 0 a 100, aplicado ao painel **interno** (notebook ou tela integrada) pelo WMI do
+  Windows (`WmiMonitorBrightnessMethods`). Monitores externos normalmente não expõem isso e o Windows recusa;
+  nesse caso o recibo é `failed` e nada muda. O nível final não é lido de volta (`dispatched`, não `confirmed`).
+- **Copiar:** só o texto que **você digitou** no pedido, de 1 a 500 caracteres (limite do pedido ao worker).
+  O texto segue pela entrada padrão do PowerShell fixo, nunca dentro da linha de comando, e o recibo não o repete.
+- **Limpar:** esvazia a área de transferência; não há como desfazer pelo Jarvis.
+- **Ler a área de transferência não existe, de propósito:** o conteúdo pode ser senha ou código e iria para o
+  histórico, a auditoria ou um provedor de IA. Se isso for desejado, precisa de decisão própria (por exemplo,
+  mostrar só no cartão, sem gravar).
+- As três ações são de **nível 3** na [política de autonomia](AUTONOMY.md): sempre pedem confirmação de uso único.
+  O desfazer não se aplica a elas. Brilho e área de transferência não foram validados em hardware real.
 
 ## Captura de tela e bloqueio
 

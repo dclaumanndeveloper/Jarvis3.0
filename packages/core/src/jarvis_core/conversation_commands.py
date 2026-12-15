@@ -13,7 +13,7 @@ from .capabilities import CapabilityState
 from .command_routines import RoutineCommandsMixin
 from .panel_undo import PanelUndoMixin
 from .desktop_more import BROWSERS, CLOSABLE_PACKAGED, url_argument
-from .desktop import APPS, CLOSABLE, FOLDERS, POWER_DELAYS, SITES, SLEEP_DELAY, site_url
+from .desktop import APPS, CLIPBOARD_MAX, CLOSABLE, FOLDERS, POWER_DELAYS, SITES, SLEEP_DELAY, site_url
 from .receipts import EffectState, ExecutionReceipt
 from .media import youtube_video_id
 from .system_info import format_report
@@ -84,6 +84,17 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
     _CLOSE = re.compile(
         r"^(?:feche|fechar)\s+(?:[ao]\s+)?(?:aplicativo|app|programa)\s+(?:d[aeo]\s+)?([^\n]+?)[.!? ]*$",
         re.I,
+    )
+    _BRIGHTNESS = re.compile(
+        r"(?:defina|definir|ajuste|ajustar|coloque|colocar)\s+(?:o\s+)?brilho(?:\s+da\s+tela)?\s+"
+        r"(?:para|em|a)\s+(\d{1,3})\s*(?:%|por cento)?",
+        re.I,
+    )
+    _CLIPBOARD_SET = re.compile(
+        r"(?:copie|copiar)\s+(?:para\s+a\s+)?[áa]rea\s+de\s+transfer[êe]ncia\s*:\s*(.+)", re.I | re.S
+    )
+    _CLIPBOARD_CLEAR = re.compile(
+        r"(?:limpe|limpar|esvazie|esvaziar)\s+(?:a\s+)?[áa]rea\s+de\s+transfer[êe]ncia", re.I
     )
     _SCREEN = (
         (
@@ -378,7 +389,8 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
         "fechar aplicativo edge (pedido gracioso, nunca à força). "
         "Abrir (Windows): abrir pasta downloads; abrir último download; abrir site github; "
         "abrir site exemplo.com; abrir site github no firefox; abrir no menu iniciar Spotify; "
-        "abrir aplicativo calculadora; fechar aplicativo calculadora; tirar print; bloquear tela. "
+        "abrir aplicativo calculadora; fechar aplicativo calculadora; tirar print; bloquear tela; defina o brilho para 40; "
+        "copie para a área de transferência: texto; limpar a área de transferência. "
         "Uma ação por mensagem, sempre revisar e confirmar. Datas relativas usam o fuso informado. "
         "Use títulos entre aspas se palavras como 'amanhã' fizerem parte do título."
     )
@@ -790,6 +802,12 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
     @classmethod
     def _screen_action(cls, text):
         query = text.casefold().rstrip(".!? ")
+        if cls._BRIGHTNESS.fullmatch(query):
+            return "set_brightness"
+        if cls._CLIPBOARD_CLEAR.fullmatch(query):
+            return "clipboard_clear"
+        if cls._CLIPBOARD_SET.fullmatch(text.strip()):
+            return "clipboard_set"
         return next((action for pattern, action in cls._SCREEN if pattern.fullmatch(query)), None)
 
     @staticmethod
@@ -816,6 +834,49 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
                     "effect": "Tudo o que estiver visível em todos os monitores, inclusive esta "
                     "janela, vai para o arquivo. Ele fica só neste computador, fora do projeto "
                     "e do backup, e nenhum arquivo existente é substituído.",
+                },
+            )
+        if action == "set_brightness":
+            level = int(self._BRIGHTNESS.fullmatch(text.casefold().rstrip(".!? "))[1])
+            if not 0 <= level <= 100:
+                raise ValueError("Brilho entre 0 e 100.")
+            return self._seal(
+                "desktop",
+                "set_brightness",
+                {"level": level},
+                {
+                    "operation": "Definir o brilho da tela",
+                    "level": level,
+                    "effect": "Muda o brilho do painel interno (notebook ou tela integrada) pelo "
+                    "Windows. Monitores externos normalmente não aceitam e o pedido é recusado. "
+                    "O nível final não é verificado.",
+                },
+            )
+        if action == "clipboard_clear":
+            return self._seal(
+                "desktop",
+                "clipboard_clear",
+                {},
+                {
+                    "operation": "Limpar a área de transferência",
+                    "effect": "Apaga o que estiver copiado agora. Não há como recuperar pelo Jarvis.",
+                },
+            )
+        if action == "clipboard_set":
+            copied = self._CLIPBOARD_SET.fullmatch(text.strip())[1].strip()
+            if not copied or len(copied) > CLIPBOARD_MAX or "\x00" in copied:
+                raise ValueError(
+                    f"Informe o texto a copiar, com até {CLIPBOARD_MAX} caracteres, depois de dois-pontos."
+                )
+            return self._seal(
+                "desktop",
+                "clipboard_set",
+                {"text": copied},
+                {
+                    "operation": "Copiar este texto para a área de transferência",
+                    "text": copied,
+                    "effect": "Substitui o que estiver copiado agora. O texto é o que você digitou "
+                    "aqui; o Jarvis nunca lê a área de transferência. O recibo não repete o texto.",
                 },
             )
         if action == "lock_screen":
