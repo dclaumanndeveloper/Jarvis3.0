@@ -12,6 +12,9 @@ from .capabilities import CapabilityState
 from .desktop_more import BROWSERS, CLOSABLE_PACKAGED, url_argument, valid_app_id
 from .receipts import EffectState, ExecutionReceipt
 
+# Fits the worker's 4 KiB request even when every character is escaped as \\uXXXX.
+CLIPBOARD_MAX = 500
+
 UNSUPPORTED = "Abrir pastas, sites e aplicativos disponível somente no Windows nesta entrega."
 
 # Spoken name -> (folder under the profile, "User Shell Folders" registry value).
@@ -316,6 +319,16 @@ class DesktopControl:
         parameters = dict(parameters)
         if action in {"screenshot", "lock_screen", *POWER_DELAYS, *SLEEP_ACTIONS} and not parameters:
             return {"action": action}
+        if action == "clipboard_clear" and not parameters:
+            return {"action": action}
+        if action == "set_brightness" and set(parameters) == {"level"}:
+            level = parameters["level"]
+            if type(level) is int and 0 <= level <= 100:
+                return {"action": action, "level": level}
+        if action == "clipboard_set" and set(parameters) == {"text"}:
+            text = parameters["text"]
+            if isinstance(text, str) and 1 <= len(text) <= CLIPBOARD_MAX and "\x00" not in text:
+                return {"action": action, "text": text}
         if action == "open_folder" and set(parameters) == {"folder"}:
             if parameters["folder"] in FOLDERS:
                 return {"action": action, "folder": parameters["folder"]}
@@ -533,6 +546,16 @@ class DesktopControl:
             return self._close_receipt(request["app"], result)
         if request["action"] == "empty_trash":
             return self._trash_receipt(request, result)
+        if request["action"] in {"set_brightness", "clipboard_set", "clipboard_clear"}:
+            return ExecutionReceipt(
+                EffectState.DISPATCHED,
+                {
+                    "set_brightness": "Pedido de brilho aceito pelo Windows. O nível final não é verificado.",
+                    "clipboard_set": "Texto enviado à área de transferência. O conteúdo não é verificado e o recibo não o repete.",
+                    "clipboard_clear": "Pedido para limpar a área de transferência aceito. Não é verificado.",
+                }[request["action"]],
+                {"state_verified": False, "kind": request["action"]},
+            )
         if request["action"] == "lock_screen":
             return ExecutionReceipt(
                 EffectState.DISPATCHED,
