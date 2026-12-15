@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "orb-window-drag",
+  "description": "A orb flutuante só pode ser arrastada; fechar passa pelo comando próprio.",
+  "windows": ["orb-float"],
+  "permissions": ["core:window:allow-start-dragging"]
+}

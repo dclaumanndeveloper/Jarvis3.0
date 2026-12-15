@@ -63,3 +63,44 @@ pub fn open_panel_window(app: AppHandle, view: String, monitor: Option<usize>) -
     }
     Ok(label)
 }
+
+const ORB_LABEL: &str = "orb-float";
+const ORB_SIZE: f64 = 180.0;
+
+/// Opens the small always-on-top window that only draws the orb. Idempotent: a second call focuses nothing new.
+/// The window carries no core token or URL; the main window sends it plain animation snapshots.
+#[tauri::command]
+pub fn open_orb_window(app: AppHandle) -> Result<String, String> {
+    if app.get_webview_window(ORB_LABEL).is_some() {
+        return Ok(ORB_LABEL.into());
+    }
+    let window = WebviewWindowBuilder::new(&app, ORB_LABEL, WebviewUrl::App("index.html#orb".into()))
+        .title("Jarvis 3 — orb")
+        .inner_size(ORB_SIZE, ORB_SIZE)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .build()
+        .map_err(|_| "Não foi possível abrir a orb flutuante.")?;
+    // Start near the bottom-right corner of the screen the main window is on; the user can drag it anywhere.
+    if let Some(monitor) = app.get_webview_window("main").and_then(|main| main.current_monitor().ok().flatten()) {
+        let scale = monitor.scale_factor();
+        let side = (ORB_SIZE * scale) as i32;
+        let margin = (24.0 * scale) as i32;
+        let x = monitor.position().x + monitor.size().width as i32 - side - margin;
+        let y = monitor.position().y + monitor.size().height as i32 - side - margin * 3;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+    Ok(ORB_LABEL.into())
+}
+
+#[tauri::command]
+pub fn close_orb_window(app: AppHandle) -> Result<(), String> {
+    match app.get_webview_window(ORB_LABEL) {
+        Some(window) => window.close().map_err(|_| "Não foi possível fechar a orb flutuante.".to_string()),
+        None => Ok(()),
+    }
+}
