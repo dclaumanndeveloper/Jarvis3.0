@@ -496,6 +496,28 @@ def cloud_json(
     return parsed
 
 
+def _refuse_secrets(instruction, files) -> None:
+    """Developer Mode edits must round-trip the exact file text, so masking is not an option:
+    a placeholder could be written back into the user's file. Refuse before anything is sent.
+
+    Only the kind of secret and the position in the list (never the value, the path or the line)
+    leave this function. PII such as e-mail addresses is not blocked here; code carries plenty."""
+    from .secret_scanner import scan_secrets
+
+    parts = [("a instrução", instruction)] + [
+        (f"o arquivo {number}", item["content"]) for number, item in enumerate(files, 1)
+    ]
+    for label, content in parts:
+        found = scan_secrets(content, include_pii=False)
+        if found:
+            kinds = ", ".join(sorted({str(item["kind"]) for item in found}))
+            raise CloudEditRefused(
+                f"{label[0].upper()}{label[1:]} parece conter segredo ({kinds}); nada foi enviado. "
+                "Remova-o do texto ou use a IA local.",
+                pre_send=True,
+            )
+
+
 def cloud_edit(
     value, instruction, files, key, *, opener=None, timeout=85, max_tokens=8192
 ) -> dict:
@@ -506,6 +528,7 @@ def cloud_edit(
     except EditModelError as error:
         raise CloudEditRefused(str(error), pre_send=True) from None
     _check_cloud_files(files)
+    _refuse_secrets(instruction, files)
     return cloud_json(
         valid,
         system_prompt(),

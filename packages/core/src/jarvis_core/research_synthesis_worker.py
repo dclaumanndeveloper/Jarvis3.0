@@ -134,6 +134,14 @@ def _cloud(request, mark_sent, *, vault=None, cloud_http=None):
             "Chave ausente ou inválida no cofre deste perfil. Cadastre-a em Sistema → Provedores de IA.",
             pre_send=True,
         )
+    # Read-only summary: secrets and personal data are masked before leaving the computer, and the
+    # answer is validated against the same masked sources the provider actually saw.
+    from .secret_scanner import mask_secrets
+
+    question = mask_secrets(question, include_pii=True)[0]
+    if criteria is not None:
+        criteria = [mask_secrets(item, include_pii=True)[0] for item in criteria]
+    sources = [{**item, "text": mask_secrets(item["text"], include_pii=True)[0]} for item in sources]
     if criteria is not None:
         schema, system = COMPARE_SCHEMA, COMPARE_SYSTEM
         user = {"objective": question, "criteria": criteria, "sources": sources}
