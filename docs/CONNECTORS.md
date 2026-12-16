@@ -33,6 +33,26 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
   exige IMAPS porta `993` validada pela guarda SSRF (`ssrf_guard`). E-mails MIME passam por
   `secret_scanner` e `prompt_injection` antes de gravar no `ConnectorSyncEngine`.
 
+### Rascunho no Gmail (`gmail_draft`) — núcleo, ainda sem conexão
+
+- **Estado:** parcial. Existe o executor (`packages/core/src/jarvis_core/gmail_draft.py`, capacidade
+  `gmail_draft`, nível 3: sempre confirma), mas **nada o liga ainda**: não há rota, tela, Rust nem
+  conta conectada. Sem conexão, confirmar devolve `failed` com `execution_skipped` e nada sai do computador.
+- **O que faz:** uma escrita revisada de uso único que cria **um rascunho** na pasta Rascunhos
+  (`drafts.create`) e relê o rascunho (`drafts.get`) para só então declarar `confirmed`. Queda, tempo
+  esgotado ou resposta que não confere vira `uncertain`, sem nova tentativa; recusa 4xx vira `failed`.
+- **O que não faz:** não envia. Não existe chamada de envio; a única URL aceita é a de rascunhos (POST só na
+  URL exata, GET só com id validado) e os testes cobrem `drafts/send` e `messages/send`. O usuário revisa e
+  envia pelo próprio Gmail.
+- **Limites:** 1 a 5 destinatários com endereço simples, assunto de uma linha (até 200), texto até 20.000
+  caracteres, sem caracteres de controle (barra injeção de cabeçalho). Segredos detectados pelo
+  `secret_scanner` recusam o rascunho (só o tipo é dito, nunca o valor). Até 3 revisões pendentes, 5 min.
+- **Permissão que falta (decisão do usuário):** o Google só cria rascunho com `gmail.compose`, escopo que
+  **também permite enviar**. Hoje `validate_gmail_scopes` recusa esse escopo e o leitor continua
+  `gmail.readonly`; nenhuma conexão com `gmail.compose` existe. Pedir esse consentimento é uma decisão
+  separada do usuário e exige o fluxo OAuth próprio (cofre, revisão do que sai, revogação).
+- **Persistência:** nenhuma; as revisões ficam só em RAM.
+
 ## 19.3 E-mail do Outlook / Microsoft 365 somente leitura (`outlook_mail_connector`)
 
 - **Módulo e rota:** `packages/core/src/jarvis_core/outlook_mail_connector.py`
