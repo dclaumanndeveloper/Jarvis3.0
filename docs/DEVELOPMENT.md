@@ -108,6 +108,13 @@ incerta. Não valida o binário Tauri, modelos, contas ou hardware reais.
 Instale o navegador uma vez dentro de `apps/desktop`:
 `npx --no-install playwright install chromium`. Em Linux, bibliotecas do sistema
 podem exigir instalação pelo administrador (`playwright install-deps chromium`).
+
+Os e2e rodam com `reducedMotion: 'reduce'` (`apps/desktop/playwright.config.mjs`).
+A orb neural usa WebGL2, que o Chromium sem GPU da CI renderiza por software;
+com ela a suíte no Windows passou de 2,4 para 10 min e testes de 15 a 20 s
+estouraram o limite de 30 s. Com movimento reduzido a tela usa a esfera 2D
+parada, que é o caminho de acessibilidade já existente. A orb WebGL não é
+exercitada pelos e2e; `tests/orbWindow.test.mjs` cobre só o contrato do estado.
 Não use `--tests` se o
 usuário proibiu sua execução. O script não altera essa preferência silenciosamente.
 Relatórios por comando/escopo em `.artifacts/` listam os subprocessos e seus
