@@ -183,3 +183,19 @@ não baixa nem carrega modelos, não inicia o servidor, não aceita chave e não
 confirmação única, sem ferramentas, fallback ou repetição automática; a resposta é só texto não
 confiável. O LiteLLM fica para um PR próprio (25.2c): ele pode apontar para provedores externos e
 exige uma decisão separada sobre chaves.
+
+## Segredos antes de sair do computador (cobertura por caminho)
+
+O [scanner determinístico](CAPABILITY_PARITY.md) (`secret_scanner.py`: chaves de API, tokens, chave privada PEM,
+senhas em atribuições, cartões por Luhn, CPF e e-mail) vale para **todo** texto que segue a um provedor cloud:
+
+| Caminho cloud | O que acontece com um achado |
+| --- | --- |
+| Conversa e composição (`ai_providers`, `ai_worker`) | **Mascarado** (inclui dados pessoais) antes do envio; a prévia mostra só a contagem e os tipos. |
+| Atas de reunião (`meeting_worker`) | Mascarado antes do envio. |
+| Síntese e comparação de pesquisa (`research_synthesis_worker`) | **Mascarado** (pergunta, critérios e texto das fontes, com dados pessoais); a resposta é validada contra o mesmo texto mascarado que o provedor viu. |
+| Edição do modo Desenvolvedor (`edit_model.cloud_edit`) | **Recusado antes do envio** se a instrução ou um arquivo tiver *segredo* (sem checar e-mail, comum em código). Mascarar aqui poderia gravar o marcador no arquivo do usuário, então o fluxo para. A mensagem diz só "arquivo N" e o tipo, nunca o valor, o caminho ou a linha. |
+
+Limites: é heurístico (padrões e dígitos verificadores), não prova a ausência de segredos; o objetivo do plano
+assistido na nuvem (`plan_assistant`) ainda não passa pelo scanner. Modelos locais (Ollama, llama.cpp) não saem do
+computador e não exigem recusa. Validado offline com valores sintéticos; nenhum provedor real foi chamado.
