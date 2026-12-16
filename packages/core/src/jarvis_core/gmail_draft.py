@@ -1,11 +1,14 @@
 """Rascunho de e-mail no Gmail: uma escrita revisada, de uso único, que só CRIA o rascunho.
 
-O rascunho fica na conta do usuário, na pasta Rascunhos; o usuário o revisa e envia pelo próprio Gmail.
+O rascunho fica na conta do usuário, na pasta Rascunhos; o usuário o revisa e envia
+pelo próprio Gmail.
 Este módulo não tem caminho de envio: só chama ``drafts.create`` e ``drafts.get``. O escopo OAuth
-``gmail.compose`` que o Google exige para criar rascunhos também permite enviar, por isso o código fixa a
+``gmail.compose`` que o Google exige para criar rascunhos também permite enviar, por isso
+o código fixa a
 URL de rascunhos e os testes garantem que nada mais é chamado.
 
-Sem uma conexão que tenha concedido ``gmail.compose`` o executor se recusa (nada é enviado). O leitor
+Sem uma conexão que tenha concedido ``gmail.compose`` o executor se recusa (nada é enviado).
+O leitor
 ``gmail_connector`` continua somente leitura e não é alterado.
 """
 
@@ -36,7 +39,8 @@ _ADDRESS = re.compile(r"[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Z
 _DRAFT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _FIELDS = {"to", "subject", "body"}
 EFFECT = (
-    "Cria UM rascunho na sua conta do Gmail (pasta Rascunhos). Nada é enviado: você revisa e envia pelo Gmail. "
+    "Cria UM rascunho na sua conta do Gmail (pasta Rascunhos). "
+    "Nada é enviado: você revisa e envia pelo Gmail. "
     "O destinatário, o assunto e o texto saem do computador para o Google."
 )
 
@@ -93,7 +97,7 @@ def validate(value):
 
 
 def raw_message(draft):
-    """Mensagem RFC 5322 em base64url, como a API de rascunhos espera. Cabeçalhos só com texto validado."""
+    """Mensagem RFC 5322 em base64url, como a API de rascunhos espera (texto já validado)."""
     message = EmailMessage(policy=SMTP)
     message["To"] = ", ".join(draft["to"])
     message["Subject"] = draft["subject"]
@@ -113,8 +117,9 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 def request(method, url, *, token, body=None):
-    """Só a URL fixa de rascunhos (e um id validado); sem redirecionamento; nunca devolve o corpo de erro."""
-    # POST só na URL exata de criação. ``POST .../drafts/send`` é o envio do Gmail, então um id nunca aceita POST.
+    """Só a URL fixa de rascunhos (e um id validado); sem redirecionamento nem corpo de erro."""
+    # POST só na URL exata de criação. ``POST .../drafts/send`` é o envio do Gmail,
+    # então um id nunca aceita POST.
     if method == "POST":
         allowed = url == DRAFTS_URL
     elif method == "GET":
@@ -145,8 +150,9 @@ def request(method, url, *, token, body=None):
 class GmailDraftStore:
     """Executor da capacidade ``gmail_draft``: uma criação revisada e de uso único.
 
-    ``token_source()`` devolve ``{"access_token": str, "scopes": [str]}`` ou ``None``; ``http`` tem a forma de
-    :func:`request`. Nenhum dos dois é iniciado por este módulo: sem conexão, a execução é recusada.
+    ``token_source()`` devolve ``{"access_token": str, "scopes": [str]}`` ou ``None``;
+    ``http`` tem a forma de :func:`request`. Nenhum dos dois é iniciado por este módulo:
+    sem conexão, a execução é recusada.
     """
 
     def __init__(self, *, token_source=None, http=request, clock=time.monotonic):
@@ -218,7 +224,8 @@ class GmailDraftStore:
 
     def summary(self, parameters):
         draft = self._item(parameters)["request"]["draft"]
-        return f"Gmail: criar rascunho «{draft['subject'][:60]}» para {len(draft['to'])} destinatário(s); não envia."
+        subject, count = draft["subject"][:60], len(draft["to"])
+        return f"Gmail: criar rascunho «{subject}» para {count} destinatário(s); não envia."
 
     def discard(self):
         self._pending.clear()
@@ -253,7 +260,8 @@ class GmailDraftStore:
         except (ValueError, TypeError, KeyError) as error:
             return ExecutionReceipt(EffectState.FAILED, str(error)[:300], skipped)
         uncertain = (
-            "Não foi possível confirmar a criação do rascunho. Confira a pasta Rascunhos do Gmail antes de repetir. "
+            "Não foi possível confirmar a criação do rascunho. "
+            "Confira a pasta Rascunhos do Gmail antes de repetir. "
             "Sem nova tentativa automática."
         )
         try:
