@@ -1,8 +1,10 @@
 import json
 import os
 import random
+import zipfile
 
 from jarvis_core import owner_voice as ov
+from jarvis_core.backups import LocalBackupService
 from jarvis_core.owner_voice import DIMENSION, OwnerVoice, OwnerVoiceError
 from jarvis_core.receipts import EffectState
 from regression_helpers import OfflineCase, proposal
@@ -231,6 +233,16 @@ class StoreTests(OfflineCase):
         with self.assertRaises(OwnerVoiceError):
             self.store.prepare("remove", {})
         self.assertFalse((self.data / ov.FILE).exists())
+
+    def test_the_voice_file_is_never_part_of_the_project_backup(self):
+        self.enrolled()
+        (self.data / "notes").mkdir()
+        (self.data / "notes" / "a.md").write_text("nota", encoding="utf-8")
+        archive = LocalBackupService(self.data).create(self.root / "backup.zip")
+        with zipfile.ZipFile(archive) as bundle:
+            names = bundle.namelist()
+        self.assertIn("notes/a.md", names)
+        self.assertFalse([name for name in names if "owner-voice" in name])
 
     def test_the_data_folder_must_be_absolute(self):
         with self.assertRaises(ValueError):
