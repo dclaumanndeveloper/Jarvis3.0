@@ -235,6 +235,7 @@ documento novo apareça nesta lista.
 - [Rotinas de comandos, regras por evento, histórico de execução e desfazer nos painéis (Fase 8)](docs/ROUTINES_AND_HISTORY.md)
 - [Observabilidade: latência por etapa do turno, disjuntores e registro próprio (Fase 9)](docs/OBSERVABILITY.md)
 - [Visão avançada: contínua com limite de tempo, gestos, janela ativa e rosto local por consentimento (Fase 10)](docs/ADVANCED_VISION.md)
+- [Voz do dono: verificação local por consentimento, só armazenamento e comparação (parcial)](docs/OWNER_VOICE.md)
 - [Cognição como indicadores: índice de integração, estado operacional e reflexões por regra (Fase 11)](docs/SELF_REPORT.md#indicadores-de-cognição-como-heurística-de-uso-fase-11)
 - [Janelas múltiplas e várias telas, atualização assinada e instalador de modelos (Fase 12)](docs/APP_UPDATES_AND_WINDOWS.md); sandbox de plugins em [Plugins](docs/PLUGINS.md)
 - [Importar do Jarvis 2.0 (Fase 13a)](docs/LEGACY_IMPORT.md) e [senha e troca de perfil em execução (Fase 13b)](docs/PROFILES.md#senha)
