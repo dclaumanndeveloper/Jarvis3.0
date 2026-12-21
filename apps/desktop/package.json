@@ -19,15 +19,15 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.8.0",
-    "@tauri-apps/cli": "^2.8.1",
-    "@tauri-apps/plugin-notification": "^2.2.0",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "@tauri-apps/plugin-notification": "^2.8.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
-    "@types/react": "^19.1.2",
+    "@playwright/test": "1.66.1",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^5.0.0",
     "typescript": "^5.8.3",
