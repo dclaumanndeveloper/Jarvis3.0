@@ -133,6 +133,10 @@ Configuração antiga carrega com VAD desligado. `vad_enabled` e `vad_model`
 ficam no mesmo JSON geral; modelo/preferências não entram no ZIP do projeto.
 Não há wake word, identificação biométrica ou escuta contínua nesta entrega.
 
+> Atualização: wake word e escuta contínua existem hoje (veja [WAKE_OPT_IN](WAKE_OPT_IN.md)). A
+> verificação opcional da **voz do dono** é biometria de voz e é um recurso separado, ainda parcial: veja
+> [OWNER_VOICE](OWNER_VOICE.md). Os rótulos de locutor abaixo seguem sem identificar ninguém.
+
 ## Rótulos locais de locutor (heurística acústica, sem biometria)
 
 Opcionalmente, tanto em **Sistema → Voz** (**Analisar rótulos de locutor no WAV**)
