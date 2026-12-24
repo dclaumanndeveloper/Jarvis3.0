@@ -34,6 +34,72 @@ exatamente `id` (16 caracteres), `created_at`, `consent_at` (ISO 8601) e `embedd
 Arquivo inválido, de outro modelo ou link simbólico é ignorado (nada é comparado) e pode ser apagado pela
 revisão de "apagar". Trocar de modelo exige apagar e cadastrar de novo.
 
+## Avaliação de impacto à privacidade (antes de construir)
+
+Feita como checklist a partir da skill `privacy-impact-assessment-and-privacy-by-design` do repositório
+`dclaumanndeveloper/mega-skills`, lida só para consulta (nada foi copiado para este repositório). **Não é
+parecer jurídico.** A classificação do vetor de voz e a base legal precisam de revisão de quem responde pela
+proteção de dados; até lá a base adotada é o consentimento expresso do próprio dono.
+
+| Item | Situação |
+| --- | --- |
+| Finalidade | Responder "parece a sua voz?" quando o dono pede. Nada mais. |
+| Dado tratado | Vetor médio de 256 números do próprio dono, datas de cadastro e consentimento, nome do modelo. Sem áudio. O vetor é tratado como **dado biométrico (sensível)** até o jurídico decidir o contrário. |
+| Fonte | Três frases faladas pelo dono no cadastro. Vozes de terceiros no ambiente não são cadastradas, mas podem ser captadas pelo microfone; o worker futuro não pode guardar esse áudio. |
+| Armazenamento | Um arquivo local (`owner-voice.json`, 0600 onde possível), **sem criptografia em repouso** e fora do backup. |
+| Destinatários | Nenhum. Sem nuvem, sem provedor, sem telemetria. |
+| Retenção | Até o dono apagar ou o perfil ser removido. O resultado de uma verificação não é guardado. |
+| Base e consentimento | Consentimento expresso, separado por finalidade, registrado com data no arquivo. Retirar é apagar, com a mesma revisão e confirmação do cadastro. Base legal formal: **pendente de revisão jurídica**. |
+
+Riscos e salvaguardas:
+
+| Risco | Salvaguarda | Risco residual |
+| --- | --- | --- |
+| Uso para outro fim (filtrar vozes na escuta contínua, liberar ações) | Contrato: o resultado não autoriza nada e nada o consome. Mudar a finalidade exige nova avaliação e decisão própria. | Baixo, enquanto o contrato for mantido. |
+| Falso aceite (gravação, voz parecida) | O resultado é só informativo e não é autenticação. | Médio: o limite 0,50 não foi calibrado. |
+| Falso recuso | Nada depende do resultado, então não há comando perdido. | Baixo. |
+| Vazamento do arquivo | Local, 0600, fora do backup, sem áudio. | Médio: o vetor não é criptografado e serve para comparar com outra gravação. |
+| Perda do cadastro ao restaurar um backup | Aceita de propósito, para o vetor não viajar em cópias. | Baixo: basta cadastrar de novo. |
+| Cadastro sem querer ou por outra pessoa | Consentimento marcado, três amostras coerentes entre si e confirmação de uso único. | Baixo. |
+| Termos dos dados de treino do modelo | Licença e origem mostradas ao usuário antes do download, que só ocorre com autorização dele. | **Aberto:** os termos do VoxCeleb não constam no cartão do modelo. |
+
+Decisão: **prosseguir sob condições**, só com o código de armazenamento e comparação (este estado). Os passos
+seguintes só entram se estas condições, verificáveis, forem cumpridas e testadas:
+
+1. Nenhum áudio do cadastro ou da verificação é gravado em disco além do arquivo temporário necessário, que é
+   apagado logo após o cálculo (inclusive em erro ou cancelamento), com teste.
+2. O cálculo e a comparação não fazem chamada de rede (teste com rede bloqueada, como nas outras capacidades).
+3. O download do modelo só acontece por botão explícito, com URL, revisão, tamanho e SHA-256 fixos, conferidos
+   antes de carregar o arquivo, e só depois de o usuário ver tamanho, hash e licença e autorizar.
+4. A tela mostra o texto de consentimento, o estado (cadastrado ou não) e o botão de apagar sempre visível, e
+   diz que o resultado é heurístico.
+5. Antes de qualquer resultado ser mostrado como "confiável", o limite é calibrado com a voz do próprio dono
+   em seu microfone, ou o resultado continua sendo apresentado como estimativa.
+6. Reavaliar se mudarem a finalidade, o modelo, o armazenamento (por exemplo, criptografar ou sincronizar) ou
+   se houver mais de um dono.
+
+## Ficha do modelo escolhido (WeSpeaker ResNet34)
+
+Montada com a skill `ml-model-lifecycle-and-registry` (cartão do modelo e registro de versão). Os dados vêm
+dos metadados públicos do catálogo do Hugging Face, **consultados sem baixar o arquivo**; o download e a
+conferência dos valores abaixo ainda não foram feitos.
+
+| Campo | Valor |
+| --- | --- |
+| Repositório | `Wespeaker/wespeaker-voxceleb-resnet34`, revisão `ff1ac5bca8ef11e90662b879aa923979e0bd277b` |
+| Arquivo | `voxceleb_resnet34.onnx`, 26.534.127 bytes |
+| SHA-256 (metadado do catálogo) | `9fea6516d7ad6bf0a76c7689f5a49b65d330fad6dde96c91bb4435ffbfe056a1` |
+| Licença declarada | Apache-2.0 (só no cabeçalho do cartão) |
+| Dados de treino | VoxCeleb, cujos termos próprios não aparecem no cartão: **a conferir antes do uso** |
+| Saída | vetor de 256 números por trecho de fala |
+| Uso previsto | comparar a voz do dono com o cadastro, sob pedido |
+| Usos não adequados | autenticar, liberar ação, filtrar quem fala |
+| Avaliação | números publicados são em inglês (VoxCeleb); **nada medido em português do Brasil** |
+| Reversão | trocar de modelo exige apagar e cadastrar de novo (o arquivo recusa vetor de outro modelo) |
+
+Alternativa descartada por enquanto: a variante `-LM` do mesmo projeto (CC-BY-4.0, exige citar a fonte),
+sujeita ao mesmo ponto em aberto sobre os dados de treino.
+
 ## O que vem depois (não está feito)
 
 1. Baixar o modelo escolhido, **WeSpeaker ResNet34 em ONNX**, pelo mesmo caminho do Silero (botão
