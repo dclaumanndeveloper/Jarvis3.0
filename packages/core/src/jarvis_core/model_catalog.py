@@ -20,6 +20,10 @@ VOICE = {
     "piper_model_edresson": ("Voz Piper em português (edresson, baixa qualidade)", "Voz → leitura em voz alta"),
     "piper_model_jeff": ("Voz Piper em português (jeff, média)", "Voz → leitura em voz alta"),
     "vad_model": ("Detector de fala Silero VAD", "Voz → detecção de fala"),
+    "owner_voice_model": (
+        "Modelo de voz do dono WeSpeaker ResNet34-LM (CC-BY-4.0)",
+        "Voz do dono (só baixa e confere; ainda sem uso no app)",
+    ),
 }
 OTHERS = (
     {

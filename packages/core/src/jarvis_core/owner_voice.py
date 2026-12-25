@@ -32,7 +32,7 @@ from pathlib import Path
 from .receipts import EffectState, ExecutionReceipt
 
 FILE = "owner-voice.json"
-MODEL_ID = "wespeaker-resnet34"
+MODEL_ID = "wespeaker-resnet34-lm"
 DIMENSION = 256
 SAMPLES = 3
 MIN_CONSISTENCY = 0.60  # cada par de amostras do cadastro precisa ser ao menos tão parecido

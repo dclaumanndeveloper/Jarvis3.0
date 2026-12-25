@@ -48,7 +48,7 @@ async fn download_voice_asset(asset: String) -> Result<serde_json::Value, String
     if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
         return Err("Downloads automáticos disponíveis para Windows x64 nesta versão.".into());
     }
-    if !matches!(asset.as_str(), "vad_model" | "piper" | "whisper_model" | "piper_model" | "piper_model_cadu" | "piper_model_edresson" | "piper_model_jeff") { return Err("Recurso inválido. Whisper 1.9.2 foi retirado; configure 1.9.5 ou superior manualmente.".into()); }
+    if !matches!(asset.as_str(), "vad_model" | "piper" | "whisper_model" | "piper_model" | "piper_model_cadu" | "piper_model_edresson" | "piper_model_jeff" | "owner_voice_model") { return Err("Recurso inválido. Whisper 1.9.2 foi retirado; configure 1.9.5 ou superior manualmente.".into()); }
     let (python, source) = core_launch_paths()?;
     let root = voice_settings::assets_directory()?;
     let output = tauri::async_runtime::spawn_blocking(move || {
