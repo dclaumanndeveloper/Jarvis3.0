@@ -20,7 +20,7 @@ export function ModelInstaller() {
     setBusy(true); setNotice("Baixando e conferindo pelo SHA-256. Isso pode levar alguns minutos.");
     try {
       const result = await invoke<{ paths: Record<string, string> }>("download_voice_asset", { asset: asset.asset });
-      if (mounted.current) { setPending(null); setNotice(`${asset.name}: download conferido. Para usar, revise e salve os caminhos em Sistema → Voz: ${Object.values(result.paths ?? {}).join(", ")}`); }
+      if (mounted.current) { setPending(null); setNotice(asset.asset === "owner_voice_model" ? `${asset.name}: download conferido pelo SHA-256. Ainda não há tela nem uso no app para este modelo.` : `${asset.name}: download conferido. Para usar, revise e salve os caminhos em Sistema → Voz: ${Object.values(result.paths ?? {}).join(", ")}`); }
     } catch (failure) { if (mounted.current) setNotice(String(failure)); }
     finally { if (mounted.current) setBusy(false); }
   }

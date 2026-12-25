@@ -2,9 +2,10 @@
 
 **Estado: parcial.** Existe o armazenamento e a comparação (`packages/core/src/jarvis_core/owner_voice.py`,
 capacidade `owner_voice`, nível 3: cadastrar e apagar sempre pedem confirmação). **Ainda não existe** o
-passo que transforma áudio em vetor de voz: ele depende de um modelo local que **não foi baixado** e só
-será baixado com autorização do usuário. Também não há rota, tela, Rust nem botão. Sem isso, nada grava
-nem compara a voz de ninguém.
+passo que transforma áudio em vetor de voz. O modelo local (WeSpeaker ResNet34-LM) já tem **entrada fixa no
+catálogo de downloads** e pode ser baixado e conferido pelo Instalador de modelos, **só quando o usuário
+confirma**; nada o usa ainda. Não há rota, tela de cadastro nem verificação. Sem isso, nada grava nem
+compara a voz de ninguém.
 
 Isto é **biometria de voz**, diferente dos rótulos `Locutor 1`, `Locutor 2`… de
 [VOICE_SETTINGS](VOICE_SETTINGS.md#rótulos-locais-de-locutor-heurística-acústica-sem-biometria), que
@@ -29,7 +30,7 @@ continuam sendo só agrupamento acústico da sessão, sem identificar ninguém.
 
 ## Contrato do arquivo
 
-JSON `{"version": 1, "model": "wespeaker-resnet34", "owner": {...}}`, até 16 KB, com `owner` contendo
+JSON `{"version": 1, "model": "wespeaker-resnet34-lm", "owner": {...}}`, até 16 KB, com `owner` contendo
 exatamente `id` (16 caracteres), `created_at`, `consent_at` (ISO 8601) e `embedding` (256 números finitos).
 Arquivo inválido, de outro modelo ou link simbólico é ignorado (nada é comparado) e pode ser apagado pela
 revisão de "apagar". Trocar de modelo exige apagar e cadastrar de novo.
@@ -78,34 +79,41 @@ seguintes só entram se estas condições, verificáveis, forem cumpridas e test
 6. Reavaliar se mudarem a finalidade, o modelo, o armazenamento (por exemplo, criptografar ou sincronizar) ou
    se houver mais de um dono.
 
-## Ficha do modelo escolhido (WeSpeaker ResNet34)
+## Ficha do modelo escolhido (WeSpeaker ResNet34-LM)
 
-Montada com a skill `ml-model-lifecycle-and-registry` (cartão do modelo e registro de versão). Os dados vêm
-dos metadados públicos do catálogo do Hugging Face, **consultados sem baixar o arquivo**; o download e a
-conferência dos valores abaixo ainda não foram feitos.
+O dono escolheu a variante **LM** (fine-tuning com margem grande). Montada com a skill
+`ml-model-lifecycle-and-registry` (cartão do modelo e registro de versão). Os valores ficam fixos em
+`owner_voice_model.py` e no catálogo de `voice_download.py`.
 
 | Campo | Valor |
 | --- | --- |
-| Repositório | `Wespeaker/wespeaker-voxceleb-resnet34`, revisão `ff1ac5bca8ef11e90662b879aa923979e0bd277b` |
-| Arquivo | `voxceleb_resnet34.onnx`, 26.534.127 bytes |
-| SHA-256 (metadado do catálogo) | `9fea6516d7ad6bf0a76c7689f5a49b65d330fad6dde96c91bb4435ffbfe056a1` |
-| Licença declarada | Apache-2.0 (só no cabeçalho do cartão) |
-| Dados de treino | VoxCeleb, cujos termos próprios não aparecem no cartão: **a conferir antes do uso** |
-| Saída | vetor de 256 números por trecho de fala |
+| Repositório | `Wespeaker/wespeaker-voxceleb-resnet34-LM`, revisão `f0c48c298fd835726c27956a5d617bad7115627e` |
+| Arquivo | `voxceleb_resnet34_LM.onnx`, 26.530.309 bytes |
+| SHA-256 | `7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068` (conferido em um download real, ver abaixo) |
+| Licença | CC-BY-4.0: exige **citar a fonte** (modelo oficial do projeto [Wespeaker](https://github.com/wenet-e2e/wespeaker), ResNet34 r-vector, treinado no VoxCeleb2 Dev, 5994 falantes) |
+| Dados de treino | VoxCeleb2, cujos termos próprios não aparecem no cartão: **decisão do dono ainda pendente** |
+| Entrada e saída | `feats` `[B, T, 80]` (características de filtro Mel de 80 bandas, float) e `embs` `[B, 256]` (vetor de 256 números) |
 | Uso previsto | comparar a voz do dono com o cadastro, sob pedido |
 | Usos não adequados | autenticar, liberar ação, filtrar quem fala |
-| Avaliação | números publicados são em inglês (VoxCeleb); **nada medido em português do Brasil** |
-| Reversão | trocar de modelo exige apagar e cadastrar de novo (o arquivo recusa vetor de outro modelo) |
+| Avaliação publicada | VoxCeleb1-O, taxa de erro 0,797% com a variante LM (0,867% sem ela); em inglês. **Nada medido em português do Brasil.** |
+| Identificador no arquivo | `wespeaker-resnet34-lm`: vetores de outro modelo, inclusive a variante sem LM, não são comparáveis e são recusados |
+| Reversão | trocar de modelo exige apagar e cadastrar de novo |
 
-Alternativa descartada por enquanto: a variante `-LM` do mesmo projeto (CC-BY-4.0, exige citar a fonte),
-sujeita ao mesmo ponto em aberto sobre os dados de treino.
+### O que foi verificado no download
+
+Em 25/12/2026, **uma vez**, no ambiente de testes na nuvem (Linux), com autorização do dono, pelo mesmo
+`install()` do catálogo: tamanho e SHA-256 completos bateram com os valores acima. O arquivo carregou no
+`onnxruntime` 1.29.0 e, com entradas sintéticas (ruído, 200 e 300 quadros), devolveu `[1, 256]` finito e
+determinístico. Isso só mostra que o contrato de entrada e saída é o esperado. **Não** mostra que a
+verificação funciona: nenhuma voz real foi usada e o cálculo das características de filtro Mel a partir do
+áudio ainda não existe.
 
 ## O que vem depois (não está feito)
 
-1. Baixar o modelo escolhido, **WeSpeaker ResNet34 em ONNX**, pelo mesmo caminho do Silero (botão
-   explícito, endereço e hash fixos, tamanho e hash conferidos antes de carregar). **Antes do download** é
-   preciso mostrar ao usuário tamanho, hash e licença exatos, inclusive a dos pesos treinados no VoxCeleb, e
-   obter a autorização dele.
+1. **Download do modelo, feito no catálogo:** o ativo `owner_voice_model` está em `voice_download.py`, com
+   endereço, revisão, tamanho e SHA-256 fixos, e aparece no Instalador de modelos como "só baixa e confere".
+   O download só começa quando o usuário confirma no painel (Windows x64, como os outros). Nada o usa ainda.
+   Falta decidir os termos do VoxCeleb.
 2. Calcular o vetor a partir do áudio no worker local, com testes que não dependam do modelo real.
 3. Rota, proxy tipado no Rust e tela com cadastro de três frases, verificação sob pedido e apagar.
 4. Opcional e em entrega à parte: ignorar outras vozes na escuta contínua. **Não** está decidido; um erro
@@ -113,5 +121,5 @@ sujeita ao mesmo ponto em aberto sobre os dados de treino.
 
 ## O que não foi validado
 
-Só testes sintéticos com vetores gerados por semente (`test_owner_voice.py`). Nenhum modelo, microfone, voz
-real, Windows ou GUI foi usado. A qualidade da verificação em português do Brasil é desconhecida.
+Só testes sintéticos com vetores gerados por semente (`test_owner_voice.py`). Nenhum microfone, voz
+real, Windows ou GUI foi usado, e o modelo só foi carregado uma vez com ruído sintético (ver acima). A qualidade da verificação em português do Brasil é desconhecida.

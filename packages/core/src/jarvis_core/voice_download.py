@@ -7,11 +7,13 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 import zipfile
 
+from . import owner_voice_model
 from .vad_model import MODEL_SHA256, MODEL_SIZE, MODEL_URL
 
 HF = "https://huggingface.co"
 CATALOG = {
     "vad_model": [(MODEL_URL, MODEL_SHA256, "silero_vad.onnx")],
+    "owner_voice_model": [(owner_voice_model.MODEL_URL, owner_voice_model.MODEL_SHA256, owner_voice_model.MODEL_FILE)],
     "piper": [("https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip", "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea", "piper.zip")],
     "whisper_model": [(HF + "/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin", "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe", "ggml-base.bin")],
     "piper_model": [
@@ -30,6 +32,7 @@ for _asset, (_voice, _quality, _model_hash, _config_hash) in PIPER_VOICES.items(
     CATALOG[_asset] = [(_base, _model_hash, f"pt_BR-{_voice}-{_quality}.onnx"), (_base + ".json", _config_hash, f"pt_BR-{_voice}-{_quality}.onnx.json")]
 EXPECTED = {"whisper": ("whisper_cli", "whisper-cli.exe"), "piper": ("piper_cli", "piper.exe"), "whisper_model": ("whisper_model", "ggml-base.bin"), "piper_model": ("piper_model", "pt_BR-faber-medium.onnx")}
 EXPECTED["vad_model"] = ("vad_model", "silero_vad.onnx")
+EXPECTED["owner_voice_model"] = ("owner_voice_model", owner_voice_model.MODEL_FILE)
 for _asset, (_voice, _quality, _model_hash, _config_hash) in PIPER_VOICES.items():
     EXPECTED[_asset] = ("piper_model", f"pt_BR-{_voice}-{_quality}.onnx")
 
@@ -57,6 +60,16 @@ def extract(archive, destination):
             if path.is_absolute() or ".." in path.parts or ":" in item.filename or (item.external_attr >> 16) & 0o170000 == 0o120000:
                 raise ValueError("ZIP contém caminho inválido.")
         source.extractall(destination)
+
+
+def _check_exact(path, size, expected_hash):
+    digest, total = hashlib.sha256(), 0
+    with path.open("rb") as source:
+        while chunk := source.read(1024 * 1024):
+            total += len(chunk)
+            digest.update(chunk)
+    if total != size or digest.hexdigest() != expected_hash:
+        raise ValueError("Modelo local alterado; remova apenas esta instalação e baixe novamente.")
 
 
 def install(asset, root):
@@ -93,6 +106,8 @@ def install(asset, root):
             data = source.read(MODEL_SIZE + 1)
         if len(data) != MODEL_SIZE or hashlib.sha256(data).hexdigest() != MODEL_SHA256:
             raise ValueError("Modelo VAD local alterado; remova apenas esta instalação e baixe novamente.")
+    if asset == "owner_voice_model":
+        _check_exact(candidates[0], owner_voice_model.MODEL_SIZE, owner_voice_model.MODEL_SHA256)
     return {key: str(candidates[0])}
 
 
