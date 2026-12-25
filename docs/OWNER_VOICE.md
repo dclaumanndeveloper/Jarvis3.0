@@ -1,8 +1,8 @@
 # Voz do dono (verificação local, opcional, por consentimento)
 
 **Estado: parcial.** Existe o armazenamento e a comparação (`packages/core/src/jarvis_core/owner_voice.py`,
-capacidade `owner_voice`, nível 3: cadastrar e apagar sempre pedem confirmação). **Ainda não existe** o
-passo que transforma áudio em vetor de voz. O modelo local (WeSpeaker ResNet34-LM) já tem **entrada fixa no
+capacidade `owner_voice`, nível 3: cadastrar e apagar sempre pedem confirmação). O passo que transforma áudio em
+vetor de voz **existe só como código do núcleo** (`owner_voice_embedding.py`, ver abaixo) e nada o chama. O modelo local (WeSpeaker ResNet34-LM) já tem **entrada fixa no
 catálogo de downloads** e pode ser baixado e conferido pelo Instalador de modelos, **só quando o usuário
 confirma**; nada o usa ainda. Não há rota, tela de cadastro nem verificação. Sem isso, nada grava nem
 compara a voz de ninguém.
@@ -27,6 +27,26 @@ continuam sendo só agrupamento acústico da sessão, sem identificar ninguém.
   parte do Jarvis o usa. Só texto digitado ou falado pelo usuário na Conversa conta como pedido.
 - **É heurística.** Ruído, resfriado e microfone mudam o resultado; uma gravação da sua voz pode passar; o
   limite não foi calibrado com a sua voz.
+
+## Do áudio ao vetor (código do núcleo, sem uso ainda)
+
+`owner_voice_features.py` calcula, só com NumPy, as 80 características de filtro Mel no formato do
+Kaldi/WeSpeaker (16 kHz, janela de 25 ms a cada 10 ms, 20 Hz a 8 kHz, janela Povey, pré-ênfase 0,97, sem
+ruído, amostras na escala de 16 bits e subtração da média no tempo). `owner_voice_embedding.py` é o
+trabalhador local, no mesmo molde do detector de fala Silero (`python -m jarvis_core.owner_voice_embedding
+--audio WAV --model ONNX [--delete-input]`):
+
+- **Modelo conferido antes de carregar:** caminho absoluto, sem link simbólico, tamanho e SHA-256 fixos.
+  Só roda com o ONNX Runtime 1.31.1 fixado e só com o modelo já baixado pelo painel; nunca baixa nada.
+- **Entrada restrita:** WAV PCM16 mono de 16 kHz, de 3 a 15 segundos e até 1 MB. Recusa silêncio (RMS
+  abaixo de 0,005), áudio estourado (mais de 1% das amostras no limite), arquivo truncado, link simbólico
+  e caminho relativo.
+- **Saída:** 256 números pela mesma validação do cadastro. Em qualquer erro, só uma mensagem fixa, sem
+  caminho, áudio nem diagnóstico nativo.
+- **Nada fica gravado:** com `--delete-input` o WAV temporário é apagado ao fim, inclusive em erro e em
+  pedido de parada (SIGTERM, no POSIX). No Windows, uma parada forçada não deixa o processo apagar o arquivo,
+  então **quem chamar (PR 4) também precisa apagar o temporário** e dar um limite de tempo ao processo.
+- **Sem rede e sem decisão:** o vetor só alimenta `OwnerVoice`; o resultado não autoriza nada.
 
 ## Contrato do arquivo
 
@@ -114,12 +134,18 @@ verificação funciona: nenhuma voz real foi usada e o cálculo das característ
    endereço, revisão, tamanho e SHA-256 fixos, e aparece no Instalador de modelos como "só baixa e confere".
    O download só começa quando o usuário confirma no painel (Windows x64, como os outros). Nada o usa ainda.
    Falta decidir os termos do VoxCeleb.
-2. Calcular o vetor a partir do áudio no worker local, com testes que não dependam do modelo real.
+2. **Feito no núcleo:** calcular o vetor a partir do áudio no worker local, com testes que não dependem do
+   modelo real. Falta chamá-lo (PR 4).
 3. Rota, proxy tipado no Rust e tela com cadastro de três frases, verificação sob pedido e apagar.
 4. Opcional e em entrega à parte: ignorar outras vozes na escuta contínua. **Não** está decidido; um erro
    aí descartaria comandos legítimos do dono.
 
 ## O que não foi validado
 
-Só testes sintéticos com vetores gerados por semente (`test_owner_voice.py`). Nenhum microfone, voz
-real, Windows ou GUI foi usado, e o modelo só foi carregado uma vez com ruído sintético (ver acima). A qualidade da verificação em português do Brasil é desconhecida.
+Testes sintéticos (`test_owner_voice.py` e `test_owner_voice_embedding.py`, este com rede bloqueada e um
+dublê no lugar do modelo). As características de áudio foram comparadas com a implementação de
+referência `kaldi-native-fbank` (instalada só num ambiente de testes, fora do projeto) em três sinais
+sintéticos de 3 a 4 s: mesmo formato e diferença máxima de 0,0003 em valores entre -7 e +3; esse teste
+só roda quando o pacote existe e **não** roda na CI. O modelo real só foi carregado uma vez, no PR
+anterior, com ruído sintético; este PR não o baixou de novo. Nenhum microfone, voz real, Windows ou GUI
+foi usado. A qualidade da verificação em português do Brasil é desconhecida.
