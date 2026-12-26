@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { cancelVoiceTranscription, inspectVoiceSpeakers, speakText, transcribeVoice, type SpeakerInspectionResult } from "./core";
+import { OwnerVoicePanel } from "./OwnerVoice";
 import { WakeEngineTest } from "./WakeEngineTest";
 
 type SttEngine = "whisper_cpp" | "vosk" | "faster_whisper";
@@ -142,5 +143,6 @@ export function VoiceSettings({ onSaved }: { onSaved: () => Promise<void> }) {
     {transcription && <pre className="note-content">{transcription}</pre>}
     {speakerAnalysis && <div className="proposal"><p>{speakerAnalysis.disclaimer}</p><ul className="compact-list">{speakerAnalysis.segments.map((seg, i) => <li key={`${seg.speaker}-${i}`}><strong>{seg.speaker}</strong> · {(seg.start_ms / 1000).toFixed(1)}s–{(seg.end_ms / 1000).toFixed(1)}s</li>)}</ul></div>}<p role="status">{notice || (busy ? "Processando localmente…" : "")}</p>
     <WakeEngineTest />
+    <OwnerVoicePanel />
   </section>;
 }
