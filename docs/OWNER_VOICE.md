@@ -1,11 +1,11 @@
 # Voz do dono (verificação local, opcional, por consentimento)
 
-**Estado: parcial.** Existe o armazenamento e a comparação (`packages/core/src/jarvis_core/owner_voice.py`,
-capacidade `owner_voice`, nível 3: cadastrar e apagar sempre pedem confirmação). O passo que transforma áudio em
-vetor de voz **existe só como código do núcleo** (`owner_voice_embedding.py`, ver abaixo) e nada o chama. O modelo local (WeSpeaker ResNet34-LM) já tem **entrada fixa no
-catálogo de downloads** e pode ser baixado e conferido pelo Instalador de modelos, **só quando o usuário
-confirma**; nada o usa ainda. Não há rota, tela de cadastro nem verificação. Sem isso, nada grava nem
-compara a voz de ninguém.
+**Estado: parcial, sem tela.** Existem o armazenamento e a comparação (`packages/core/src/jarvis_core/owner_voice.py`,
+capacidade `owner_voice`, nível 3: cadastrar e apagar sempre pedem confirmação), o cálculo do vetor a partir
+de áudio (`owner_voice_embedding.py`), a rota do núcleo e o comando tipado do Rust. O modelo local
+(WeSpeaker ResNet34-LM) tem entrada fixa no catálogo de downloads e só é baixado e conferido pelo Instalador
+de modelos **quando o usuário confirma**. **Ainda não há tela** de cadastro nem de verificação (PR 4b), então
+nada grava nem compara a voz de ninguém e nada usa o resultado.
 
 Isto é **biometria de voz**, diferente dos rótulos `Locutor 1`, `Locutor 2`… de
 [VOICE_SETTINGS](VOICE_SETTINGS.md#rótulos-locais-de-locutor-heurística-acústica-sem-biometria), que
@@ -47,6 +47,25 @@ trabalhador local, no mesmo molde do detector de fala Silero (`python -m jarvis_
   pedido de parada (SIGTERM, no POSIX). No Windows, uma parada forçada não deixa o processo apagar o arquivo,
   então **quem chamar (PR 4) também precisa apagar o temporário** e dar um limite de tempo ao processo.
 - **Sem rede e sem decisão:** o vetor só alimenta `OwnerVoice`; o resultado não autoriza nada.
+
+## Rota e comando (PR 4a: sem tela ainda)
+
+- **Núcleo:** `GET /v1/owner_voice` (estado), `POST /v1/owner_voice/preview`, `/proposals`, `/discard`,
+  no mesmo molde da identificação facial (revisão com validade de 5 min e no máximo 3 pendentes, proposta,
+  confirmação de uso único, recibo). Cadastrar e apagar passam sempre por confirmação; capacidade de nível
+  3, sem mudar a tabela de autonomia. `POST /v1/owner_voice/verify` só compara e **não grava nada**; no
+  máximo 20 por minuto. Trocar de projeto descarta as revisões pendentes.
+- **Rust:** o comando `owner_voice` (`owner_voice.rs`) recebe da tela só **gravações WAV** e devolve só o
+  resultado do núcleo: a tela nunca vê o vetor, o endereço nem o token. O cadastro (`enroll_preview`, com
+  as 3 gravações e o consentimento) e a verificação (`verify`, com 1 gravação) só existem aqui; a tela não
+  consegue enviar vetores. Cada gravação vai para um diretório temporário, é processada pelo trabalhador
+  acima com `--delete-input` e limite de 60 s, e o diretório inteiro é apagado ao fim (o vetor passa por um
+  arquivo temporário de saída nesse mesmo diretório). Divide a trava de um trabalho de voz por vez com a
+  transcrição e pode ser cancelado pelo mesmo comando de cancelamento.
+- **Modelo:** procurado só na pasta fixa do instalador (`voice-assets/owner_voice_model-pinned-v1/`), sem
+  configuração nova e sem link simbólico; o trabalhador confere tamanho e SHA-256. Sem o modelo baixado, a
+  mensagem manda usar o Instalador de modelos.
+- **Ainda não existe:** a tela de cadastro e verificação (PR 4b).
 
 ## Contrato do arquivo
 
@@ -136,7 +155,8 @@ verificação funciona: nenhuma voz real foi usada e o cálculo das característ
    Falta decidir os termos do VoxCeleb.
 2. **Feito no núcleo:** calcular o vetor a partir do áudio no worker local, com testes que não dependem do
    modelo real. Falta chamá-lo (PR 4).
-3. Rota, proxy tipado no Rust e tela com cadastro de três frases, verificação sob pedido e apagar.
+3. **Rota e proxy tipado no Rust, feitos (PR 4a).** Falta a tela com cadastro de três frases, verificação
+   sob pedido e apagar (PR 4b).
 4. Opcional e em entrega à parte: ignorar outras vozes na escuta contínua. **Não** está decidido; um erro
    aí descartaria comandos legítimos do dono.
 

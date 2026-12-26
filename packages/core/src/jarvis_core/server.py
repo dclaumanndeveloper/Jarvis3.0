@@ -15,6 +15,7 @@ from .local_api import LocalApiServer
 from .notes import LocalNoteExecutor
 from .knowledge_graph import KnowledgeGraph
 from .browser_forms import BrowserForms
+from .owner_voice import OwnerVoice
 from .runtime import CoreRuntime
 from .settings import Settings
 from .storage import SQLiteRuntimeStore
@@ -213,6 +214,9 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     face_identity = FaceIdentity(settings.data_dir)
     capabilities.publish(CapabilityStatus("face_identity", CapabilityState.READY, "Identificação facial local e opcional: nada é cadastrado sem consentimento e confirmação; compara só quando você pede."))
     runtime.register_executor("face_identity", face_identity)
+    owner_voice = OwnerVoice(settings.data_dir)
+    capabilities.publish(CapabilityStatus("owner_voice", CapabilityState.READY, "Voz do dono local e opcional: nada é cadastrado sem consentimento e confirmação; compara só quando você pede e não libera nenhuma ação."))
+    runtime.register_executor("owner_voice", owner_voice)
     app_update = AppUpdate(settings.data_dir)
     capabilities.publish(CapabilityStatus("app_update", CapabilityState.READY, "Atualização: nada é baixado; um instalador assinado e conferido só inicia com revisão e confirmação."))
     runtime.register_executor("app_update", app_update)
@@ -343,6 +347,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         proactive=proactive,
         learning=learning,
         face_identity=face_identity,
+        owner_voice=owner_voice,
         window_capture=WindowCapture(),
         app_update=app_update,
         legacy_import=legacy_import,
