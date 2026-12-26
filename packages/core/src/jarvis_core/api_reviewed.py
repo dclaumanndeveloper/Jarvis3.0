@@ -135,6 +135,15 @@ REVIEWED = (
         extras=(("identify", "identify", "descriptor"),),
     ),
     ReviewedRoutes(
+        "owner_voice",
+        "_owner_voice",
+        "Revisões da voz do dono descartadas. Nenhum cadastro foi alterado.",
+        "Operação da voz do dono revisada",
+        "Revisão da voz do dono indisponível ou expirada.",
+        default_action="enroll",
+        extras=(("verify", "verify", "embedding"),),
+    ),
+    ReviewedRoutes(
         "app_update",
         "_app_update",
         "Revisões de atualização descartadas. Nenhum instalador foi iniciado.",

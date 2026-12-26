@@ -8,6 +8,7 @@ without changing behavior.
 
 import hashlib
 import json
+import random
 import sys
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -26,6 +27,7 @@ from jarvis_core.llama_server import LlamaServer
 from jarvis_core.screen_time import ScreenTime
 from jarvis_core.local_api import LocalApiServer
 from jarvis_core.notes import LocalNoteExecutor
+from jarvis_core.owner_voice import DIMENSION, OwnerVoice
 from jarvis_core.productivity import ProductivityHub
 from jarvis_core.plugins import PluginCatalog
 from jarvis_core.proactive_assistant import ProactiveAssistant
@@ -55,6 +57,7 @@ CAPABILITIES = (
     "proactive",
     "learning",
     "face_identity",
+    "owner_voice",
     "app_update",
     "legacy_import",
 )
@@ -70,6 +73,7 @@ DISCARDED = {
     "proactive": "Revisões proativas descartadas. Nenhuma sugestão foi executada.",
     "learning": "Revisões de aprendizado e plugins descartadas. Nada foi salvo nem executado.",
     "face_identity": "Revisões da identificação facial descartadas. Nenhum modelo facial foi alterado.",
+    "owner_voice": "Revisões da voz do dono descartadas. Nenhum cadastro foi alterado.",
     "app_update": "Revisões de atualização descartadas. Nenhum instalador foi iniciado.",
     "legacy_import": "Revisões de importação do Jarvis 2.0 descartadas. Nada foi gravado.",
 }
@@ -85,9 +89,20 @@ PATHS = {
     "proactive": "/v1/proactive",
     "learning": "/v1/learning",
     "face_identity": "/v1/face_identity",
+    "owner_voice": "/v1/owner_voice",
     "app_update": "/v1/app_update",
     "legacy_import": "/v1/legacy_import",
 }
+
+
+def voice_vector(seed, noise=0.0):
+    base = random.Random(seed)
+    jitter = random.Random(seed * 1000 + int(noise * 100) + 1)
+    return [base.gauss(0, 1) + noise * jitter.gauss(0, 1) for _ in range(DIMENSION)]
+
+
+def voice_samples(seed):
+    return [voice_vector(seed, noise) for noise in (0.1, 0.2, 0.3)]
 
 
 class ReviewedRoutesTests(DeveloperCase):
@@ -145,6 +160,7 @@ class ReviewedRoutesTests(DeveloperCase):
         )
         self.addCleanup(self.services["learning"].close)
         self.services["face_identity"] = FaceIdentity(self.data)
+        self.services["owner_voice"] = OwnerVoice(self.data)
         self.services["app_update"] = AppUpdate(
             self.data, keys={"teste": public_key(b"\x01" * 32)}, launcher=lambda path: None
         )
@@ -252,6 +268,12 @@ class ReviewedRoutesTests(DeveloperCase):
             return {"action": "import", "path": str(legacy_folder(self.root / f"legado{tag or '0'}", tag or "0"))}  # noqa: E501
         if name == "app_update":
             return {"action": "install", "folder": str(signed_folder(self.root / f"update{tag or '0'}"))}
+        if name == "owner_voice":
+            return {
+                "action": "enroll",
+                "consent": True,
+                "embeddings": voice_samples(int(tag or 0)),
+            }
         if name == "face_identity":
             return {
                 "action": "enroll",
@@ -342,6 +364,35 @@ class ReviewedRoutesTests(DeveloperCase):
             self.assertTrue(refused[1]["message"], name)
             self.assertEqual(self.request(f"/v1/{name}/discard", {})[0], 200, name)
             self.assertEqual(self.request(f"/v1/{name}/preview", self.valid(name))[0], 200, name)
+
+    def test_owner_voice_verify_is_read_only_gated_and_needs_an_enrolled_voice(self):
+        path = "/v1/owner_voice/verify"
+        sample = voice_vector(0, 0.2)
+        self.assertEqual(self.request(path, {"embedding": sample}, token=False)[0], 401)
+        code, body = self.request(path, {"embedding": sample})
+        self.assertEqual((code, body["error"]), (422, "invalid_owner_voice_review"))
+        self.assertIn("cadastr", body["message"])
+        self.assertFalse(self.data.joinpath("owner-voice.json").exists())
+        self.assertEqual(self.confirm(self.approval("owner_voice"))[0], 200)
+        self.assertEqual(self.request(PATHS["owner_voice"])[1]["enrolled"], True)
+        code, body = self.request(path, {"embedding": voice_vector(0, 0.15)})
+        self.assertEqual(code, 200)
+        self.assertTrue(body["match"])
+        code, body = self.request(path, {"embedding": voice_vector(99, 0.0)})
+        self.assertEqual(code, 200)
+        self.assertFalse(body["match"])
+        for bad in (None, [], [1.0] * 10, [float("nan")] * DIMENSION, "x", [0.0] * DIMENSION):
+            code, body = self.request(path, {"embedding": bad})
+            self.assertEqual((code, body["error"]), (422, "invalid_owner_voice_review"), bad)
+
+    def test_owner_voice_verify_is_rate_limited(self):
+        self.assertEqual(self.confirm(self.approval("owner_voice"))[0], 200)
+        codes = [
+            self.request("/v1/owner_voice/verify", {"embedding": voice_vector(0, 0.15)})[0]
+            for _ in range(22)
+        ]
+        self.assertEqual(codes[:20], [200] * 20)
+        self.assertEqual(codes[20:], [422, 422])
 
     def test_discard_returns_its_message_and_revokes_every_pending_approval(self):
         for name in CAPABILITIES:

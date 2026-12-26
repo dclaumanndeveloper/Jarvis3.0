@@ -134,6 +134,46 @@ pub fn transcribe(audio: Vec<u8>, _job: JobGuard) -> Result<String, String> {
     transcribe_wav_file(&settings, &wav, &directory.0, "main")
 }
 
+/// Fixed place where the model installer puts the pinned owner-voice model; the worker re-checks size and hash.
+const OWNER_VOICE_MODEL: &str = "owner_voice_model-pinned-v1/voxceleb_resnet34_LM.onnx";
+
+fn owner_voice_model() -> Result<PathBuf, String> {
+    let path = super::voice_settings::assets_directory()?.join(OWNER_VOICE_MODEL);
+    // symlink_metadata never follows a link, so a symbolic link is refused like a missing file.
+    if fs::symlink_metadata(&path).map(|meta| !meta.is_file()).unwrap_or(true) {
+        return Err("Baixe o modelo de voz do dono pelo Instalador de modelos antes de usar.".into());
+    }
+    Ok(path)
+}
+
+/// Voice vectors from short WAV recordings, computed by the pinned local worker. The vectors go straight to
+/// the core and never to the interface; every temporary file is removed when this returns.
+pub fn owner_voice_embeddings(audios: Vec<Vec<u8>>, expected: usize, _job: JobGuard) -> Result<Vec<Vec<f64>>, String> {
+    if audios.len() != expected { return Err("Quantidade de gravações inválida.".into()); }
+    let model = owner_voice_model()?;
+    let (python, source) = super::core_launch_paths()?;
+    let directory = Temporary(super::create_session_dir().ok_or("Não foi possível preparar áudio temporário.")?);
+    let mut vectors = Vec::with_capacity(expected);
+    for (index, audio) in audios.into_iter().enumerate() {
+        if audio.len() < 44 || audio.len() > 1024 * 1024 || &audio[..4] != b"RIFF" || &audio[8..12] != b"WAVE" {
+            return Err("Gravação WAV inválida ou acima de 1 MB.".into());
+        }
+        let wav = directory.0.join(format!("owner-{index}.wav"));
+        fs::write(&wav, audio).map_err(|_| "Não foi possível preparar áudio local.")?;
+        let mut command = Command::new(&python);
+        command.args(["-m", "jarvis_core.owner_voice_embedding", "--audio"]).arg(&wav)
+            .arg("--model").arg(&model).arg("--delete-input").env("PYTHONPATH", &source);
+        let data = run_with_kind(command, &directory.0.join(format!("owner-{index}.json")), 60, true)?;
+        if cancelled() { return Err("Operação cancelada.".into()); }
+        let payload: serde_json::Value = serde_json::from_slice(&data).map_err(|_| "Resposta do cálculo de voz inválida.")?;
+        let values = payload.get("embedding").and_then(|value| value.as_array()).ok_or("Resposta do cálculo de voz inválida.")?;
+        let vector: Vec<f64> = values.iter().filter_map(|value| value.as_f64()).filter(|value| value.is_finite()).collect();
+        if values.len() != 256 || vector.len() != 256 { return Err("Resposta do cálculo de voz inválida.".into()); }
+        vectors.push(vector);
+    }
+    Ok(vectors)
+}
+
 fn validate_speaker_inputs(audio: &[u8], max_speakers: u8, centroids: &[Vec<f32>]) -> Result<(), String> {
     if audio.len() < 44 || audio.len() > 25 * 1024 * 1024 || &audio[..4] != b"RIFF" || &audio[8..12] != b"WAVE" {
         return Err("Áudio WAV inválido ou excede 25 MB.".into());
