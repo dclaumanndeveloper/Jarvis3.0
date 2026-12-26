@@ -1,11 +1,11 @@
 # Voz do dono (verificação local, opcional, por consentimento)
 
-**Estado: parcial, sem tela.** Existem o armazenamento e a comparação (`packages/core/src/jarvis_core/owner_voice.py`,
-capacidade `owner_voice`, nível 3: cadastrar e apagar sempre pedem confirmação), o cálculo do vetor a partir
-de áudio (`owner_voice_embedding.py`), a rota do núcleo e o comando tipado do Rust. O modelo local
-(WeSpeaker ResNet34-LM) tem entrada fixa no catálogo de downloads e só é baixado e conferido pelo Instalador
-de modelos **quando o usuário confirma**. **Ainda não há tela** de cadastro nem de verificação (PR 4b), então
-nada grava nem compara a voz de ninguém e nada usa o resultado.
+**Estado: completo de ponta a ponta, mas só como verificação sob pedido.** Existem o armazenamento e a
+comparação (`packages/core/src/jarvis_core/owner_voice.py`, capacidade `owner_voice`, nível 3: cadastrar e
+apagar sempre pedem confirmação), o cálculo do vetor a partir de áudio (`owner_voice_embedding.py`), a rota
+do núcleo, o comando tipado do Rust e a tela (Sistema → Voz → "Voz do dono", recolhida por padrão). O modelo
+local (WeSpeaker ResNet34-LM) só é baixado pelo Instalador de modelos **quando o usuário confirma**. Nada usa
+o resultado: ele não libera ação, não filtra a escuta contínua e não muda o que o Jarvis faz.
 
 Isto é **biometria de voz**, diferente dos rótulos `Locutor 1`, `Locutor 2`… de
 [VOICE_SETTINGS](VOICE_SETTINGS.md#rótulos-locais-de-locutor-heurística-acústica-sem-biometria), que
@@ -48,7 +48,7 @@ trabalhador local, no mesmo molde do detector de fala Silero (`python -m jarvis_
   então **quem chamar (PR 4) também precisa apagar o temporário** e dar um limite de tempo ao processo.
 - **Sem rede e sem decisão:** o vetor só alimenta `OwnerVoice`; o resultado não autoriza nada.
 
-## Rota e comando (PR 4a: sem tela ainda)
+## Rota e comando (PR 4a)
 
 - **Núcleo:** `GET /v1/owner_voice` (estado), `POST /v1/owner_voice/preview`, `/proposals`, `/discard`,
   no mesmo molde da identificação facial (revisão com validade de 5 min e no máximo 3 pendentes, proposta,
@@ -65,7 +65,26 @@ trabalhador local, no mesmo molde do detector de fala Silero (`python -m jarvis_
 - **Modelo:** procurado só na pasta fixa do instalador (`voice-assets/owner_voice_model-pinned-v1/`), sem
   configuração nova e sem link simbólico; o trabalhador confere tamanho e SHA-256. Sem o modelo baixado, a
   mensagem manda usar o Instalador de modelos.
-- **Ainda não existe:** a tela de cadastro e verificação (PR 4b).
+## Tela (PR 4b)
+
+Em Sistema → Voz, a seção recolhida "Voz do dono (opcional, só quando você pede)" (`OwnerVoice.tsx`):
+
+- Mostra a declaração do núcleo, o consentimento, e a nota fixa de que é **estimativa local**, que o limite é
+  fixo e **não foi calibrado com a sua voz**, que não libera ações e não filtra o que o Jarvis ouve.
+- **Cadastro:** consentimento marcado, depois três frases curtas e fixas (`ownerVoiceClip.ts`), 6 s cada, com
+  contagem e botão "Parar agora". O microfone abre só durante cada gravação e é liberado ao fim (inclusive ao
+  cancelar ou fechar a tela). O áudio fica só na memória até ir ao Rust; a tela não recebe vetores. Depois vem a
+  revisão do núcleo, "Preparar confirmação" e "Confirmar" (uso único). Gravação com menos de 3 s é recusada.
+- **Verificação:** "Verificar se é a minha voz" grava uma frase livre de 6 s e mostra "parece / não parece a
+  sua voz", a similaridade e o limite. Nada é guardado; o núcleo limita a 20 por minuto.
+- **Apagar:** "Apagar o cadastro da minha voz" fica sempre visível quando há cadastro (ou arquivo inválido) e
+  passa por revisão e confirmação como o cadastro.
+- Trocar de projeto ou sair da tela descarta a revisão e solta o microfone.
+- Cancelar uma gravação em andamento no Rust usa o mesmo cancelamento da transcrição.
+
+**Não validado:** gravação real com microfone, qualidade do vetor com vozes reais e o comportamento no
+Windows/WebView2. O teste de interface simula o Tauri e cobre consentimento, revisão e apagar; a captura de
+áudio em si não é simulada.
 
 ## Contrato do arquivo
 
@@ -155,8 +174,8 @@ verificação funciona: nenhuma voz real foi usada e o cálculo das característ
    Falta decidir os termos do VoxCeleb.
 2. **Feito no núcleo:** calcular o vetor a partir do áudio no worker local, com testes que não dependem do
    modelo real. Falta chamá-lo (PR 4).
-3. **Rota e proxy tipado no Rust, feitos (PR 4a).** Falta a tela com cadastro de três frases, verificação
-   sob pedido e apagar (PR 4b).
+3. **Rota, proxy tipado no Rust e tela, feitos (PR 4a e 4b).** Cadastro de três frases, verificação
+   sob pedido e apagar.
 4. Opcional e em entrega à parte: ignorar outras vozes na escuta contínua. **Não** está decidido; um erro
    aí descartaria comandos legítimos do dono.
 
