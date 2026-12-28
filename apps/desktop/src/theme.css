@@ -20,13 +20,13 @@
   --color-success: #3ddc97;
   --color-warning: #f5a524;
   --color-error: #ff6b6b;
-  --color-input-bg: #0c121a;
-  --color-input-border: rgb(79 209 255 / 12%);
+  --color-input-bg: #0f0f12;
+  --color-input-border: rgb(255 255 255 / 10%);
   --color-on-accent: #070b11;
-  --color-disabled-bg: #121a24;
+  --color-disabled-bg: #18181b;
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 40%);
-  --shadow-md: 0 4px 14px -2px rgb(0 0 0 / 50%), 0 0 0 1px rgb(79 209 255 / 4%);
-  --shadow-lg: 0 18px 40px -12px rgb(0 0 0 / 70%), 0 0 0 1px rgb(79 209 255 / 6%);
+  --shadow-md: 0 4px 14px -2px rgb(0 0 0 / 50%);
+  --shadow-lg: 0 18px 40px -12px rgb(0 0 0 / 70%), 0 0 0 1px rgb(255 255 255 / 6%);
   --radius-sm: .375rem;
   --radius-md: .5rem;
   --radius-lg: .75rem;
@@ -83,7 +83,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--color-accent); b
 :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 
 .compact-list li, .saved-notes li, .audit li, .monitor-list li, .note-content, .metrics span, .proposal, .message-assistant { background: var(--color-bg-secondary); border-color: var(--color-border); }
-.message-user { background: rgb(79 209 255 / 14%); border-color: var(--color-input-border); color: #e6f1ff; }
+.message-user { background: var(--color-accent-subtle); border-color: var(--color-input-border); color: var(--color-text); }
 .state-ready { background: rgb(61 220 151 / 16%); color: var(--color-success); }
 .state-degraded { background: rgb(245 165 36 / 16%); color: var(--color-warning); }
 .state-failed { background: rgb(255 107 107 / 16%); color: var(--color-error); }
@@ -133,3 +133,32 @@ h2 { color: var(--color-text-secondary); font-family: var(--font-display); }
 html.orb-float, html.orb-float body, html.orb-float #root { background: transparent; height: 100%; margin: 0; overflow: hidden; }
 .floating-orb { align-items: center; display: flex; height: 100vh; justify-content: center; width: 100vw; }
 .floating-orb canvas { height: 100%; max-height: none; pointer-events: none; width: 100%; }
+
+/* Painéis internos (estilo OpenUltron): só aparência. Nenhum texto, ordem, fluxo ou confirmação muda. */
+.workspace > section, .workspace > details, .workspace > .view-grid { margin-bottom: 12px; }
+label { color: var(--color-text-secondary); display: block; font-size: .8rem; font-weight: 600; margin-top: 10px; }
+label.toggle, label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { color: var(--color-text); font-size: .88rem; font-weight: 500; }
+label input, label select, label textarea { color: var(--color-text); font-size: .92rem; font-weight: 400; margin-top: 4px; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent); }
+input::placeholder, textarea::placeholder { color: var(--color-text-tertiary); }
+input:disabled, select:disabled, textarea:disabled { background: var(--color-bg-secondary); color: var(--color-text-tertiary); }
+fieldset { border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+legend { color: var(--color-text-secondary); font-family: var(--font-hud); font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; }
+
+details { background: var(--color-bg-secondary); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+details > summary { align-items: center; color: var(--color-text-secondary); cursor: pointer; display: flex; font-weight: 600; gap: 8px; list-style: none; padding: 11px 14px; transition: color .15s ease; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before { color: var(--color-accent); content: "›"; display: inline-block; font-size: 1.1rem; line-height: 1; transition: transform .15s ease; }
+details[open] > summary::before { transform: rotate(90deg); }
+details > summary:hover { color: var(--color-text); }
+details[open] > summary { border-bottom: 1px solid var(--color-border-subtle); color: var(--color-text); }
+details > :not(summary) { margin: 12px 14px 0; }
+details[open] { padding-bottom: 14px; }
+details details { background: var(--color-bg); }
+.proposal { border-left: 3px solid var(--color-accent); border-radius: var(--radius-lg); }
+.proposal h3 { color: var(--color-text); font-family: var(--font-display); }
+hr { border: 0; border-top: 1px solid var(--color-border); }
+::-webkit-scrollbar { height: 10px; width: 10px; }
+::-webkit-scrollbar-thumb { background: var(--color-bg-tertiary); border: 2px solid var(--color-bg); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #2a2a2f; }
+::-webkit-scrollbar-track { background: transparent; }
