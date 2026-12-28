@@ -60,6 +60,7 @@ import { LearningProposalsPanel } from "./LearningProposalsPanel";
 import { PdfReaderPanel } from "./PdfReaderPanel";
 import { DocumentsPanel } from "./DocumentsPanel";
 import { ConnectorsPanel } from "./ConnectorsPanel";
+import { GmailDraftPanel } from "./GmailDraft";
 import { VoiceDictation } from "./VoiceDictationPanel";
 import { appendDictationDraft } from "./voiceDictation";
 import { selectRemindersToSpeak, type ReminderCandidate } from "./voiceReminders";
@@ -620,6 +621,7 @@ export function App() {
       {activeView === "memory" && <details><summary>Leitor passivo de PDF — extrair texto local sem executar scripts</summary><PdfReaderPanel /></details>}
       {activeView === "memory" && activeProjectId && <details><summary>Memória de documentos — indexar pastas locais em trechos sob revisão</summary><DocumentsPanel key={`docs-${activeProjectId}`} /></details>}
       {activeView === "memory" && activeProjectId && <details><summary>Conectores pessoais — Gmail, Outlook, Drive, Contatos e Tasks somente leitura</summary><ConnectorsPanel key={`connectors-${activeProjectId}`} /></details>}
+      {activeView === "memory" && activeProjectId && <GmailDraftPanel key={`gmail-draft-${activeProjectId}`} />}
       {activeView === "memory" && <details open={semanticOpen} onToggle={event => setSemanticOpen(event.currentTarget.open)}><summary>Busca por significado — embeddings locais opcionais</summary>{semanticOpen && <SemanticMemory key={activeProjectId} contextLocked={!!contextProposal || confirmedContextId !== null} onResults={entries => { setMemoryEntries(entries); setSelectedMemory(new Set()); setContextProposal(null); setNotice("Resultados disponíveis na seleção de contexto. Selecione até oito e revise antes de confirmar."); }} />}</details>}
       {activeView === "health" && <div key={activeProjectId}><AppleHealth /><Workouts /></div>}
 
