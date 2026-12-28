@@ -120,7 +120,7 @@ Riscos e salvaguardas:
 | Vazamento do arquivo | Local, 0600, fora do backup, sem áudio. | Médio: o vetor não é criptografado e serve para comparar com outra gravação. |
 | Perda do cadastro ao restaurar um backup | Aceita de propósito, para o vetor não viajar em cópias. | Baixo: basta cadastrar de novo. |
 | Cadastro sem querer ou por outra pessoa | Consentimento marcado, três amostras coerentes entre si e confirmação de uso único. | Baixo. |
-| Termos dos dados de treino do modelo | Licença e origem mostradas ao usuário antes do download, que só ocorre com autorização dele. | **Aberto:** os termos do VoxCeleb não constam no cartão do modelo. |
+| Termos dos dados de treino do modelo | Licença e origem mostradas ao usuário antes do download, que só ocorre com autorização dele. | **Decidido:** o dono aceitou os termos do VoxCeleb em 28/12/2026 (ver «Decisão do dono sobre os termos do VoxCeleb»). Os termos não constam no cartão do modelo. |
 
 Decisão: **prosseguir sob condições**, só com o código de armazenamento e comparação (este estado). Os passos
 seguintes só entram se estas condições, verificáveis, forem cumpridas e testadas:
@@ -149,7 +149,7 @@ O dono escolheu a variante **LM** (fine-tuning com margem grande). Montada com a
 | Arquivo | `voxceleb_resnet34_LM.onnx`, 26.530.309 bytes |
 | SHA-256 | `7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068` (conferido em um download real, ver abaixo) |
 | Licença | CC-BY-4.0: exige **citar a fonte** (modelo oficial do projeto [Wespeaker](https://github.com/wenet-e2e/wespeaker), ResNet34 r-vector, treinado no VoxCeleb2 Dev, 5994 falantes) |
-| Dados de treino | VoxCeleb2, cujos termos próprios não aparecem no cartão: **decisão do dono ainda pendente** |
+| Dados de treino | VoxCeleb2, cujos termos próprios não aparecem no cartão: **o dono os aceitou em 28/12/2026** |
 | Entrada e saída | `feats` `[B, T, 80]` (características de filtro Mel de 80 bandas, float) e `embs` `[B, 256]` (vetor de 256 números) |
 | Uso previsto | comparar a voz do dono com o cadastro, sob pedido |
 | Usos não adequados | autenticar, liberar ação, filtrar quem fala |
@@ -171,7 +171,7 @@ verificação funciona: nenhuma voz real foi usada e o cálculo das característ
 1. **Download do modelo, feito no catálogo:** o ativo `owner_voice_model` está em `voice_download.py`, com
    endereço, revisão, tamanho e SHA-256 fixos, e aparece no Instalador de modelos como "só baixa e confere".
    O download só começa quando o usuário confirma no painel (Windows x64, como os outros). Nada o usa ainda.
-   Falta decidir os termos do VoxCeleb.
+   Os termos do VoxCeleb foram aceitos pelo dono em 28/12/2026.
 2. **Feito no núcleo:** calcular o vetor a partir do áudio no worker local, com testes que não dependem do
    modelo real. Falta chamá-lo (PR 4).
 3. **Rota, proxy tipado no Rust e tela, feitos (PR 4a e 4b).** Cadastro de três frases, verificação
@@ -188,3 +188,16 @@ sintéticos de 3 a 4 s: mesmo formato e diferença máxima de 0,0003 em valores 
 só roda quando o pacote existe e **não** roda na CI. O modelo real só foi carregado uma vez, no PR
 anterior, com ruído sintético; este PR não o baixou de novo. Nenhum microfone, voz real, Windows ou GUI
 foi usado. A qualidade da verificação em português do Brasil é desconhecida.
+
+## Decisão do dono sobre os termos do VoxCeleb
+
+- **Decisão:** em 28/12/2026 o dono do Jarvis 3.0 decidiu **aceitar** os termos de uso dos dados de
+  treino do modelo (VoxCeleb2). Isso fecha o item que estava aberto na tabela de riscos.
+- **O que este registro não afirma:** não diz que os termos foram lidos, conferidos ou interpretados por
+  quem escreveu o código nem pelo dono, e não é parecer jurídico. A página oficial dos termos não foi
+  aberta nesta entrega. O registro é só a decisão do dono.
+- **Terceiros:** quem publicar, vender ou redistribuir o Jarvis, ou usar o modelo por conta própria,
+  precisa conferir os termos do VoxCeleb e a licença CC-BY-4.0 do modelo por conta própria. O `NOTICE`
+  mantém esse aviso. O aceite do dono não vale por eles.
+- **Efeito no código:** nenhum. O modelo continua não vindo no repositório, o download só ocorre quando o
+  usuário confirma no painel, e a verificação de voz continua só sob pedido.
