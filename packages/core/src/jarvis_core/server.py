@@ -15,6 +15,8 @@ from .local_api import LocalApiServer
 from .notes import LocalNoteExecutor
 from .knowledge_graph import KnowledgeGraph
 from .browser_forms import BrowserForms
+from .gmail_draft import GmailDraftStore
+from .gmail_draft_account import GmailDraftAccount
 from .owner_voice import OwnerVoice
 from .runtime import CoreRuntime
 from .settings import Settings
@@ -217,6 +219,8 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     owner_voice = OwnerVoice(settings.data_dir)
     capabilities.publish(CapabilityStatus("owner_voice", CapabilityState.READY, "Voz do dono local e opcional: nada é cadastrado sem consentimento e confirmação; compara só quando você pede e não libera nenhuma ação."))
     runtime.register_executor("owner_voice", owner_voice)
+    gmail_draft = GmailDraftAccount(workspace, capabilities, lambda token_source: GmailDraftStore(token_source=token_source))
+    runtime.register_executor("gmail_draft", gmail_draft)
     app_update = AppUpdate(settings.data_dir)
     capabilities.publish(CapabilityStatus("app_update", CapabilityState.READY, "Atualização: nada é baixado; um instalador assinado e conferido só inicia com revisão e confirmação."))
     runtime.register_executor("app_update", app_update)
@@ -348,6 +352,7 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         learning=learning,
         face_identity=face_identity,
         owner_voice=owner_voice,
+        gmail_draft=gmail_draft,
         window_capture=WindowCapture(),
         app_update=app_update,
         legacy_import=legacy_import,

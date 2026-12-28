@@ -206,7 +206,7 @@ class CalendarVault:
 
 
 class OAuthCallback:
-    def __init__(self, provider, config):
+    def __init__(self, provider, config, *, scope=None, message=None):
         if provider not in PROVIDERS:
             raise ValueError("Provedor inválido.")
         self.state, self.verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
@@ -251,7 +251,7 @@ class OAuthCallback:
                 self.send_header("Content-Security-Policy", "default-src 'none'")
                 self.end_headers()
                 self.wfile.write(
-                    "Retorne ao Jarvis. Nenhum evento foi alterado por este login.".encode()
+                    (message or "Retorne ao Jarvis. Nenhum evento foi alterado por este login.").encode()
                 )
 
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
@@ -268,7 +268,7 @@ class OAuthCallback:
             "client_id": config["client_id"],
             "redirect_uri": self.redirect_uri,
             "response_type": "code",
-            "scope": scopes(provider, config["writable"]),
+            "scope": scope or scopes(provider, config["writable"]),
             "state": self.state,
             "code_challenge": challenge,
             "code_challenge_method": "S256",

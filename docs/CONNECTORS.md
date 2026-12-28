@@ -33,11 +33,11 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
   exige IMAPS porta `993` validada pela guarda SSRF (`ssrf_guard`). E-mails MIME passam por
   `secret_scanner` e `prompt_injection` antes de gravar no `ConnectorSyncEngine`.
 
-### Rascunho no Gmail (`gmail_draft`) — núcleo, ainda sem conexão
+### Rascunho no Gmail (`gmail_draft`) — núcleo e conexão; a tela vem em seguida
 
-- **Estado:** parcial. Existe o executor (`packages/core/src/jarvis_core/gmail_draft.py`, capacidade
-  `gmail_draft`, nível 3: sempre confirma), mas **nada o liga ainda**: não há rota, tela, Rust nem
-  conta conectada. Sem conexão, confirmar devolve `failed` com `execution_skipped` e nada sai do computador.
+- **Estado:** o núcleo está completo: executor (`gmail_draft.py`), conexão da conta
+  (`gmail_draft_account.py`) e rotas revisadas `/v1/gmail_draft/*`. **Ainda não há tela nem comando Rust**
+  (próximo PR); nenhuma conta é conectada por padrão e nada sobe sem o usuário clicar em Conectar.
 - **O que faz:** uma escrita revisada de uso único que cria **um rascunho** na pasta Rascunhos
   (`drafts.create`) e relê o rascunho (`drafts.get`) para só então declarar `confirmed`. Queda, tempo
   esgotado ou resposta que não confere vira `uncertain`, sem nova tentativa; recusa 4xx vira `failed`.
@@ -47,11 +47,32 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
 - **Limites:** 1 a 5 destinatários com endereço simples, assunto de uma linha (até 200), texto até 20.000
   caracteres, sem caracteres de controle (barra injeção de cabeçalho). Segredos detectados pelo
   `secret_scanner` recusam o rascunho (só o tipo é dito, nunca o valor). Até 3 revisões pendentes, 5 min.
-- **Permissão que falta (decisão do usuário):** o Google só cria rascunho com `gmail.compose`, escopo que
-  **também permite enviar**. Hoje `validate_gmail_scopes` recusa esse escopo e o leitor continua
-  `gmail.readonly`; nenhuma conexão com `gmail.compose` existe. Pedir esse consentimento é uma decisão
-  separada do usuário e exige o fluxo OAuth próprio (cofre, revisão do que sai, revogação).
-- **Persistência:** nenhuma; as revisões ficam só em RAM.
+- **Conexão (decisão do usuário, só no clique em Conectar):** o Google só cria rascunho com `gmail.compose`,
+  escopo que **também permite enviar** (o Google o descreve como «gerenciar rascunhos e enviar e-mails»).
+  O Jarvis só pede esse escopo quando o usuário aciona `POST /v1/gmail_draft/connect` informando o **próprio
+  Client ID de app Desktop** do Google Cloud (e o segredo, se houver). Nenhum Client ID acompanha o projeto.
+  - OAuth no navegador do sistema, com PKCE e retorno em `127.0.0.1`; só o escopo `gmail.compose` é pedido.
+    Se o Google conceder também `gmail.send`, `gmail.modify`, `gmail.readonly`, `gmail.insert` ou
+    `mail.google.com`, a conexão é **recusada** e a autorização é revogada.
+  - O token fica só no **cofre do sistema** (mesmo `CalendarVault`, serviço `Jarvis3.GmailDraft.*`,
+    separado dos calendários) e na RAM; nunca em arquivo, log, auditoria ou resposta. Sem cofre disponível,
+    o login nem abre. As respostas do Google nunca são repassadas ao usuário.
+  - **Cancelar a qualquer momento é seguro:** se o login é cancelado (ou o serviço fecha) depois que o
+    Google já concedeu o acesso, inclusive na hora de gravar no cofre, o Jarvis **revoga** a autorização,
+    apaga o que tenha chegado ao cofre e só então diz «nada ficou guardado». Se a revogação ou a remoção do
+    cofre falhar, a mensagem diz exatamente o que sobrou (myaccount.google.com/permissions ou
+    «Desconectar a conta»), sem afirmar que nada foi guardado.
+  - `restore` recarrega a conexão do cofre sem abrir o navegador; `cancel` interrompe o login;
+    `disconnect` apaga o cofre e tenta **revogar** no Google (se não conseguir, a mensagem indica
+    myaccount.google.com/permissions). Trocar de projeto ou restaurar um backup solta a sessão da RAM.
+  - Só `https://oauth2.googleapis.com/token` e `/revoke` são chamados para a conta, sem redirecionamento.
+    O acesso expira em ~1 h e é renovado sozinho; se a autorização foi revogada, a sessão cai e pede nova conexão.
+- **Rotas (todas exigem o token do core, que a interface nunca vê):** `GET /v1/gmail_draft` (estado),
+  `POST /v1/gmail_draft/{connect,auth-url,cancel,restore,disconnect,preview,proposals,discard}`. Confirmar um
+  rascunho usa o fluxo comum de aprovação (nível 3: sempre pede o clique; a política de autonomia não o libera).
+- **Não validado de verdade:** o login real no Google e o cofre real (só dublês nos testes); isso depende de
+  o Diego criar o Client ID e testar no Windows.
+- **Persistência:** nenhuma em arquivo; as revisões ficam só em RAM e o token só no cofre do sistema.
 
 ## 19.3 E-mail do Outlook / Microsoft 365 somente leitura (`outlook_mail_connector`)
 
