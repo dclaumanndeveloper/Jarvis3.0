@@ -1,0 +1,33 @@
+Jarvis 3.0
+Copyright 2026 dclaumanndeveloper and the Jarvis 3.0 contributors.
+
+Licensed under the Apache License, Version 2.0 (see the LICENSE file).
+
+Third-party notices
+-------------------
+
+OpenUltron (https://github.com/codeWithNitish01/OpenUltron)
+Copyright 2026 Nitish. Apache License 2.0.
+Parts of the interface derive from OpenUltron: apps/desktop/src/neuralOrb.ts and
+apps/desktop/src/orbStates.ts (WebGL2 neural orb and its state tables, with
+imports and file layout adapted), and the dark palette in
+apps/desktop/src/theme.css (inspired by it). Each derived file keeps its own
+notice. See docs/UI_THEME.md for the changes.
+
+OpenJarvis (https://github.com/open-jarvis/OpenJarvis)
+Copyright The OpenJarvis Authors and contributors. Apache License 2.0.
+OpenUltron is itself a derivative work of OpenJarvis, developed at Hazy Research
+and the Scaling Intelligence Lab, Stanford University. Jarvis 3.0 is an
+independent project and is not affiliated with or endorsed by the OpenUltron or
+OpenJarvis authors or by Stanford University. Only the files listed above were
+taken from OpenUltron; its humanoid imagery, three.js scenes and other assets
+are not part of this repository.
+
+WeSpeaker ResNet34-LM speaker model
+(https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM)
+By the WeSpeaker authors (https://github.com/wenet-e2e/wespeaker). Creative
+Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/).
+It is not distributed with this repository: the optional owner-voice feature
+downloads it only when the user clicks to install it, from a pinned revision
+with a fixed SHA-256, and uses it unmodified. The model was trained on
+VoxCeleb; check the VoxCeleb terms before relying on it (docs/OWNER_VOICE.md).

@@ -194,7 +194,13 @@ ao serviço Ollama; sua instalação e inicialização continuam sendo externas.
 
 VAD Silero ONNX opcional (sem PyTorch) filtra silêncio antes do Whisper;
 o [Jarvis Wake v1 experimental](docs/WAKE_TRAINING.md) tem treinador próprio
-e análise manual de WAV, sem habilitar microfone ou escuta contínua.
+e análise manual de WAV, sem habilitar microfone ou escuta contínua. O modelo
+de wake word é **opcional e não vem no repositório** (a pasta `models/` é
+ignorada pelo Git): treine um ou informe o caminho do seu `model.json`.
+Opcionalmente, a [voz do dono](docs/OWNER_VOICE.md) (Sistema → Voz → "Voz do dono")
+verifica sob pedido, e só com consentimento, se uma gravação parece a sua voz:
+estimativa local, sem filtrar a escuta contínua, sem liberar ações e com o limite
+ainda não calibrado; o modelo (WeSpeaker, CC-BY-4.0) só é baixado quando você clica.
 veja [configuração, limites e atualização de segurança do Whisper](docs/VOICE_SETTINGS.md).
 Configure uma vez em **Sistema → Voz local · Whisper.cpp e Piper**, valide os
 arquivos e clique em **Salvar e aplicar**. Os caminhos ficam persistidos para
@@ -235,7 +241,7 @@ documento novo apareça nesta lista.
 - [Rotinas de comandos, regras por evento, histórico de execução e desfazer nos painéis (Fase 8)](docs/ROUTINES_AND_HISTORY.md)
 - [Observabilidade: latência por etapa do turno, disjuntores e registro próprio (Fase 9)](docs/OBSERVABILITY.md)
 - [Visão avançada: contínua com limite de tempo, gestos, janela ativa e rosto local por consentimento (Fase 10)](docs/ADVANCED_VISION.md)
-- [Voz do dono: verificação local por consentimento, só armazenamento e comparação (parcial)](docs/OWNER_VOICE.md)
+- [Voz do dono: verificação local, sob pedido e por consentimento (cadastro, verificação e apagar)](docs/OWNER_VOICE.md)
 - [Cognição como indicadores: índice de integração, estado operacional e reflexões por regra (Fase 11)](docs/SELF_REPORT.md#indicadores-de-cognição-como-heurística-de-uso-fase-11)
 - [Janelas múltiplas e várias telas, atualização assinada e instalador de modelos (Fase 12)](docs/APP_UPDATES_AND_WINDOWS.md); sandbox de plugins em [Plugins](docs/PLUGINS.md)
 - [Importar do Jarvis 2.0 (Fase 13a)](docs/LEGACY_IMPORT.md) e [senha e troca de perfil em execução (Fase 13b)](docs/PROFILES.md#senha)
@@ -299,3 +305,13 @@ documento novo apareça nesta lista.
 - [Jarvis Wake v1 — treinamento próprio experimental](docs/WAKE_TRAINING.md)
 - [Pesquisa web com fontes — primeira etapa](docs/WEB_RESEARCH.md)
 - [Treinos locais JSON/CSV](docs/WORKOUTS.md)
+
+## Licença
+
+Distribuído sob a [Apache License 2.0](LICENSE). O [NOTICE](NOTICE) mantém os
+avisos de terceiros: partes da interface (orb neural, tabelas de estado e a
+paleta escura) derivam do [OpenUltron](https://github.com/codeWithNitish01/OpenUltron)
+(Apache-2.0, © 2026 Nitish), que por sua vez deriva do
+[OpenJarvis](https://github.com/open-jarvis/OpenJarvis). O modelo de voz opcional
+(WeSpeaker, CC-BY-4.0) não é distribuído aqui. Modelos, bancos locais e
+credenciais ficam fora do Git (`.gitignore`).
