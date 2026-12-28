@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const base = { version: 1, name: 'Jarvis', tone: 'neutro', traits: { curioso: 70, preciso: 80, protetor: 75, eficiente: 80, 'empático': 65, 'crítico': 50 }, values: ['Ser honesto.'], limits: ['Não finjo sentimentos.'], about: '' };
 const status = {
@@ -33,9 +33,8 @@ test.beforeEach(async ({ page }) => {
 
 test('editing the identity only reviews it; nothing is written before a confirmation', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /Sistema/ }).first().click();
+  await goTo(page, 'Sistema');
   await page.getByText('Identidade do Jarvis — nome, tom, valores e limites').click();
   await page.getByLabel('Nome', { exact: true }).fill('Ana');
   await page.getByLabel('Tom').selectOption('direto');

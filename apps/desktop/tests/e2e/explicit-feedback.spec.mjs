@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures.mjs";
+import { test, expect, goTo } from "./fixtures.mjs";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -62,8 +62,7 @@ test.beforeEach(async ({ page }) => {
 
 test("records explicit thumbs up and thumbs down feedback without altering conversation text", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Abrir navegação" }).click();
-  await page.getByRole("button", { name: /Conversa/ }).click();
+  await goTo(page, 'Conversa');
   await expect(page.locator(".conversation").getByText("Resposta local pronta.")).toBeVisible();
 
   const upButton = page.getByRole("button", { name: /Útil/ });

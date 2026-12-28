@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const report = {
   window: { days: 30, confirmed_events: 12, zone: 'America/Sao_Paulo' }, enough_data: true, how: 'Calculado agora, só nomes de ação.',
@@ -26,8 +26,7 @@ test.beforeEach(async ({ page }) => {
 
 test('patterns are computed only when asked, with the chosen period and the local time zone', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
-  await page.getByRole('button', { name: 'Visão geral Hoje' }).click();
+  await goTo(page, 'Visão geral');
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.getByText('Padrões do seu histórico').click();
   expect(await page.evaluate(() => window.calls.filter(c => c.command === 'usage_insights').length)).toBe(0);

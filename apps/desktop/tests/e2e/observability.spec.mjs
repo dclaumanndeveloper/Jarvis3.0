@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const report = {
   stages: {
@@ -43,8 +43,7 @@ test.beforeEach(async ({ page }) => {
 
 test('observability is read only when asked and shows stages, breakers and the own log by code', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
-  await page.getByRole('button', { name: 'Visão geral Hoje' }).click();
+  await goTo(page, 'Visão geral');
   await expect(page.getByText('Core local conectado.')).toBeVisible();
   await page.getByText('Observabilidade do Jarvis').click();
   expect(await page.evaluate(() => window.calls.filter(c => c.command === 'observability').length)).toBe(0);

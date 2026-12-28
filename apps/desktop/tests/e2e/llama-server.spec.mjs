@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const GIB = 2 ** 30;
 const base = {
@@ -38,9 +38,8 @@ function install(page, status) {
 
 async function open(page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /Sistema/ }).first().click();
+  await goTo(page, 'Sistema');
   await page.getByText('Servidor llama.cpp local — iniciar e parar o llama-server').click();
 }
 const effects = page => page.evaluate(() => window.calls.filter(c => c.command === 'llama_server' && !['read', 'preview'].includes(c.args.action)).length);

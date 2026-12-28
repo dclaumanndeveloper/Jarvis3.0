@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const event = (id, rsvp) => ({ id, title: `Evento ${id}`, body: 'Texto externo', location: '', start: '2030-01-01T09:00:00Z', end: '2030-01-01T10:00:00Z', etag: '"v1"', editable: false, reason: 'Somente evento simples.', rsvp });
 const status = {
@@ -39,9 +39,8 @@ function install(page) {
 
 async function open(page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /Tarefas/ }).first().click();
+  await goTo(page, 'Tarefas');
   await page.getByText('Calendários externos — Google Calendar e Outlook').click();
 }
 const effects = page => page.evaluate(() => window.calls.filter(c => c.command === 'external_calendars' && !['read', 'preview', 'discard'].includes(c.args.action)).length);

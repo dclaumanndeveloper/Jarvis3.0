@@ -93,7 +93,6 @@ async function wavFromBlob(blob: Blob): Promise<number[]> {
 
 export function App() {
   const [activeView, setActiveView] = useState<View>(PANEL ?? "conversation");
-  const [navigationOpen, setNavigationOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [providerBusy, setProviderBusy] = useState(false);
   const [researchArea, setResearchArea] = useState<"sources" | "monitors">("sources");
@@ -570,7 +569,7 @@ export function App() {
   ];
 
   return (
-    <main className={PANEL ? "app-shell panel-mode" : `app-shell ${navigationOpen ? "navigation-open" : "navigation-closed"} ${activeView === "conversation" ? "assistant-view" : ""}${activeView === "conversation" && (historyOpen || command) ? " history-open" : ""}`}>
+    <main className={PANEL ? "app-shell panel-mode" : `app-shell navigation-closed ${activeView === "conversation" ? "assistant-view" : ""}${activeView === "conversation" && (historyOpen || command) ? " history-open" : ""}`}>
       {!PANEL && <WindowControls />}
       {!PANEL && <TimerCountdown />}
       {!PANEL && activeView === "conversation" && <button className="quiet-button voice-gear" type="button" aria-haspopup="dialog" aria-label="Voz do Jarvis" onClick={() => setVoiceModalOpen(true)}>⚙ Voz</button>}
@@ -578,12 +577,6 @@ export function App() {
       {!PANEL && activeView === "conversation" && <button className="quiet-button history-toggle" type="button" aria-expanded={historyOpen || !!command} aria-label={historyOpen ? "Fechar histórico" : "Abrir histórico"} onClick={() => setHistoryOpen(open => { try { localStorage.setItem("jarvis.history", open ? "closed" : "open"); } catch { /* ignore */ } return !open; })}>Histórico</button>}
       {!PANEL && <button className="quiet-button palette-toggle" type="button" aria-haspopup="dialog" aria-label="Ir para uma tela" title="Ir para… (Ctrl+K)" onClick={() => setPaletteOpen(true)}>Ir para…</button>}
       {paletteOpen && <CommandPalette items={navigation} disabled={providerBusy} onSelect={id => setActiveView(id as View)} onClose={() => setPaletteOpen(false)} />}
-      {!PANEL && <button className="quiet-button navigation-toggle" type="button" aria-expanded={navigationOpen} aria-label={navigationOpen ? "Fechar navegação" : "Abrir navegação"} onClick={() => setNavigationOpen(!navigationOpen)}>☰</button>}
-      {!PANEL && <aside className="sidebar" aria-label="Navegação principal">
-        <div className="brand"><span className="brand-mark">J</span><span><strong>JARVIS</strong><small>3.0 LOCAL</small></span></div>
-        <nav>{navigation.map((item) => <button key={item.id} type="button" disabled={providerBusy} className={activeView === item.id ? "nav-item active" : "nav-item"} onClick={() => setActiveView(item.id)}><span>{item.label}</span><small>{item.hint}</small></button>)}</nav>
-        <div className="sidebar-status"><span className="status-dot" />Core local<br /><small>{notice.includes("conectado") ? "Disponível" : "Verificando"}</small></div>
-      </aside>}
       <div className="workspace">
         <header className="topbar"><div><p className="eyebrow">PROJETO ATUAL · {projects.find((project) => project.id === activeProjectId)?.name ?? "CARREGANDO"}</p><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div><div className="topbar-actions">{!PANEL && <AutonomyStop />}<select aria-label="Projeto ativo" value={activeProjectId} onChange={(event) => void onActivateProject(event.target.value)} disabled={switchingProject || providerBusy || busy || projects.length === 0}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}<option value="__create">+ Criar projeto…</option></select><button type="button" className="quiet-button" disabled={providerBusy} onClick={() => void refresh()}>↻ Atualizar</button></div></header>
         <p className="notice" role="status">{notice}</p>

@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 function install(page) {
   return page.addInitScript(() => {
@@ -77,8 +77,7 @@ function install(page) {
 test('multi-step reviewed agent plan stays visible and pending until confirmed per step', async ({ page }) => {
   await install(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
-  await page.getByRole('button', { name: /Tarefas/ }).click();
+  await goTo(page, 'Tarefas');
   await page.getByText('Agentes revisados de vários passos — plano visível, teto e confirmação por passo').click();
 
   await page.getByLabel('Título da sessão').fill('Plano teste');

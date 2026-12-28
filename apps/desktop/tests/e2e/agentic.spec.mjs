@@ -37,12 +37,13 @@ test('startup with the voice paused loads the project without requesting effects
   await page.goto('/');
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Conversa', exact: true, level: 1 })).toBeVisible();
-  const navigation = page.getByRole('button', { name: 'Abrir navegação' });
-  await expect(navigation).toHaveAttribute('aria-expanded', 'false');
-  await navigation.click();
-  await expect(page.getByRole('button', { name: 'Visão geral Hoje' })).toBeVisible();
-  await page.getByRole('button', { name: 'Fechar navegação' }).click();
-  await expect(page.getByRole('button', { name: 'Abrir navegação' })).toHaveAttribute('aria-expanded', 'false');
+  // There is no hamburger menu: the palette is the way to every screen, and it only opens on request.
+  await expect(page.getByRole('button', { name: 'Abrir navegação' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Ir para' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Ir para uma tela' }).click();
+  await expect(page.getByRole('dialog', { name: 'Ir para' }).getByRole('option', { name: /Visão geral/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Ir para' })).toHaveCount(0);
   expect(await page.evaluate(() => window.calls.some(c => /confirm|transcribe|submit|capture/.test(c.command)))).toBe(false);
   expect(await page.evaluate(() => window.microphoneRequests)).toBe(0);
 });

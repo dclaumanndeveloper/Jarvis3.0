@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const report = {
   window: { days: 30, confirmed_events: 9, zone: 'UTC' }, statement: 'Sou um programa. Não tenho experiências, sentimentos nem consciência.',
@@ -28,8 +28,7 @@ test.beforeEach(async ({ page }) => {
 
 test('the self report is computed only when asked and shows its arithmetic and its disclaimers', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
-  await page.getByRole('button', { name: 'Visão geral Hoje' }).click();
+  await goTo(page, 'Visão geral');
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   await page.getByText('Estado e autoconhecimento do Jarvis').click();
   expect(await page.evaluate(() => window.calls.filter(c => c.command === 'self_report').length)).toBe(0);

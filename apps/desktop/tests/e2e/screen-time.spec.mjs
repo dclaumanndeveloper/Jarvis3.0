@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const base = {
   supported: true, running: false, message: '', problem: '', started_at: null, today: [], today_total: 0, days: [],
@@ -32,9 +32,8 @@ function install(page, status) {
 
 async function open(page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /Sistema/ }).first().click();
+  await goTo(page, 'Sistema');
   await page.getByText('Tempo de tela — programas em foco por dia').click();
 }
 const effects = page => page.evaluate(() => window.calls.filter(c => c.command === 'screen_time' && !['read', 'preview'].includes(c.args.action)).length);

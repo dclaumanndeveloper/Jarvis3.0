@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const status = {
   results: [], busy: false, folder: '/p/plugins', drafts_folder: '/p/plugin_drafts', drafts: [], plugins: [], ignored_files: 0,
@@ -29,9 +29,8 @@ test.beforeEach(async ({ page }) => {
 
 test('a draft is only reviewed from the form; nothing is created before a confirmation', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /Sistema/ }).first().click();
+  await goTo(page, 'Sistema');
   await page.getByText('Plugins — código de terceiros aprovado por arquivo').click();
   await page.getByText('Criar rascunho de plugin').click();
   await page.getByLabel('Nome do arquivo (sem .py)').fill('clima');

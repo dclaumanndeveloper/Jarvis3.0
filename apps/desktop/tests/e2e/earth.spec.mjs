@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const now = Date.now() / 1000;
 const contact = (layer, id, label, lat, lon, detail) => ({ id, layer, label, lat, lon, observed_at: now - 30, detail, source: 'Synthetic' });
@@ -32,10 +32,9 @@ test.beforeEach(async ({ page }) => {
 
 test('the globe draws, selection works and nothing is requested without a review', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.calls.filter(c => c.command === 'geo').length)).toBe(0);
-  await page.getByRole('button', { name: /Olho de Deus/ }).click();
+  await goTo(page, 'Olho de Deus');
   await expect(page.getByRole('heading', { name: 'Olho de Deus — dados públicos, só sob revisão' })).toBeVisible();
   const globe = page.getByRole('img', { name: /Globo: 2 de 2 contato\(s\) visíveis/ });
   await expect(globe).toBeVisible();
@@ -76,8 +75,7 @@ test('reviewing is the only way to ask for a refresh and shows what leaves the c
     };
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
-  await page.getByRole('button', { name: /Olho de Deus/ }).click();
+  await goTo(page, 'Olho de Deus');
   await page.getByLabel(/Voos/).check();
   await page.getByRole('button', { name: 'Revisar consulta' }).click();
   await expect(page.getByText('https://api.adsb.lol/v2/point/-15.80000/-47.90000/250')).toBeVisible();
@@ -89,8 +87,7 @@ test('reviewing is the only way to ask for a refresh and shows what leaves the c
 
 test('the center can be chosen from a city list or by clicking the globe, with no network action', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
-  await page.getByRole('button', { name: /Olho de Deus/ }).click();
+  await goTo(page, 'Olho de Deus');
   await page.getByLabel(/Voos/).check();
   await page.getByLabel('Cidade').selectOption('Helsinque');
   await expect(page.getByLabel('Latitude')).toHaveValue('60.17');
@@ -108,8 +105,7 @@ test('the center can be chosen from a city list or by clicking the globe, with n
 
 test('zoom, hidden layers, filter and order only change the view, never ask the network', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
-  await page.getByRole('button', { name: /Olho de Deus/ }).click();
+  await goTo(page, 'Olho de Deus');
   const globe = page.getByRole('img', { name: /Globo/ });
   await expect(globe).toHaveAttribute('aria-label', /de 2 contato/);
   await page.getByRole('checkbox', { name: 'Terremotos' }).last().uncheck();

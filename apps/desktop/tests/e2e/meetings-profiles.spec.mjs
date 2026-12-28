@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const cloudId = 'b'.repeat(32);
 const meetingId = 'a'.repeat(32);
@@ -61,9 +61,8 @@ function install(page) {
 test('meetings never auto-select cloud and require egress alert plus exact transcript review', async ({ page }) => {
   await install(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.locator('nav').getByRole('button', { name: /Reuniões/ }).click();
+  await goTo(page, 'Reuniões');
 
   await page.getByLabel('Reunião salva').selectOption(meetingId);
   const profileSelect = page.getByLabel('Modelo para ata e sugestões');

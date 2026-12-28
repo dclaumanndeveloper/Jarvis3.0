@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const cloudId = 'b'.repeat(32);
 
@@ -90,9 +90,8 @@ function install(page) {
 test('cloud profile is never auto-selected in research and shows egress alert plus exact source text before send', async ({ page }) => {
   await install(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.locator('nav').getByRole('button', { name: /Pesquisa/ }).click();
+  await goTo(page, 'Pesquisa');
 
   const select = page.getByLabel('Modelo da síntese');
   await expect(select).toHaveValue('');

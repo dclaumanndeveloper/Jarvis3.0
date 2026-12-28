@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -24,8 +24,7 @@ test.beforeEach(async ({ page }) => {
 
 test('advanced vision opens nothing on its own and face removal needs a reviewed confirmation', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
-  await page.getByRole('button', { name: 'Visão Imagem revisada, análise local' }).click();
+  await goTo(page, 'Visão imagem');
   await expect(page.getByText('Visão contínua (opcional, com limite de tempo)')).toBeVisible();
   await expect(page.locator('.capture-indicator')).toHaveCount(0);
   await expect(page.getByText('Diego')).toBeVisible();
