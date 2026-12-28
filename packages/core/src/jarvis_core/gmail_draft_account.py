@@ -1,15 +1,16 @@
 """Conexão da conta Gmail para criar rascunhos: OAuth no navegador, cofre do sistema e revogação.
 
 Só o executor ``gmail_draft`` (``gmail_draft.py``) usa a conexão, e ele só cria rascunho. O escopo
-``gmail.compose`` é pedido **somente** quando o usuário clica em Conectar na tela e informa o próprio
-Client ID de app Desktop do Google Cloud; nada é pedido ao iniciar, nenhuma conta é conectada por padrão
-e nenhum Client ID acompanha o projeto.
+``gmail.compose`` é pedido **somente** quando o usuário clica em Conectar na tela e informa o
+próprio Client ID de app Desktop do Google Cloud; nada é pedido ao iniciar, nenhuma conta é
+conectada por padrão e nenhum Client ID acompanha o projeto.
 
 - O navegador do sistema abre a tela de consentimento do Google (PKCE, retorno em ``127.0.0.1``).
-- O token fica só no cofre do sistema (``CalendarVault`` com outro serviço) e na RAM; nunca em arquivo,
-  log, auditoria ou resposta da API. As respostas do Google nunca são repassadas ao usuário.
+- O token fica só no cofre do sistema (``CalendarVault`` com outro serviço) e na RAM; nunca em
+  arquivo, log, auditoria ou resposta da API. As respostas do Google nunca são repassadas.
 - Só a URL de token e a de revogação do Google são chamadas, sem redirecionamento.
-- Desconectar apaga o cofre e tenta revogar a autorização no Google; se não conseguir, diz onde revogar.
+- Desconectar apaga o cofre e tenta revogar a autorização no Google; se não conseguir, diz onde
+  revogar.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 CLIENT_ID = re.compile(r"[0-9A-Za-z._-]{6,150}\.apps\.googleusercontent\.com")
 CLIENT_SECRET = re.compile(r"[0-9A-Za-z._~-]{0,200}")
-# Escopos do Gmail que ampliariam o poder além de rascunhos: a conexão é recusada se o Google os conceder.
+# Escopos do Gmail que ampliariam o poder além de rascunhos: a conexão é recusada se concedidos.
 FORBIDDEN_SCOPES = (
     "https://mail.google.com/",
     "https://www.googleapis.com/auth/gmail.send",
@@ -42,18 +43,21 @@ FORBIDDEN_SCOPES = (
 )
 CALLBACK_TEXT = "Retorne ao Jarvis. Nenhum e-mail foi enviado por este login."
 CONNECT_NOTE = (
-    "Ao conectar, o Google mostra a permissão «gmail.compose». Ela serve para criar rascunhos, mas o "
+    "Ao conectar, o Google mostra a permissão «gmail.compose». Ela serve para criar rascunhos, "
+    "mas o "
     "Google a descreve como «gerenciar rascunhos e enviar e-mails»: o Jarvis só chama a criação de "
     "rascunho e nunca o envio, e cada rascunho ainda pede a sua confirmação."
 )
 
 
 class GmailVault(CalendarVault):
-    """Mesmo cofre protegido dos calendários, em outro serviço: as duas conexões nunca se misturam."""
+    """Mesmo cofre dos calendários, em outro serviço: as conexões nunca se misturam."""
 
     def __init__(self, workspace):
         super().__init__(workspace)
-        self.service = "Jarvis3.GmailDraft." + hashlib.sha256(str(workspace.resolve()).encode()).hexdigest()
+        self.service = (
+            "Jarvis3.GmailDraft." + hashlib.sha256(str(workspace.resolve()).encode()).hexdigest()
+        )
 
 
 def post_form(url, fields):
@@ -95,7 +99,7 @@ def validate_client(value):
 
 
 class GmailDraftAccount:
-    """Executor ``gmail_draft`` com conta: o mesmo contrato do ``GmailDraftStore``, mais a conexão."""
+    """Executor ``gmail_draft`` com conta: contrato do ``GmailDraftStore`` mais a conexão."""
 
     capability = "gmail_draft"
 
@@ -174,17 +178,25 @@ class GmailDraftAccount:
                     "grant_type": "refresh_token",
                     "refresh_token": session["refresh_token"],
                     "client_id": session["client_id"],
-                    **({"client_secret": session["client_secret"]} if session["client_secret"] else {}),
+                    **(
+                        {"client_secret": session["client_secret"]}
+                        if session["client_secret"]
+                        else {}
+                    ),
                 },
             )
         except Exception:  # noqa: BLE001 - queda de rede: nada é criado, o usuário tenta de novo
-            raise ValueError("Não foi possível renovar o acesso ao Gmail agora. Nada foi criado.") from None
+            raise ValueError(
+                "Não foi possível renovar o acesso ao Gmail agora. Nada foi criado."
+            ) from None
         access = _bounded(reply.get("access_token") if isinstance(reply, dict) else None, 8192)
         lifetime = reply.get("expires_in") if isinstance(reply, dict) else None
         if status in (400, 401):
             self._session = None
             self.publish()
-            raise ValueError("A autorização do Gmail expirou ou foi revogada. Conecte a conta de novo.")
+            raise ValueError(
+                "A autorização do Gmail expirou ou foi revogada. Conecte a conta de novo."
+            )
         if status != 200 or not access or type(lifetime) is not int or not 60 <= lifetime <= 86400:
             raise ValueError("Não foi possível renovar o acesso ao Gmail agora. Nada foi criado.")
         self._session = {**session, "access_token": access, "expires_at": self._clock() + lifetime}
@@ -213,7 +225,9 @@ class GmailDraftAccount:
         try:
             self._vault.backend()  # o cofre do sistema precisa existir antes de abrir o navegador
             config = {"client_id": client_id, "writable": True}
-            callback = self._oauth_factory(PROVIDER, config, scope=DRAFT_SCOPE, message=CALLBACK_TEXT)
+            callback = self._oauth_factory(
+                PROVIDER, config, scope=DRAFT_SCOPE, message=CALLBACK_TEXT
+            )
             with self._lock:
                 self._auth = {"url": callback.url}
             code = callback.wait(cancel)
@@ -250,7 +264,9 @@ class GmailDraftAccount:
 
     def _accept(self, status, reply, client_id, secret):
         if status != 200 or not isinstance(reply, dict):
-            raise GmailDraftError("O Google recusou a conexão. Confira o Client ID e tente de novo.")
+            raise GmailDraftError(
+                "O Google recusou a conexão. Confira o Client ID e tente de novo."
+            )
         access = _bounded(reply.get("access_token"), 8192)
         refresh = _bounded(reply.get("refresh_token"), 8192)
         lifetime = reply.get("expires_in")
@@ -267,7 +283,9 @@ class GmailDraftAccount:
             raise GmailDraftError("A permissão de rascunho não foi concedida. Nada foi guardado.")
         if any(scope in FORBIDDEN_SCOPES for scope in granted):
             self._revoke(refresh)
-            raise GmailDraftError("O Google concedeu permissões além de rascunho. Conexão recusada.")
+            raise GmailDraftError(
+                "O Google concedeu permissões além de rascunho. Conexão recusada."
+            )
         return {
             "provider": PROVIDER,
             "writable": True,
@@ -332,14 +350,16 @@ class GmailDraftAccount:
             self._vault.forget(PROVIDER)
         except ValueError as error:
             raise GmailDraftError(
-                "A conexão saiu da memória, mas o cofre não confirmou a remoção: " + str(error)[:150]
+                "A conexão saiu da memória, mas o cofre não confirmou a remoção: "
+                + str(error)[:150]
             ) from None
         return {
             "message": "Conta desconectada."
             + (
                 " A autorização foi revogada no Google."
                 if revoked
-                else " Não consegui revogar no Google: remova o Jarvis em myaccount.google.com/permissions."
+                else " Não consegui revogar no Google: remova o Jarvis em "
+                "myaccount.google.com/permissions."
             )
         }
 
@@ -357,7 +377,7 @@ class GmailDraftAccount:
         self._store.discard()
 
     def reset(self):
-        """Troca de projeto/restauração: descarta revisões, cancela o login e solta a sessão da RAM."""
+        """Troca de projeto/restauração: descarta revisões, cancela o login, solta a sessão."""
         with self._lock:
             self._cancel.set()
             self._auth = None

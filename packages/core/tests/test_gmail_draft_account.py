@@ -1,4 +1,4 @@
-"""Conexão da conta Gmail para rascunhos: só no clique, só com gmail.compose, sem enviar, sem vazar."""
+"""Conta Gmail para rascunhos: só no clique, só com gmail.compose, sem enviar, sem vazar."""
 
 import json
 import threading
@@ -49,7 +49,12 @@ class FakeCallback:
     def __init__(self, provider, config, *, scope=None, message=None, code="codigo", wait=None):
         self.provider, self.config, self.scope, self.message = provider, config, scope, message
         self.url = "https://accounts.google.com/o/oauth2/v2/auth?x=1"
-        self.redirect_uri, self.verifier, self._code, self._wait = "http://127.0.0.1:1/cb", "v" * 43, code, wait
+        self.redirect_uri, self.verifier, self._code, self._wait = (
+            "http://127.0.0.1:1/cb",
+            "v" * 43,
+            code,
+            wait,
+        )
 
     def wait(self, cancel):
         if self._wait:
@@ -180,7 +185,13 @@ class ConnectTests(AccountCase):
     def test_a_missing_compose_grant_stores_nothing(self):
         self.google.token = (
             200,
-            {"access_token": "a", "refresh_token": "r", "expires_in": 3600, "token_type": "Bearer", "scope": "openid"},
+            {
+                "access_token": "a",
+                "refresh_token": "r",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+                "scope": "openid",
+            },
         )
         status = self.connect(self.build())
         self.assertFalse(status["connected"])
@@ -192,7 +203,13 @@ class ConnectTests(AccountCase):
             self.google = Google(
                 token=(
                     200,
-                    {"access_token": "a", "refresh_token": "r", "expires_in": 3600, "token_type": "Bearer", "scope": f"{DRAFT_SCOPE} {scope}"},
+                    {
+                        "access_token": "a",
+                        "refresh_token": "r",
+                        "expires_in": 3600,
+                        "token_type": "Bearer",
+                        "scope": f"{DRAFT_SCOPE} {scope}",
+                    },
                 )
             )
             status = self.connect(self.build())
@@ -202,7 +219,15 @@ class ConnectTests(AccountCase):
 
     def test_a_missing_refresh_token_or_bad_response_stores_nothing(self):
         for reply in (
-            (200, {"access_token": "a", "expires_in": 3600, "token_type": "Bearer", "scope": DRAFT_SCOPE}),
+            (
+                200,
+                {
+                    "access_token": "a",
+                    "expires_in": 3600,
+                    "token_type": "Bearer",
+                    "scope": DRAFT_SCOPE,
+                },
+            ),
             (400, {}),
             (200, []),
         ):
@@ -242,7 +267,9 @@ class ConnectTests(AccountCase):
         account.connect({"client_id": CLIENT})
         self.assertTrue(started.wait(5))
         self.assertTrue(account.status()["auth_pending"])
-        self.assertEqual(account.auth_url()["url"].split("?")[0], "https://accounts.google.com/o/oauth2/v2/auth")
+        self.assertEqual(
+            account.auth_url()["url"].split("?")[0], "https://accounts.google.com/o/oauth2/v2/auth"
+        )
         with self.assertRaises(GmailDraftError):
             account.connect({"client_id": CLIENT})
         account.cancel()
@@ -384,11 +411,16 @@ class RealCallbackTests(OfflineCase):
 
         from jarvis_core.calendar_auth import OAuthCallback
 
-        callback = OAuthCallback("google", {"client_id": CLIENT, "writable": True}, scope=DRAFT_SCOPE)
+        callback = OAuthCallback(
+            "google", {"client_id": CLIENT, "writable": True}, scope=DRAFT_SCOPE
+        )
         self.addCleanup(callback.server.server_close)
         parts = urlsplit(callback.url)
         query = parse_qs(parts.query)
-        self.assertEqual((parts.scheme, parts.netloc, parts.path), ("https", "accounts.google.com", "/o/oauth2/v2/auth"))
+        self.assertEqual(
+            (parts.scheme, parts.netloc, parts.path),
+            ("https", "accounts.google.com", "/o/oauth2/v2/auth"),
+        )
         self.assertEqual(query["scope"], [DRAFT_SCOPE])
         self.assertEqual(query["code_challenge_method"], ["S256"])
         self.assertEqual(query["access_type"], ["offline"])
