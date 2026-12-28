@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const account = (label, extra = {}) => ({ connected: true, label, writable: true, client_id: 'cid', snapshot: null, catalog: null, ...extra });
 const catalog = { catalog_id: 'c1', partial: false, calendars: [
@@ -43,9 +43,8 @@ function install(page) {
 
 async function open(page, provider) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /Tarefas/ }).first().click();
+  await goTo(page, 'Tarefas');
   await page.getByText('Calendários externos — Google Calendar e Outlook').click();
   await page.getByRole('button', { name: provider === 'outlook' ? /Outlook/ : /Google/, pressed: undefined }).first().click();
 }

@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const llamaId = 'a'.repeat(32);
 
@@ -75,17 +75,16 @@ function install(page) {
 test('vision and semantic memory expose only local profiles and explain cloud refusal', async ({ page }) => {
   await install(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
 
-  await page.locator('nav').getByRole('button', { name: 'Visão Imagem revisada, análise local' }).click();
+  await goTo(page, 'Visão imagem');
   await expect(page.getByText(/Perfis em nuvem \(1\) ficam bloqueados na Visão/)).toBeVisible();
   const visionSelect = page.getByLabel('Perfil local de IA (nuvem recusada)');
   await expect(visionSelect).toHaveValue('');
   await visionSelect.selectOption(llamaId);
   await expect(visionSelect).toHaveValue(llamaId);
 
-  await page.locator('nav').getByRole('button', { name: /Memória/ }).click();
+  await goTo(page, 'Memória');
   await page.getByText('Busca por significado — embeddings locais opcionais').click();
   await expect(page.getByText(/Perfis em nuvem \(1\) ficam bloqueados em embeddings/)).toBeVisible();
   const semanticSelect = page.getByLabel('Perfil local de IA para embeddings (nuvem recusada)');

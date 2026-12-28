@@ -8,10 +8,8 @@
 .window-controls button.window-close:hover { background: #b83232; }
 .window-error { color: #ffb5b5; font-size: 12px; }
 .app-shell:not(.panel-mode) { padding-top: 40px; }
-.navigation-toggle { left: 12px; position: fixed; top: 49px; z-index: 90; }
 .navigation-closed { grid-template-columns: minmax(0, 1fr); }
 .navigation-closed .sidebar { display: none; }
-.navigation-open .sidebar { padding-top: 58px; }
 .navigation-closed .workspace { padding-top: 56px; }
 .assistant-view { background: #030405; max-width: none; }
 .assistant-view .workspace { padding-bottom: 64px; }
@@ -29,7 +27,7 @@
 .assistant-view .composer > div { margin-top: 6px; }
 .assistant-view .conversation { max-height: 42vh; }
 @media (prefers-reduced-motion: reduce) { .window-controls { transition: none; } }
-@media (max-width: 860px) { .navigation-open .sidebar { padding-top: 54px; } .assistant-stage { min-height: 300px; } .assistant-sphere { height: 160px; width: 160px; } }
+@media (max-width: 860px) { .assistant-stage { min-height: 300px; } .assistant-sphere { height: 160px; width: 160px; } }
 
 .assistant-pill { align-items: center; background: #0f1214; border: 1px solid #1f2628; border-radius: 999px; color: #aab6b8; cursor: pointer; display: flex; font: inherit; font-size: 11px; gap: 10px; letter-spacing: .08em; padding: 9px 16px; }
 div.assistant-pill { cursor: default; }
@@ -68,8 +66,6 @@ div.assistant-pill { cursor: default; }
 .assistant-view .conversation-panel, .assistant-view .context-dock { backdrop-filter: blur(8px); background: rgba(12, 16, 17, .72); }
 .context-drawer > summary { cursor: pointer; font-size: .78rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .context-drawer[open] > summary { margin-bottom: 12px; }
-.navigation-toggle { opacity: .5; transition: opacity .2s ease; }
-.navigation-toggle:hover, .navigation-toggle:focus-visible { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) { .stage-card { animation: stage-card-in .35s ease both; } @keyframes stage-card-in { from { opacity: 0; transform: translateY(6px); } } }
 @media (max-width: 860px) {
   .stage-cards { display: grid; gap: 8px; inset: auto; position: static; width: 100%; }
@@ -142,7 +138,6 @@ body:not(:has(.assistant-view)) .history-toggle { display: none; }
 @media (min-width: 861px) { .assistant-view.history-open .provider-chat > form.composer { left: calc((100% - 420px) / 2); } .assistant-view.history-open .history-toggle { right: 24px; bottom: auto; top: 12px; } }
 /* The navigation is an overlay on the stage, above the fixed sphere layer. */
 .assistant-view .sidebar { bottom: 0; left: 0; min-height: 0; overflow-y: auto; position: fixed; top: 0; width: 236px; z-index: 40; }
-.assistant-view .navigation-toggle { z-index: 45; }
 
 /* Window chrome reduced to four small dots; the bar itself has no background or title. */
 .window-bar { background: transparent; height: 36px; }

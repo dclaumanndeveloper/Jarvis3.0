@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const localId = 'a'.repeat(32);
 const cloudId = 'b'.repeat(32);
@@ -113,10 +113,9 @@ function install(page) {
 test('routing suggestion, tool suggestion, and Stage 2 composition never auto-send or auto-execute', async ({ page }) => {
   await install(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
 
-  await page.locator('nav').getByRole('button', { name: /Conversa/ }).click();
+  await goTo(page, 'Conversa');
   await page.getByRole('button', { name: 'Sugerir perfil (não envia)' }).click();
   await expect(page.getByText(/Perfil local priorizado/)).toBeVisible();
   await page.getByRole('button', { name: 'Aplicar sugestão ao seletor' }).click();

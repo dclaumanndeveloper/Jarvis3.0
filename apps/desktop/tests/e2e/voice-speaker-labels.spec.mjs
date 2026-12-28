@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const meetingId = 'a'.repeat(32);
 
@@ -62,8 +62,7 @@ function install(page) {
 test('opt-in speaker labels and reviewed relabel in meetings without biometric claims', async ({ page }) => {
   await install(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
-  await page.getByRole('button', { name: /Reuniões/ }).click();
+  await goTo(page, 'Reuniões');
 
   await expect(page.getByText(/agrupamento acústico aproximado, sem identificação biométrica/)).toBeVisible();
   await page.getByLabel('Reunião salva').selectOption(meetingId);

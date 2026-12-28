@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const id = 'a'.repeat(32);
 test.beforeEach(async ({ page }) => {
@@ -57,9 +57,8 @@ test.beforeEach(async ({ page }) => {
 
 test('profile review clears the API key and never exposes it in the preview', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.locator('nav').getByRole('button', { name: /Sistema/ }).click();
+  await goTo(page, 'Sistema');
   await page.getByText('Cadastrar perfil', { exact: true }).click();
   await page.getByLabel('Nome do perfil', { exact: true }).fill('Cloud nova');
   await page.getByRole('combobox', { name: 'Provedor', exact: true }).selectOption('openai');
@@ -78,9 +77,8 @@ test('profile review clears the API key and never exposes it in the preview', as
 
 async function prepareChat(page, query = '') {
   await page.goto('/' + query);
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.locator('nav').getByRole('button', { name: /Conversa/ }).click();
+  await goTo(page, 'Conversa');
   await page.getByRole('combobox', { name: 'Destino da conversa', exact: true }).selectOption(id);
   await page.getByRole('textbox', { name: 'Mensagem para o provedor selecionado', exact: true }).fill('Explique fotossíntese');
   await page.getByRole('button', { name: 'Revisar envio ao modelo', exact: true }).click();
@@ -118,9 +116,8 @@ test('a confirmed send remains confirmed when refreshing the panel fails', async
 
 test('a saved cloud default never submits automatically or uses the legacy send', async ({ page }) => {
   await page.goto('/?default');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.locator('nav').getByRole('button', { name: /Conversa/ }).click();
+  await goTo(page, 'Conversa');
   await expect(page.getByRole('combobox', { name: 'Destino da conversa', exact: true })).toHaveValue(id);
   await expect(page.getByRole('button', { name: 'Enviar mensagem', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => window.aiCalls.filter(c => c.command === 'confirm_note' || c.command === 'submit_turn').length)).toBe(0);

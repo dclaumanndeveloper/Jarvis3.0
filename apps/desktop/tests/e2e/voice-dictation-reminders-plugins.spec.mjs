@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 function install(page) {
   return page.addInitScript(() => {
@@ -78,12 +78,11 @@ test('voice plugin review card requires click confirmation and voice reminder to
   test.setTimeout(60_000);
   await install(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
 
-  await page.getByRole('button', { name: /Sistema/ }).click();
+  await goTo(page, 'Sistema');
   await expect(page.getByLabel('Ler novos lembretes da agenda com voz local (Piper)')).not.toBeChecked();
 
-  await page.getByRole('button', { name: /Conversa/ }).click();
+  await goTo(page, 'Conversa');
   await page.getByLabel('Mensagem para Jarvis').fill('executar plugin teste comando eco com texto oi');
   await page.getByRole('button', { name: 'Enviar mensagem' }).click();
   await expect(page.getByText('Executar o plugin teste, comando eco', { exact: true })).toBeVisible();

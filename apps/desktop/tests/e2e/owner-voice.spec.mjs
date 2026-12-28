@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 function install(page) {
   return page.addInitScript(() => {
@@ -72,8 +72,7 @@ function install(page) {
 test('owner voice: consent gates recording and deleting goes through review and confirmation', async ({ page }) => {
   await install(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
-  await page.getByRole('button', { name: /Sistema/ }).click();
+  await goTo(page, 'Sistema');
   await page.getByText('Voz do dono (opcional, só quando você pede)').click();
 
   await expect(page.getByText(/não prova quem fala/)).toBeVisible();

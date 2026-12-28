@@ -17,7 +17,7 @@ ações, a seleção de projeto e o botão Parar continuam disponíveis.
 Cada vista (menos **Sistema**) tem **Abrir em outra janela** logo abaixo do título: escolha a tela (a lista
 vem do sistema operacional, com nome, resolução e qual é a da janela principal) e a vista abre numa janela
 própria, posicionada nessa tela. Uma janela por vista, até **4** janelas de painel; pedir de novo traz a
-existente para a frente. A janela de painel mostra só aquela vista, sem a barra lateral, e usa o mesmo core,
+existente para a frente. A janela de painel mostra só aquela vista, sem paleta de navegação, e usa o mesmo core,
 os mesmos dados e as mesmas revisões e confirmações de uso único: abrir uma janela não duplica nem executa
 nada. Sistema (backup, perfis, plugins, atualização) fica só na janela principal. A permissão Tauri vale
 para as janelas `main` e `panel-*`.

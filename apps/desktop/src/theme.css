@@ -92,7 +92,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--color-accent); b
 @media (prefers-contrast: more) { section, .context-dock { background: #000; border-color: var(--color-accent); } }
 
 /* Paleta "Ir para…" (Ctrl+K). */
-.palette-toggle { font-size: .72rem; left: 60px; opacity: .5; padding: 7px 10px; position: fixed; top: 49px; transition: opacity .2s ease; z-index: 90; }
+.palette-toggle { font-size: .72rem; left: 12px; opacity: .5; padding: 7px 10px; position: fixed; top: 49px; transition: opacity .2s ease; z-index: 90; }
 .palette-toggle:hover, .palette-toggle:focus-visible { opacity: 1; }
 .assistant-view .palette-toggle { z-index: 45; }
 .palette-backdrop { align-items: flex-start; background: rgb(0 0 0 / 55%); display: flex; inset: 0; justify-content: center; padding-top: 14vh; position: fixed; z-index: 200; }

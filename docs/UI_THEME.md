@@ -99,10 +99,16 @@ disparam o estado de erro.
 ## Paleta "Ir para…" (Ctrl+K)
 
 - **Ctrl+K** (ou **Cmd+K**) e o botão discreto "Ir para…" abrem uma paleta que lista as
-  13 telas (inclusive as que só o menu lateral alcançava: Notas, Memória, Reuniões,
+  13 telas (inclusive as que antes só o menu lateral alcançava: Notas, Memória, Reuniões,
   Produtividade, Saúde, Visão, Pesquisa, Desenvolvedor, Olho de Deus e Sistema). Digite
   para filtrar, ↑↓ para escolher, Enter para abrir, Esc para fechar.
 - A paleta **só navega entre telas**: não executa ação, não envia nada e não pula revisão
   ou confirmação. Fica desativada (com aviso) enquanto uma IA gera resposta, como o menu.
 - Não funciona em janelas de painel (`#panel`), que abrem uma única tela.
-- O botão ☰ e a barra lateral continuam; trocá-los pelo palco sem menu é a etapa seguinte.
+- **O botão ☰ e a barra lateral foram removidos.** A paleta é o único caminho entre telas: todas as 13
+  continuam acessíveis (teste e2e `command-palette.spec.mjs` abre cada uma). O botão "Ir para…" fica fixo no
+  canto superior esquerdo, com a dica Ctrl+K no título, e o palco mostra só a orb. A marca e o estado do core
+  da barra lateral saíram junto; o estado continua na linha de aviso ("Core local conectado.").
+- Os testes e2e dos outros painéis passam por um auxiliar `goTo(page, 'Sistema')` (em
+  `tests/e2e/fixtures.mjs`) que abre a paleta, filtra e confirma com Enter.
+- Janelas de painel (`#panel`) seguem sem navegação, como antes.

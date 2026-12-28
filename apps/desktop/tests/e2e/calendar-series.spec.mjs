@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const occurrence = { id: 'inst-1', title: 'Treino semanal', body: '', location: '', start: '2030-01-01T09:00:00Z', end: '2030-01-01T10:00:00Z', etag: '"v1"', editable: false, series_editable: true, series: { master_id: 'm1' }, reason: 'Somente evento simples.', rsvp: null };
 const master = { id: 'm1', title: 'Treino semanal', body: 'Texto da série', location: 'Sala 1', start: '2030-01-01T09:00:00Z', end: '2030-01-01T10:00:00Z', etag: '"v1"', editable: false, series_editable: false, master_editable: true, series: null, recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=MO', reason: '', rsvp: null };
@@ -41,9 +41,8 @@ function install(page, withSeries = false) {
 
 async function open(page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /Tarefas/ }).first().click();
+  await goTo(page, 'Tarefas');
   await page.getByText('Calendários externos — Google Calendar e Outlook').click();
 }
 const effects = page => page.evaluate(() => window.calls.filter(c => c.command === 'external_calendars' && !['read', 'preview', 'discard'].includes(c.args.action)).length);

@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const GIB = 2 ** 30;
 const status = {
@@ -40,9 +40,8 @@ test.beforeEach(async ({ page }) => {
 
 async function open(page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /Sistema/ }).first().click();
+  await goTo(page, 'Sistema');
   await page.getByText('Modelos GGUF locais — importar e apagar arquivos .gguf').click();
 }
 const writes = page => page.evaluate(() => window.calls.filter(c => c.command === 'gguf' && !['read', 'preview'].includes(c.args.action)).length);

@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 function install(page) {
   return page.addInitScript(() => {
@@ -63,8 +63,7 @@ function install(page) {
 test('switches between whisper_cpp, vosk and faster_whisper without implicit send', async ({ page }) => {
   await install(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
-  await page.getByRole('button', { name: /Sistema/ }).click();
+  await goTo(page, 'Sistema');
 
   const select = page.getByLabel('Motor de transcrição local (STT)');
   await select.selectOption('vosk');

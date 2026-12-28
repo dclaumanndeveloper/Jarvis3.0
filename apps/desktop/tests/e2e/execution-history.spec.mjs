@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const history = {
   window: { days: 30, zone: 'America/Sao_Paulo', total: 2 },
@@ -31,9 +31,8 @@ test.beforeEach(async ({ page }) => {
 
 test('history is read only when asked, with filters, and undo stays a reviewed step in Conversa', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.')).toBeVisible();
-  await page.getByRole('button', { name: 'Visão geral Hoje' }).click();
+  await goTo(page, 'Visão geral');
   await page.getByText('Histórico de execução e desfazer').click();
   expect(await page.evaluate(() => window.calls.filter(c => c.command === 'execution_history').length)).toBe(0);
   await page.getByLabel('Dias do histórico').selectOption('30');

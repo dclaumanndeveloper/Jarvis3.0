@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, goTo } from './fixtures.mjs';
 
 const status = {
   connection: 'connected', chat: '…4321', pending: 0, diagnosis: null,
@@ -37,9 +37,8 @@ function install(page) {
 
 async function open(page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await expect(page.getByText('Core local conectado.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /Produtividade/ }).first().click();
+  await goTo(page, 'Produtividade');
   await page.getByText('Telegram — envio revisado do resumo local').click();
 }
 

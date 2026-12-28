@@ -1,6 +1,6 @@
 # Produtividade local
 
-Abra **Produtividade** na barra lateral. Os dados ficam no projeto selecionado,
+Abra **Produtividade** pela paleta "Ir para…" (Ctrl+K). Os dados ficam no projeto selecionado,
 em `productivity.json`, incluído no backup ZIP. A entrega inicial não teve testes;
 a [fase de regressão](REGRESSION_VALIDATION.md) agora cobre transições e persistência
 com relógio controlado. Não equivale à validação da interface aberta.
