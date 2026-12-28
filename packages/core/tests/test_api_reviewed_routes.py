@@ -19,6 +19,8 @@ from jarvis_core.agenda import LocalAgenda
 from jarvis_core.app_update import AppUpdate
 from jarvis_core.face_identity import FaceIdentity
 from jarvis_core.geo import GeoPanel
+from jarvis_core.gmail_draft import GmailDraftStore
+from jarvis_core.gmail_draft_account import GmailDraftAccount
 from jarvis_core.gguf_models import GGUFModels
 from jarvis_core.identity import DEFAULT, IdentityStore
 from jarvis_core.learning_proposals import LearningProposals
@@ -58,6 +60,7 @@ CAPABILITIES = (
     "learning",
     "face_identity",
     "owner_voice",
+    "gmail_draft",
     "app_update",
     "legacy_import",
 )
@@ -74,6 +77,7 @@ DISCARDED = {
     "learning": "Revisões de aprendizado e plugins descartadas. Nada foi salvo nem executado.",
     "face_identity": "Revisões da identificação facial descartadas. Nenhum modelo facial foi alterado.",
     "owner_voice": "Revisões da voz do dono descartadas. Nenhum cadastro foi alterado.",
+    "gmail_draft": "Revisões de rascunho descartadas. Nenhum rascunho foi criado.",
     "app_update": "Revisões de atualização descartadas. Nenhum instalador foi iniciado.",
     "legacy_import": "Revisões de importação do Jarvis 2.0 descartadas. Nada foi gravado.",
 }
@@ -90,6 +94,7 @@ PATHS = {
     "learning": "/v1/learning",
     "face_identity": "/v1/face_identity",
     "owner_voice": "/v1/owner_voice",
+    "gmail_draft": "/v1/gmail_draft",
     "app_update": "/v1/app_update",
     "legacy_import": "/v1/legacy_import",
 }
@@ -161,6 +166,9 @@ class ReviewedRoutesTests(DeveloperCase):
         self.addCleanup(self.services["learning"].close)
         self.services["face_identity"] = FaceIdentity(self.data)
         self.services["owner_voice"] = OwnerVoice(self.data)
+        self.services["gmail_draft"] = GmailDraftAccount(
+            self.data, CapabilityRegistry(), lambda source: GmailDraftStore(token_source=source)
+        )
         self.services["app_update"] = AppUpdate(
             self.data, keys={"teste": public_key(b"\x01" * 32)}, launcher=lambda path: None
         )
@@ -268,6 +276,11 @@ class ReviewedRoutesTests(DeveloperCase):
             return {"action": "import", "path": str(legacy_folder(self.root / f"legado{tag or '0'}", tag or "0"))}  # noqa: E501
         if name == "app_update":
             return {"action": "install", "folder": str(signed_folder(self.root / f"update{tag or '0'}"))}
+        if name == "gmail_draft":
+            return {
+                "action": "create",
+                "draft": {"to": [f"ana{tag or 0}@exemplo.com"], "subject": "Oi", "body": "Texto"},
+            }
         if name == "owner_voice":
             return {
                 "action": "enroll",
@@ -446,7 +459,7 @@ class RegistryTests(DeveloperCase):
         self.assertEqual(
             set(names),
             set(CAPABILITIES)
-            | {"documents", "deep_research", "fact_extraction", "user_profile", "connectors"},
+            | {"documents", "deep_research", "fact_extraction", "user_profile", "connectors", "gmail_draft"},
         )
         for spec in reviewed.REVIEWED:
             expected_attribute = "_fact_extractor" if spec.capability == "fact_extraction" else "_" + spec.capability

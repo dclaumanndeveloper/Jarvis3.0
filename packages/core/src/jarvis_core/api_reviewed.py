@@ -144,6 +144,21 @@ REVIEWED = (
         extras=(("verify", "verify", "embedding"),),
     ),
     ReviewedRoutes(
+        "gmail_draft",
+        "_gmail_draft",
+        "Revisões de rascunho descartadas. Nenhum rascunho foi criado.",
+        "Rascunho no Gmail revisado",
+        "Revisão do rascunho indisponível ou expirada.",
+        default_action="create",
+        extras=(
+            ("connect", "connect", "connection"),
+            ("auth-url", "auth_url", "project_id"),
+            ("cancel", "cancel", "project_id"),
+            ("restore", "restore", "project_id"),
+            ("disconnect", "disconnect", "project_id"),
+        ),
+    ),
+    ReviewedRoutes(
         "app_update",
         "_app_update",
         "Revisões de atualização descartadas. Nenhum instalador foi iniciado.",

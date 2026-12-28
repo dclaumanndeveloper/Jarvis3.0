@@ -115,7 +115,7 @@ class LocalApiServer:
 
     _MAX_BODY_BYTES = 64 * 1024
 
-    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, browser=None, agents=None, proactive=None, learning=None, face_identity=None, owner_voice=None, window_capture=None, app_update=None, legacy_import=None, documents=None, deep_research=None, fact_extractor=None, user_profile=None, connectors=None, autonomy=None, rate_limits=None, feedback_workspace: Path | None = None, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, runtime: CoreRuntime, capabilities: CapabilityRegistry, *, notes: LocalNoteExecutor | None = None, tasks: LocalTaskExecutor | None = None, routines: LocalRoutineExecutor | None = None, backups: LocalBackupService | None = None, memory: LocalMemoryIndex | None = None, projects: ProjectCatalog | None = None, local_ai=None, apple_health=None, mcp=None, plans=None, planner=None, semantic=None, agenda=None, vision=None, commands=None, research=None, page_monitors=None, calendars=None, telegram=None, developer=None, plugins=None, geo=None, identity=None, gguf=None, llama_server=None, screen_time=None, ai_providers=None, meetings=None, knowledge=None, browser=None, agents=None, proactive=None, learning=None, face_identity=None, owner_voice=None, gmail_draft=None, window_capture=None, app_update=None, legacy_import=None, documents=None, deep_research=None, fact_extractor=None, user_profile=None, connectors=None, autonomy=None, rate_limits=None, feedback_workspace: Path | None = None, host: str = "127.0.0.1", port: int = 0):
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
@@ -165,6 +165,7 @@ class LocalApiServer:
         self._identity = identity
         self._face_identity = face_identity
         self._owner_voice = owner_voice
+        self._gmail_draft = gmail_draft
         self._app_update = app_update
         self._legacy_import = legacy_import
         self._documents = documents
@@ -561,6 +562,8 @@ class LocalApiServer:
         if self._page_monitors is not None:
             self._page_monitors.close()
             self._page_monitors.drain_audit(self._runtime.record_scheduled_effect)
+        if self._gmail_draft is not None:
+            self._gmail_draft.close()
         if self._calendars is not None:
             self._calendars.close()
             self._calendars.drain_audit(self._runtime.record_scheduled_effect)
