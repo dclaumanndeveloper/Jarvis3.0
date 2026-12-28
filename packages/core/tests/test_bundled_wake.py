@@ -9,7 +9,7 @@ class BundledWakeTests(unittest.TestCase):
     def test_files_match_fixed_hashes_and_remain_experimental(self):
         root = Path(__file__).resolve().parents[3] / "models" / "jarvis-wake-v1"
         if not root.is_dir():
-            # Os pesos do proprietário não estão no Git; sem eles não há o que validar.
+            # O modelo é opcional e fica fora do Git (models/ é ignorado); sem ele não há o que validar.
             self.skipTest("models/jarvis-wake-v1 ausente neste checkout")
         report = json.loads((root / "report.json").read_text())
         expected = {

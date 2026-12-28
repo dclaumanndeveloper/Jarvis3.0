@@ -151,6 +151,8 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
 .envrc
 .venv
 .venv.before-agentic-*/
@@ -224,3 +226,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Secrets, local databases and local models never go to Git
+*.pem
+*.key
+*.db
+# Optional models (for example the wake word model) stay outside the repository
+models/

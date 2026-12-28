@@ -24,8 +24,10 @@ jurídica sobre algoritmos, bibliotecas ou dados de terceiros.
   de 250 ms com cooldown2s é apenas uma análise offline, não escuta contínua.
   Tempo reportado é o início da janela, não alinhamento exato da palavra.
 - Painel: **Sistema → Voz → Jarvis Wake v1 · motor próprio experimental**.
-  No checkout, clique **Usar modelo incluído no projeto** para preencher caminho
-  e hash de `models/jarvis-wake-v1/model.json`, sem inferência. Alternativamente,
+  Se você treinou (ou copiou) um modelo em `models/jarvis-wake-v1/` (pasta **ignorada pelo
+  Git**), clique **Procurar o modelo opcional em models/jarvis-wake-v1** para preencher só o
+  caminho do `model.json`, sem inferência; o hash nunca vem embutido: copie `model_json_sha256`
+  do `report.json`. Sem essa pasta, o botão explica que o modelo é opcional e não vem no repositório. Alternativamente,
   informe caminho absoluto de `model.json`, hash do `report.json` e um WAV
   até5min/25MB. Clique **Analisar WAV com modelo experimental**. Resultados são
   janelas candidatas, sem confirmar que a frase foi dita. Cancelável por jobID;
@@ -72,12 +74,14 @@ do diretório somente após pesos/ONNX/relatório completos, usando staging.
 
 ## Dados e primeiro treinamento
 
-Os pesos JSON/ONNX e relatório do primeiro run foram incluídos posteriormente
-em **`models/jarvis-wake-v1`**, por solicitação do proprietário e após confirmar
-que o repositório estava privado. **Áudios e dataset continuam fora do Git**.
-Isso não autoriza publicar a voz ou redistribuir seus derivados; revisar antes
-de tornar o repositório público ou publicar instaladores. A inclusão não aprova
-implantação nem reabre o treinamento. Consulte o README da pasta dos modelos.
+Os pesos JSON/ONNX e o relatório do primeiro run **não fazem parte do repositório**:
+`models/` está no `.gitignore` e nenhum peso, áudio ou dataset consta no histórico do Git
+(verificado antes da publicação). O modelo é **opcional**: quem quiser usá-lo treina o seu
+com o CLI abaixo ou recebe os arquivos do proprietário fora do Git, e coloca `model.json` e
+`report.json` em `models/jarvis-wake-v1/` (ou informa o caminho manualmente no painel).
+Autorização para treinar com uma voz não equivale a licença pública dela: não publique os
+pesos treinados com a voz do proprietário sem decisão dele. O teste
+`test_bundled_wake.py` só confere os arquivos se existirem localmente e é ignorado sem eles.
 O primeiro run autorizado usou:
 
 - 10 positivos candidatos recortados da mesma gravação fornecida pelo usuário;
