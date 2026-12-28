@@ -33,11 +33,19 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
   exige IMAPS porta `993` validada pela guarda SSRF (`ssrf_guard`). E-mails MIME passam por
   `secret_scanner` e `prompt_injection` antes de gravar no `ConnectorSyncEngine`.
 
-### Rascunho no Gmail (`gmail_draft`) — núcleo e conexão; a tela vem em seguida
+### Rascunho no Gmail (`gmail_draft`) — conexão, comando Rust e tela
 
-- **Estado:** o núcleo está completo: executor (`gmail_draft.py`), conexão da conta
-  (`gmail_draft_account.py`) e rotas revisadas `/v1/gmail_draft/*`. **Ainda não há tela nem comando Rust**
-  (próximo PR); nenhuma conta é conectada por padrão e nada sobe sem o usuário clicar em Conectar.
+- **Estado:** executor (`gmail_draft.py`), conexão da conta (`gmail_draft_account.py`), rotas revisadas
+  `/v1/gmail_draft/*`, comando Rust `gmail_draft` (`src-tauri/src/gmail_draft.rs`) e a tela
+  **Memória → «Rascunho no Gmail»** (`GmailDraft.tsx`). Nenhuma conta é conectada por padrão e nada
+  sobe sem o usuário clicar em Conectar.
+- **Tela e Rust:** o comando é um proxy tipado (a interface não vê o token do core, a URL do core nem o
+  token do Google) e **não tem ação de envio**: só ler o estado, conectar, cancelar, restaurar, revisar,
+  propor, descartar e desconectar. Ao conectar, o Rust só abre no navegador a URL
+  `https://accounts.google.com/o/oauth2/v2/auth` (https, sem porta, usuário nem fragmento); qualquer outra
+  é recusada e o login cancelado. O Client ID (e o segredo, em campo de senha) são enviados ao core e
+  limpos da tela. Criar o rascunho segue «Revisar rascunho» → «Preparar confirmação» → «Criar rascunho no
+  Gmail» (confirmação de uso único).
 - **O que faz:** uma escrita revisada de uso único que cria **um rascunho** na pasta Rascunhos
   (`drafts.create`) e relê o rascunho (`drafts.get`) para só então declarar `confirmed`. Queda, tempo
   esgotado ou resposta que não confere vira `uncertain`, sem nova tentativa; recusa 4xx vira `failed`.
@@ -62,7 +70,7 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
     myaccount.google.com/permissions). Trocar de projeto ou restaurar um backup solta a sessão da RAM.
   - Só `https://oauth2.googleapis.com/token` e `/revoke` são chamados para a conta, sem redirecionamento.
     O acesso expira em ~1 h e é renovado sozinho; se a autorização foi revogada, a sessão cai e pede nova conexão.
-- **Rotas (todas exigem o token do core, que a interface nunca vê):** `GET /v1/gmail_draft` (estado),
+- **Rotas do core (exigem o token, que a interface nunca vê):** `GET /v1/gmail_draft` (estado),
   `POST /v1/gmail_draft/{connect,auth-url,cancel,restore,disconnect,preview,proposals,discard}`. Confirmar um
   rascunho usa o fluxo comum de aprovação (nível 3: sempre pede o clique; a política de autonomia não o libera).
 - **Não validado de verdade:** o login real no Google e o cofre real (só dublês nos testes); isso depende de
