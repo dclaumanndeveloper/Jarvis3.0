@@ -57,6 +57,11 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
   - O token fica só no **cofre do sistema** (mesmo `CalendarVault`, serviço `Jarvis3.GmailDraft.*`,
     separado dos calendários) e na RAM; nunca em arquivo, log, auditoria ou resposta. Sem cofre disponível,
     o login nem abre. As respostas do Google nunca são repassadas ao usuário.
+  - **Cancelar a qualquer momento é seguro:** se o login é cancelado (ou o serviço fecha) depois que o
+    Google já concedeu o acesso, inclusive na hora de gravar no cofre, o Jarvis **revoga** a autorização,
+    apaga o que tenha chegado ao cofre e só então diz «nada ficou guardado». Se a revogação ou a remoção do
+    cofre falhar, a mensagem diz exatamente o que sobrou (myaccount.google.com/permissions ou
+    «Desconectar a conta»), sem afirmar que nada foi guardado.
   - `restore` recarrega a conexão do cofre sem abrir o navegador; `cancel` interrompe o login;
     `disconnect` apaga o cofre e tenta **revogar** no Google (se não conseguir, a mensagem indica
     myaccount.google.com/permissions). Trocar de projeto ou restaurar um backup solta a sessão da RAM.

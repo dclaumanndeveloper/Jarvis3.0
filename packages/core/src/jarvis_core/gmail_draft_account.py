@@ -222,6 +222,7 @@ class GmailDraftAccount:
 
     def _connect_work(self, client_id, secret, cancel):
         message = "Conexão não concluída. Nada foi guardado."
+        session, tried_save, kept = None, False, False
         try:
             self._vault.backend()  # o cofre do sistema precisa existir antes de abrir o navegador
             config = {"client_id": client_id, "writable": True}
@@ -247,11 +248,13 @@ class GmailDraftAccount:
             session = self._accept(status, reply, client_id, secret)
             if cancel.is_set() or self._closed:
                 raise ValueError("Cancelado.")
+            tried_save = True
             self._vault.save(PROVIDER, session)
             with self._lock:
                 if cancel.is_set() or self._closed:
                     raise ValueError("Cancelado.")
                 self._session = session
+                kept = True
                 self.publish()
             message = "Conta Gmail conectada para criar rascunhos. Nada é enviado."
         except GmailDraftError as error:
@@ -259,8 +262,33 @@ class GmailDraftAccount:
         except Exception:  # noqa: BLE001 - nunca repassa texto do Google, de rede ou do cofre
             pass
         finally:
+            if session is not None and not kept:
+                # O Google já concedeu o acesso (e o cofre pode ter recebido): desfaz os dois e
+                # diz exatamente o que sobrou, em vez de afirmar que nada foi guardado.
+                message = self._abandon(session, tried_save, cancel.is_set() or self._closed)
             with self._lock:
                 self._connecting, self._auth, self._message = False, None, message
+
+    def _abandon(self, session, tried_save, cancelled):
+        """Revoga o acesso recém-concedido, apaga o que chegou ao cofre e relata o resultado."""
+        revoked = self._revoke(session["refresh_token"])
+        forgotten = True
+        if tried_save:
+            try:
+                self._vault.forget(PROVIDER)
+            except Exception:  # noqa: BLE001
+                forgotten = False
+        message = "Login cancelado." if cancelled else "Conexão não concluída."
+        if revoked and forgotten:
+            return message + " A autorização foi revogada no Google e nada ficou guardado."
+        if not revoked:
+            message += (
+                " Não consegui revogar no Google: remova o Jarvis em "
+                "myaccount.google.com/permissions."
+            )
+        if not forgotten:
+            message += " O cofre não confirmou a remoção: use Desconectar a conta."
+        return message
 
     def _accept(self, status, reply, client_id, secret):
         if status != 200 or not isinstance(reply, dict):

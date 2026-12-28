@@ -279,6 +279,70 @@ class ConnectTests(AccountCase):
         with self.assertRaises(GmailDraftError):
             account.auth_url()
 
+    def test_cancelling_while_the_grant_is_being_saved_leaves_nothing_behind(self):
+        """Cancelar na hora de gravar: o cofre é limpo, o Google revogado e a tela diz a verdade."""
+        account = self.build()
+        original = self.vault.save
+
+        def save_then_cancel(provider, value):
+            original(provider, value)
+            account.cancel()  # o clique em Cancelar chega com o acesso já no cofre
+
+        self.vault.save = save_then_cancel
+        status = self.connect(account)
+        self.assertFalse(status["connected"])
+        self.assertIsNone(self.vault.saved)
+        self.assertEqual(self.vault.forgotten, 1)
+        self.assertEqual(self.google.calls[-1], (REVOKE_URL, {"token": REFRESH}))
+        self.assertEqual(self.registry.status("gmail_draft").state, CapabilityState.DISABLED)
+        self.assertIn("revogada no Google e nada ficou guardado", status["message"])
+        self.assertNotIn("Nada foi guardado.", status["message"].replace("nada ficou guardado", ""))
+
+    def test_cancelling_after_google_answered_but_before_saving_revokes_the_grant(self):
+        account = self.build()
+
+        def answer_then_cancel(url, fields):
+            reply = self.google(url, fields)
+            if url == TOKEN_URL:
+                account.cancel()
+            return reply
+
+        account._http = answer_then_cancel
+        status = self.connect(account)
+        self.assertFalse(status["connected"])
+        self.assertIsNone(self.vault.saved)
+        self.assertEqual(self.google.calls[-1], (REVOKE_URL, {"token": REFRESH}))
+        self.assertIn("revogada", status["message"])
+
+    def test_the_message_admits_what_could_not_be_undone(self):
+        account = self.build()
+        original = self.vault.save
+
+        def save_then_cancel(provider, value):
+            original(provider, value)
+            account.cancel()
+
+        self.vault.save = save_then_cancel
+        self.vault.fail_forget = True
+        self.google.revoke = OSError("rede")
+        status = self.connect(account)
+        self.assertFalse(status["connected"])
+        self.assertIn("myaccount.google.com/permissions", status["message"])
+        self.assertIn("Desconectar a conta", status["message"])
+        self.assertNotIn("nada ficou guardado", status["message"])
+
+    def test_a_vault_that_fails_while_saving_is_cleaned_and_the_grant_revoked(self):
+        def broken(provider, value):
+            self.vault.saved = value  # meio gravado
+            raise OSError("cofre travou")
+
+        self.vault.save = broken
+        status = self.connect(self.build())
+        self.assertFalse(status["connected"])
+        self.assertIsNone(self.vault.saved)
+        self.assertEqual(self.google.calls[-1][0], REVOKE_URL)
+        self.assertIn("revogada", status["message"])
+
     def test_the_callback_page_says_nothing_was_sent(self):
         self.connect(self.build())
         self.assertIn("Nenhum e-mail foi enviado", self.factories[0].message)
