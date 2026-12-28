@@ -95,6 +95,11 @@ disparam o estado de erro.
   na esfera 2D. Validado por captura no Chromium (SwiftShader); desempenho em GPU
   real e na GUI Tauri **não** foi medido.
 - `theme.css`: paleta escura do OpenUltron (superfícies planas, acento ciano); só CSS.
+- **Painéis internos (Notas, Tarefas, Sistema…):** `theme.css` também refina o que ficava com cara do tema
+  antigo: campos e sombras em zinco neutro (sem o resto de azul), rótulos pequenos e em cinza acima dos
+  campos, caixas de seleção em ciano, seções separadas por espaço, `<details>` como cartões recolhíveis com
+  seta ciano, destaque lateral nas propostas, barras de rolagem finas. **Só CSS**: nenhum texto, ordem, fluxo,
+  confirmação ou acessibilidade por teclado muda, e os mesmos controles continuam nos mesmos lugares.
 
 ## Paleta "Ir para…" (Ctrl+K)
 
