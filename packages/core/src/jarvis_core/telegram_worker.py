@@ -24,7 +24,8 @@ TOKEN = re.compile(r"\d{6,12}:[A-Za-z0-9_-]{30,50}")
 CHAT = re.compile(r"-?\d{1,20}")
 _STATE = {"applied": False}
 LIST_LIMIT = 262144  # a batch of updates is a list of messages; everything else stays at 64 KB
-READ_BATCH = 20
+READ_BATCH = 10
+POLL_BATCH = 20
 MESSAGE_CHARS = 1000
 
 
@@ -83,6 +84,7 @@ def call(token, method, payload, *, opener=None, timeout=8):
         "getWebhookInfo",
         "getUpdates",
         "deleteMessage",
+        "getFile",
     }:
         raise ValueError("Método inválido.")
     request = Request(
@@ -228,12 +230,12 @@ def read_messages(token, chat_id, offset, http):
 
 def poll_conversation_updates(token, offset, http):
     """Long poll: devolve só campos mínimos; o canal filtra dono, chat privado e encaminhamento."""
-    payload = {"limit": READ_BATCH, "timeout": 20, "allowed_updates": ["message"]}
+    payload = {"limit": POLL_BATCH, "timeout": 20, "allowed_updates": ["message"]}
     if offset is not None:
         payload["offset"] = offset
     updates = http(token, "getUpdates", payload)
     kept, last = [], None
-    for update in updates[:READ_BATCH]:
+    for update in updates[:POLL_BATCH]:
         identifier = update.get("update_id") if isinstance(update, dict) else None
         if type(identifier) is not int or identifier < 0:
             raise Refused("rejected")
@@ -376,6 +378,26 @@ def operate(value, *, vault=None, http=call, upload=send_document):
         chosen = long_http if http is call else http
         result = poll_conversation_updates(secret["token"], offset, chosen)
         return {"ok": True, **result, "chat": mask(secret["chat_id"])}
+    if action == "download_voice" and set(value) == {"workspace", "action", "file_id"}:
+        file_id = value["file_id"]
+        if not isinstance(file_id, str) or not 1 <= len(file_id) <= 200:
+            raise ValueError("Pedido inválido.")
+        secret = load(vault or backend(), name)
+        info = http(secret["token"], "getFile", {"file_id": file_id})
+        path = info.get("file_path") if isinstance(info, dict) else None
+        if not isinstance(path, str) or ".." in path or path.startswith("/"):
+            raise Refused("rejected")
+        from urllib.request import Request as UrlRequest
+        from urllib.request import urlopen
+
+        url = "https://api.telegram.org/file/bot" + secret["token"] + "/" + path
+        with urlopen(UrlRequest(url), timeout=20) as reply:
+            data = reply.read(2_000_001)
+        if len(data) > 2_000_000:
+            raise Refused("rejected")
+        dest = Path(value["workspace"]) / "telegram-voice.ogg"
+        dest.write_bytes(data)
+        return {"ok": True, "path": str(dest), "bytes": len(data)}
     if action == "send_reply" and set(value) == {"workspace", "action", "chat_id", "text"}:
         chat_id, text = value["chat_id"], value["text"]
         if (

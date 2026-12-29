@@ -6,7 +6,9 @@ from .receipts import EffectState, ExecutionReceipt
 from .turns import ActionProposal
 
 
-def execute_scheduled(task: dict, *, notes=None, tasks=None, briefing=None) -> ExecutionReceipt:
+def execute_scheduled(
+    task: dict, *, notes=None, tasks=None, briefing=None, routines=None, run_routine=None
+) -> ExecutionReceipt:
     """Roda só ações de nível 1 com parâmetros explícitos. Não repete efeito incerto."""
     capability = task.get("capability")
     action = task.get("action")
@@ -42,6 +44,33 @@ def execute_scheduled(task: dict, *, notes=None, tasks=None, briefing=None) -> E
                 )
             )
             return receipt
+        if (
+            capability == "command_routines"
+            and action == "run"
+            and routines is not None
+            and run_routine is not None
+        ):
+            name = parameters.get("name") or task.get("name")
+            routine = routines.find_routine(str(name or ""))
+            if routine is None:
+                raise ValueError("Rotina agendada não encontrada.")
+            if not parameters.get("approved_once"):
+                return ExecutionReceipt(
+                    EffectState.FAILED,
+                    "Rotina agendada sem aprovação única do plano.",
+                    {"execution_skipped": True},
+                )
+            result = run_routine(routine)
+            state = (
+                EffectState.CONFIRMED
+                if result.get("action_executed") and not result.get("needs_app_confirmation")
+                else EffectState.FAILED
+            )
+            return ExecutionReceipt(
+                state,
+                str(result.get("reply") or "Rotina agendada.")[:400],
+                {"state_verified": state is EffectState.CONFIRMED},
+            )
         if capability == "tasks" and action == "create" and tasks is not None:
             title = parameters.get("title") or task.get("name")
             if not isinstance(title, str) or not title.strip():

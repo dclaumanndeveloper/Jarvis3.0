@@ -311,7 +311,7 @@ class TelegramWorkerTests(OfflineCase):
         ):
             with self.assertRaises(expected, msg=outcome):
                 telegram_worker.call(TOKEN, "getMe", {}, opener=Opener(outcome))
-        for method in ("getFile", "setWebhook", "../getMe"):  # deleteMessage: phase 16.3
+        for method in ("setWebhook", "../getMe"):  # getFile: nota de voz; deleteMessage: 16.3
             with self.assertRaises(ValueError):
                 telegram_worker.call(TOKEN, method, {}, opener=opener)
 
