@@ -24,6 +24,23 @@ leitura do Jarvis 3.0, seguindo todos os invariantes do [AGENTS.md](../AGENTS.md
   anexos (<= 5 por item, <= 2 MiB, pulando `.env`/`.pem`/`.key`/executáveis) e, ao remover um
   conector, apaga todos os itens, anexos e entradas FTS5 associados.
 
+## Sincronização ao vivo (Gmail, Drive e Notion)
+
+Em **Memória → Sincronização ao vivo**, o dono conecta as contas com as APIs
+oficiais. Nada é inventado: o projeto não traz Client ID.
+
+- **Google:** crie um app OAuth do tipo Desktop no Google Cloud, ative Gmail API
+  e Drive API, e use os escopos `gmail.readonly` e `drive.readonly`. Informe o
+  Client ID (e o segredo, se houver) só no clique em Conectar. O login abre no
+  navegador; o token fica só no cofre do sistema.
+- **Notion:** crie uma integração interna, compartilhe as páginas/bancos com ela
+  e cole o token no painel. O token fica só no cofre.
+- Drive exige IDs de pastas autorizadas; Notion exige IDs de páginas ou bancos.
+- **Sincronizar** pagina, trata HTTP 429 com espera e grava só cópia local
+  somente leitura. A sincronização periódica é opt-in (15 a 1440 min).
+- O briefing matinal lê o que já foi sincronizado. Contas reais não foram
+  validadas nesta entrega.
+
 ## 19.2 Gmail / IMAP somente leitura (`gmail_connector`)
 
 - **Módulo e rota:** `packages/core/src/jarvis_core/gmail_connector.py` (`validate_gmail_scopes`,

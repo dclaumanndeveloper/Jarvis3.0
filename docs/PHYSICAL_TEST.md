@@ -23,7 +23,8 @@ Os testes automáticos usam microfone simulado e capturas de tela do Playwright.
 | 1 | Abrir o app na tela Conversa. | Pede permissão de microfone uma vez. Pílula **JARVIS · Escutando**, esfera parada e respirando, **sem scroll**, barra de janela só com quatro pontos pequenos. | | |
 | 2 | Hover em cada ponto da barra; arrastar a janela pela faixa do topo. | Pontos ganham cor (azul, amarelo, verde, vermelho); a janela move. | | |
 | 3 | Duas palmas separadas (cerca de meio segundo), a uns 30 cm do microfone. | O Jarvis diz **"Sim, estou ouvindo."**; a pílula passa por "Abrindo o microfone"/"Respondendo" e só depois mostra **"Fale agora"**. | | |
-| 4 | Depois de "Fale agora", dizer "minhas tarefas". | "Transcrevendo"; balão com o pedido e a fonte; cartão **Resposta** com o número em destaque; o Jarvis **fala** a resposta. A esfera "fala" durante a voz. | | |
+| 4 | Depois de "Fale agora", dizer "Jarvis, minhas tarefas". Sem a palavra Jarvis, o texto deve ir ao rascunho e não virar comando. | "Transcrevendo"; balão com o pedido e a fonte; cartão **Resposta** com o número em destaque; o Jarvis **fala** a resposta. A esfera "fala" durante a voz. | | |
+| 4b | Ligar **Modo leve**. | Orb animada some, polling da interface fica mais lento e a escuta começa desligada. | | |
 | 5 | Esperar uns 3 s. | A escuta volta sozinha (pílula "Escutando"). | | |
 | 6 | Dizer "crie uma tarefa para estudar Rust amanhã" depois de duas palmas. | Aparece **"Aguardando você"** e o cartão de confirmação; **nada é criado** antes de você clicar em confirmar. Confirme e veja a tarefa. | | |
 | 7 | Clicar em **Parar** (topo). | A escuta para e **não recomeça** sozinha. Tocar na pílula religa. | | |

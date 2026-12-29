@@ -73,7 +73,7 @@ def load(vault, name):
     return value
 
 
-def call(token, method, payload, *, opener=None):
+def call(token, method, payload, *, opener=None, timeout=8):
     """One POST to a fixed host. HTTP 4xx is a definite refusal; the rest may have landed."""
     if method not in {
         "getMe",
@@ -93,7 +93,7 @@ def call(token, method, payload, *, opener=None):
     )
     opener = opener or build_opener(NoRedirect())
     try:
-        with opener.open(request, timeout=8) as response:
+        with opener.open(request, timeout=timeout) as response:
             raw = response.read(LIST_LIMIT + 1 if method == "getUpdates" else 65537)
     except HTTPError as error:
         with error:
@@ -226,6 +226,45 @@ def read_messages(token, chat_id, offset, http):
     }
 
 
+def poll_conversation_updates(token, offset, http):
+    """Long poll: devolve só campos mínimos; o canal filtra dono, chat privado e encaminhamento."""
+    payload = {"limit": READ_BATCH, "timeout": 20, "allowed_updates": ["message"]}
+    if offset is not None:
+        payload["offset"] = offset
+    updates = http(token, "getUpdates", payload)
+    kept, last = [], None
+    for update in updates[:READ_BATCH]:
+        identifier = update.get("update_id") if isinstance(update, dict) else None
+        if type(identifier) is not int or identifier < 0:
+            raise Refused("rejected")
+        last = identifier if last is None else max(last, identifier)
+        message = update.get("message")
+        if not isinstance(message, dict):
+            continue
+        chat = message.get("chat") if isinstance(message.get("chat"), dict) else {}
+        sender = message.get("from") if isinstance(message.get("from"), dict) else {}
+        text = message.get("text")
+        kept.append(
+            {
+                "chat_id": str(chat.get("id")) if chat.get("id") is not None else "",
+                "chat_type": chat.get("type") if isinstance(chat.get("type"), str) else "",
+                "sender_id": str(sender.get("id")) if sender.get("id") is not None else "",
+                "is_bot": sender.get("is_bot") is True,
+                "forwarded": bool(
+                    message.get("forward_origin")
+                    or message.get("forward_from")
+                    or message.get("forward_from_chat")
+                    or message.get("forward_date")
+                ),
+                "text": _clean(text) if isinstance(text, str) else "",
+            }
+        )
+    return {
+        "updates": kept,
+        "next_offset": None if last is None else last + 1,
+    }
+
+
 def diagnose(token, chat_id, http):
     """Read-only checks of the channel. No message is sent, no title or text is read or returned."""
 
@@ -320,6 +359,42 @@ def operate(value, *, vault=None, http=call, upload=send_document):
             "diagnosis": diagnose(secret["token"], secret["chat_id"], http),
             "chat": mask(secret["chat_id"]),
         }
+    if action == "poll_updates" and set(value) == {"workspace", "action", "offset"}:
+        offset = value["offset"]
+        if offset is not None and (type(offset) is not int or not 0 <= offset <= 2**53):
+            raise ValueError("Pedido inválido.")
+        secret = load(vault or backend(), name)
+
+        def long_http(token, method, payload):
+            return call(token, method, payload, timeout=25)
+
+        chosen = long_http if http is call else http
+        result = poll_conversation_updates(secret["token"], offset, chosen)
+        return {"ok": True, **result, "chat": mask(secret["chat_id"])}
+    if action == "send_reply" and set(value) == {"workspace", "action", "chat_id", "text"}:
+        chat_id, text = value["chat_id"], value["text"]
+        if (
+            not valid_text(text)
+            or not isinstance(chat_id, str)
+            or not CHAT.fullmatch(chat_id)
+            or chat_id.startswith("-")
+        ):
+            raise ValueError("Pedido inválido.")
+        secret = load(vault or backend(), name)
+        _STATE["applied"] = True
+        try:
+            result = http(
+                secret["token"],
+                "sendMessage",
+                {"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+            )
+        except Refused:
+            _STATE["applied"] = False
+            raise
+        identifier = result.get("message_id")
+        if type(identifier) is not int or identifier <= 0:
+            raise OSError("Telegram")
+        return {"ok": True, "message_id": identifier, "chat": mask(chat_id)}
     if action == "read_messages" and set(value) == {"workspace", "action", "offset"}:
         offset = value["offset"]
         if offset is not None and (type(offset) is not int or not 0 <= offset <= 2**53):
@@ -421,7 +496,7 @@ def operate(value, *, vault=None, http=call, upload=send_document):
 
 
 def main():
-    Timer(20, lambda: os._exit(124)).start()
+    Timer(40, lambda: os._exit(124)).start()
     try:
         raw = sys.stdin.buffer.read(16385)
         if len(raw) > 16384:

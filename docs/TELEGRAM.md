@@ -275,7 +275,24 @@ Em **Grupos e envio em lote**:
   e só ao chat configurado.
 - O diagnóstico do canal e a leitura de mensagens são só leitura (ver acima); fora
   deles, a recusa informa as causas prováveis, mas o Jarvis não repassa a
-  resposta bruta do Telegram. Comandos pelo bot são ditados e confirmados no app (copiar para a conversa); não há execução nem resposta automática.
+  resposta bruta do Telegram. Copiar uma mensagem lida para a Conversa continua
+  pedindo o cartão. O canal de conversa pareado, abaixo, é outro caminho.
+
+## Canal de conversa pareado
+
+Em **Produtividade → Telegram — conversa com o dono**:
+
+1. Conecte o bot no painel de envio revisado.
+2. **Gerar código de pareamento** mostra um código de 6 dígitos, válido por 10 minutos.
+3. Envie o código ao bot numa conversa **privada**.
+4. A escuta por long polling liga junto com o pareamento e também roda se o core
+   estiver em segundo plano. **Desligar escuta** e **Desparear** param na hora.
+
+Só a conta pareada, no chat privado, vira pedido. Grupo, canal, outra pessoa e
+mensagem encaminhada são ignorados. O Jarvis responde no mesmo chat. Ações de
+nível 1 podem rodar sozinhas, com teto, recibo, auditoria e botão Parar. Nível 2
+e 3 pedem confirmação no aplicativo. Bot, cofre e rede reais não foram validados
+nesta entrega.
 - Esquecer a conexão não revoga o token; faça isso no BotFather se necessário.
 
 ## Evidências

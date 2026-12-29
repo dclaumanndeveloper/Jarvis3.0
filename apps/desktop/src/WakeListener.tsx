@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { cancelVoiceTranscription, speakText, transcribeVoice } from './core';
 import { captureWake } from './wakeCapture';
 import { hasDoubleClap, peakLevel } from './clapDetection';
+import { spokenWakeCommand } from './wakeWord';
 
 export type WakePhase = 'off' | 'starting' | 'listening' | 'command' | 'transcribing';
 type Phase = WakePhase;
@@ -80,8 +81,14 @@ export function WakeListener({ disabled, onBusy, onDraft, onCommand, autoStart =
       void transcribeVoice(Array.from(new Uint8Array(wav)), value.job).then(text => {
         if (!current(value)) return;
         value.job = '';
-        if (text.trim()) { if (auto) callbacks.current.onCommand(text.trim()); else callbacks.current.onDraft(text); }
-        finish(text.trim() ? (auto ? 'Transcrição encaminhada para processamento.' : 'Rascunho pronto. Revise e envie manualmente.') : 'Nenhuma fala transcrita.');
+        const spoken = spokenWakeCommand(text);
+        if (text.trim() && !spoken.accepted) {
+          callbacks.current.onDraft(text.trim());
+          finish('Diga “Jarvis” e o pedido. Sem a palavra de ativação a fala não vira comando; o texto ficou no rascunho.');
+          return;
+        }
+        if (spoken.accepted) { if (auto) callbacks.current.onCommand(spoken.command); else callbacks.current.onDraft(spoken.command); }
+        finish(spoken.accepted ? (auto ? 'Transcrição encaminhada para processamento.' : 'Rascunho pronto. Revise e envie manualmente.') : 'Nenhuma fala transcrita.');
       }).catch(error => { if (current(value)) stop(String(error), false, true); });
     }, error => { if (current(value)) stop(String(error), false, true); });
     if (current(value) && !received) setNotice(auto ? 'Fale agora: a transcrição será enviada como comando.' : 'Fale agora: captura de até cinco segundos; revise antes de enviar.');

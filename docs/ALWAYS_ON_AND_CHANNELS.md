@@ -13,11 +13,13 @@ O módulo [always_on_service.py](../packages/core/src/jarvis_core/always_on_serv
 
 ## Telegram como canal de conversa (22.2)
 
-O módulo [telegram_channel.py](../packages/core/src/jarvis_core/telegram_channel.py) (`/v1/channels/telegram*`) responde a mensagens do chat dono configurado e ignora silenciosamente qualquer outro `chat_id` ou `sender_id` (`ignored: true`):
+O módulo [telegram_channel.py](../packages/core/src/jarvis_core/telegram_channel.py) (`/v1/channels/telegram*`) atende o dono pareado em chat privado. Long polling (`telegram_poll.py`) roda no core, inclusive em segundo plano, só com a escuta ligada. Respostas voltam ao mesmo chat.
 
 - Nenhum token de bot é gravado no arquivo local `telegram-channel.json`.
-- Ações pedidas por mensagem passam por `Autonomy.decide` (começando com `owner_autonomy_enabled: false`, o que transforma qualquer pedido em proposta; quando habilitado pelo dono, apenas ações permitidas executam e o restante vira proposta).
+- Pareamento por código de 6 dígitos. Grupo, outra pessoa e encaminhamento são ignorados.
+- Comando do dono pareado pode executar só ação de nível 1; o restante pede confirmação no aplicativo.
 - Mensagens recebidas passam por `mask_secrets` e `inspect_untrusted_text` (`untrusted_content: true`).
+- Bot, cofre e Telegram reais não foram validados nesta entrega.
 
 ## Webchat e webhook em loopback (22.4)
 

@@ -216,6 +216,41 @@ class ConnectorSyncEngine:
                 "pending_reviews": len(self._pending),
             }
 
+    def ensure_registered(self, kind: str, account_label: str) -> dict:
+        """Cadastra o conector se ainda não existir; usado após conexão ao vivo confirmada."""
+        kind = str(kind or "").strip().casefold()
+        label = str(account_label or "").strip()
+        if kind not in _ALLOWED_KINDS:
+            raise ConnectorSyncError("Tipo de conector não suportado.")
+        if not label or len(label) > 120:
+            raise ConnectorSyncError("Informe account_label entre 1 e 120 caracteres.")
+        connector_id = hashlib.sha256(
+            f"{kind}:{label.casefold()}".encode("utf-8")
+        ).hexdigest()[:16]
+        existing = self.get_connector(connector_id)
+        if existing is not None:
+            return existing
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._lock:
+            with self._connection() as conn:
+                count = conn.execute("SELECT COUNT(*) FROM connectors").fetchone()[0]
+                if count >= MAX_CONNECTORS:
+                    raise ConnectorSyncError("Limite máximo de 30 conectores atingido.")
+            with self._connection() as conn, conn:
+                conn.execute(
+                    """
+                    INSERT INTO connectors(
+                        id, kind, account_label, read_only,
+                        checkpoint_cursor, total_items, updated_at
+                    ) VALUES (?, ?, ?, 1, '', 0, ?)
+                    """,
+                    (connector_id, kind, label, now),
+                )
+        row = self.get_connector(connector_id)
+        if row is None:
+            raise ConnectorSyncError("Conector não gravado.")
+        return row
+
     def get_connector(self, connector_id: str) -> dict | None:
         with self._connection() as conn:
             row = conn.execute(

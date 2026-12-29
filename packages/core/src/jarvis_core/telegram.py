@@ -69,7 +69,7 @@ class TelegramError(ValueError):
 
 def run_telegram_worker(value):
     """Run one operation with a fifteen-second deadline; never retried here."""
-    writes = value.get("action") not in {"probe", "diagnose", "read_messages"}
+    writes = value.get("action") not in {"probe", "diagnose", "read_messages", "poll_updates"}
     child = subprocess.Popen(
         [sys.executable, "-m", "jarvis_core.telegram_worker"],
         stdin=subprocess.PIPE,
@@ -78,8 +78,12 @@ def run_telegram_worker(value):
         creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )
     try:
-        output, _ = child.communicate(input=json.dumps(value).encode(), timeout=60 if value.get("action") == "send_document" else 15)
-        result = json.loads(output) if len(output) <= 4096 else None
+        deadline = 60 if value.get("action") == "send_document" else (
+            35 if value.get("action") == "poll_updates" else 15
+        )
+        output, _ = child.communicate(input=json.dumps(value).encode(), timeout=deadline)
+        limit = 65536 if value.get("action") in {"poll_updates", "read_messages"} else 4096
+        result = json.loads(output) if len(output) <= limit else None
     except (subprocess.TimeoutExpired, ValueError, OSError):
         # Silence, garbage or deadline after a write request may hide an effect.
         raise TelegramError(writes) from None

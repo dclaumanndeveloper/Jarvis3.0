@@ -55,9 +55,12 @@ do sistema continua sendo pedida pelo próprio sistema na primeira vez.
 - O envio automático **não elimina confirmações**: a [política de autonomia](AUTONOMY.md)
   continua valendo. Nível 3, dupla desconhecida e proposta montada a partir de texto de fora
   sempre pedem o seu clique.
-- Risco aceito: microfone aberto o tempo todo, sem identificar quem fala; qualquer voz ou
-  áudio reproduzido perto do microfone depois de duas palmas vira comando. O detector de
-  palmas ainda não tem taxa de falsos positivos medida.
+- Depois das duas palmas, a fala só vira comando se a transcrição contiver
+  **Jarvis** (ou **ei Jarvis**). Sem essa palavra, o texto vai para o rascunho e
+  não é enviado. Isso não usa biometria de voz e não identifica quem falou.
+- O microfone continua aberto na escuta contínua. Palmas mais a palavra de
+  ativação reduzem o risco de fala solta virar comando; falsos positivos de
+  palma e de transcrição ainda não foram medidos de novo nesta entrega.
 - As opções antigas (modo, caixas de autorização, escuta contínua e envio automático)
   continuam no bloco recolhido **Wake Word · opt-in experimental** da gaveta, para quem
   quiser desligar o envio automático ou usar Wake Word com modelo. Fora da tela principal

@@ -1554,6 +1554,15 @@ class ConversationCommands(PanelUndoMixin, RoutineCommandsMixin):
             result = self._prepare(self.normalize(text), zone)
             if isinstance(result, str):
                 outcome = {"routing": "query", "message": result}
+            elif isinstance(result, dict) and result.get("approved_plan"):
+                outcome = {
+                    "routing": "approved_plan",
+                    "message": (
+                        f"Plano da rotina “{result['name']}” aprovado. "
+                        "Os passos de baixo risco seguem em sequência."
+                    ),
+                    "plan": result,
+                }
             else:
                 outcome = {
                     "routing": "proposal",

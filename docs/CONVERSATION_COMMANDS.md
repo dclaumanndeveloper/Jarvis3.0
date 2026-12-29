@@ -29,7 +29,7 @@ existente. Não há roteamento geral por IA nem paridade integral com o 2.0.
 | `desfazer`, `desfazer a última ação` | Proposta para reverter a última ação confirmada reversível ([Desfazer](#desfazer)) |
 | `o que posso desfazer`, `lista de desfazer` | Lista somente leitura do que ainda dá para desfazer, da mais recente para a mais antiga ([Desfazer](#desfazer)) |
 | `crie a rotina manhã: minhas tarefas; minha agenda`, `gravar rotina noite` … `parar gravação` | Proposta para salvar uma [rotina de comandos](ROUTINES_AND_HISTORY.md#1-rotinas-de-comandos-planos-com-vários-comandos) |
-| `rodar rotina manhã`, depois `próximo passo` | Mostra o plano e prepara um passo por vez, cada um com sua revisão ([rotinas](ROUTINES_AND_HISTORY.md#1-rotinas-de-comandos-planos-com-vários-comandos)) |
+| `rodar rotina manhã`, depois `aprovar plano da rotina` ou `próximo passo` | Mostra o plano; a aprovação única segue os passos de nível 1; `próximo passo` continua um por vez ([rotinas](ROUTINES_AND_HISTORY.md#1-rotinas-de-comandos-planos-com-vários-comandos)) |
 | `quando chegar lembrete com "água" sugira minhas tarefas`, `minhas regras` | Proposta de [regra que só sugere](ROUTINES_AND_HISTORY.md#2-regras-por-evento-só-sugerem) na caixa de entrada, ou lista |
 | `histórico de execução`, `o que foi executado` | Consulta somente leitura do [histórico único](ROUTINES_AND_HISTORY.md#3-histórico-único-de-execução) |
 | `observabilidade`, `latência do turno`, `estado dos disjuntores`, `registro do jarvis` | Consulta somente leitura da [observabilidade](OBSERVABILITY.md) (só durações e contagens) |

@@ -209,6 +209,8 @@ class LocalApiServer:
         self._memory_exclusion_requests: dict[str, _MemoryExclusionRequest] = {}
         self._always_on = None
         self._telegram_channel = None
+        self._telegram_poller = None
+        self._connector_live = None
         self._webchat_webhook = None
         self._whatsapp_channel = None
         self._owner_channels: dict[str, Any] = {}
@@ -370,8 +372,193 @@ class LocalApiServer:
                 self._backups.data_dir,
                 autonomy=self._autonomy,
                 responder=getattr(self._runtime, "_responder", None),
+                send_fn=self._telegram_send_reply,
             )
         return self._telegram_channel
+
+    def _telegram_send_reply(self, chat_id, text):
+        if self._telegram is None:
+            return
+        try:
+            self._telegram._worker({
+                "workspace": self._telegram.workspace,
+                "action": "send_reply",
+                "chat_id": str(chat_id),
+                "text": str(text)[:4096],
+            })
+        except Exception:
+            pass
+
+    def _telegram_poller_service(self):
+        channel = self._telegram_channel_service()
+        if channel is None or self._telegram is None:
+            return None
+        if self._telegram_poller is None:
+            from .telegram_poll import TelegramConversationPoller
+            self._telegram_poller = TelegramConversationPoller(
+                channel, self._telegram._worker, self._telegram.workspace
+            )
+            self._telegram_poller.start()
+        return self._telegram_poller
+
+    def _connector_live_service(self):
+        if self._connectors is None or self._backups is None:
+            return None
+        if self._connector_live is None:
+            from .connector_live import ConnectorLiveService
+            workspace = Path(self._connectors.workspace)
+            self._connector_live = ConnectorLiveService(workspace, self._connectors)
+        return self._connector_live
+
+    def _owner_text_result(self, text, zone, origin="user", *, max_level=2):
+        """Processa um comando da Conversa e devolve o resultado sem HTTP."""
+        if self._commands is None or not isinstance(text, str) or not text.strip():
+            result = self._runtime.process_turn(text if isinstance(text, str) else "")
+            return {"reply": result.response.content, "action_executed": False, "proposal": None}
+        if not self._commands.recognizes(text):
+            result = self._runtime.process_turn(text)
+            return {"reply": result.response.content, "action_executed": False, "proposal": None}
+        outcome = self._commands.prepare(text, zone)
+        if outcome.get("routing") == "approved_plan":
+            return self._execute_approved_plan(zone, origin, max_level=max_level)
+        review = outcome.get("review")
+        if not review:
+            result = self._runtime.process_local_reply(text, outcome["message"])
+            return {"reply": result.response.content, "action_executed": False, "proposal": None}
+        parameters = {"request_id": review["request_id"], "payload_hash": review["payload_hash"]}
+        turn = self._runtime.receive("Ação local revisada na conversa")
+        request = self._runtime.request_approval(
+            turn.id, ActionProposal("commands", "apply", parameters, self._commands.summary(parameters))
+        )
+        decision = self._autonomy_decision(review, origin)
+        if decision is not None and decision.auto and decision.level <= max_level:
+            receipt = self._runtime.confirm_and_execute(
+                request, autonomy={"autonomy_level": decision.level, "autonomy_group": decision.group}
+            )
+            self._commands.discard(parameters)
+            self._autonomy.record(decision, review["capability"], review["action"], str(receipt.state), receipt.message)
+            state = str(receipt.state)
+            return {
+                "reply": receipt.message,
+                "action_executed": state == "confirmed",
+                "proposal": None,
+                "receipt_state": state,
+                "needs_app_confirmation": False,
+                "stop": state in {"failed", "uncertain"},
+            }
+        self._note_requests[request.approval_id] = request
+        self._command_requests[request.approval_id] = {
+            "request": request, "turn_id": turn.id, "expires": time.monotonic() + 300
+        }
+        result = self._runtime.process_local_reply(
+            text, "Confirme esta ação no aplicativo. Nada foi executado pelo canal."
+        )
+        return {
+            "reply": result.response.content,
+            "action_executed": False,
+            "proposal": {"approval_id": request.approval_id},
+            "needs_app_confirmation": True,
+            "stop": True,
+        }
+
+    def _execute_approved_plan(self, zone, origin, *, max_level=1):
+        commands = self._commands
+        run = commands.current_run() if commands is not None else None
+        if run is None or not run.get("approved"):
+            return {
+                "reply": "Nenhum plano aprovado em andamento.",
+                "action_executed": False,
+                "proposal": None,
+            }
+        lines = [f"Plano da rotina “{run['name']}” aprovado."]
+        executed = False
+        pending = None
+        while True:
+            run = commands.current_run()
+            if run is None:
+                break
+            index, total = run["index"], len(run["steps"])
+            if index >= total:
+                commands.stop_run()
+                break
+            step = run["steps"][index]
+            result = self._owner_text_result(step, zone, origin, max_level=max_level)
+            commands.advance_run()
+            lines.append(f"Passo {index + 1} de {total}: {result.get('reply') or ''}")
+            executed = executed or bool(result.get("action_executed"))
+            if result.get("needs_app_confirmation") or result.get("stop"):
+                pending = result.get("proposal")
+                if result.get("needs_app_confirmation"):
+                    lines.append("A rotina parou: confirme o passo de risco no aplicativo.")
+                else:
+                    lines.append("A rotina parou por falha ou resultado incerto.")
+                    commands.stop_run()
+                break
+        return {
+            "reply": "\n".join(lines)[:4000],
+            "action_executed": executed,
+            "proposal": pending,
+            "needs_app_confirmation": pending is not None,
+        }
+
+    def _drain_telegram_channel(self):
+        poller = self._telegram_poller
+        channel = self._telegram_channel
+        if poller is None or channel is None:
+            if channel is not None and channel.status().get("polling"):
+                self._telegram_poller_service()
+            return
+        zone = None
+        for update in poller.drain():
+            if update.get("is_bot") or not str(update.get("text") or "").strip():
+                continue
+            try:
+                channel.handle_inbound(
+                    update,
+                    command_handler=lambda text: self._owner_text_result(
+                        text, zone, "user", max_level=1
+                    ),
+                )
+            except Exception:
+                continue
+
+    def _orchestrator_executor(self, tool_name, arguments):
+        args = arguments if isinstance(arguments, dict) else {}
+        if tool_name == "list_tasks":
+            items = []
+            if self._tasks is not None:
+                items = [
+                    {"id": item.get("id"), "title": item.get("title"), "status": item.get("status")}
+                    for item in self._tasks.list()[:50]
+                ]
+            return {"tasks": items, "count": len(items)}
+        if tool_name == "search_memory":
+            query = str(args.get("query") or args.get("q") or "")[:200]
+            hits = self._memory.search(query) if self._memory is not None and query else ()
+            return {"hits": [{"id": h.id, "title": h.title} for h in list(hits)[:20]]}
+        if tool_name == "create_note":
+            if self._notes is None:
+                raise ValueError("Notas indisponíveis.")
+            content = str(args.get("content") or args.get("text") or "").strip()
+            if not content:
+                raise ValueError("Nota sem texto.")
+            from .turns import ActionProposal as Proposal
+            receipt = self._notes(
+                Proposal("notes", "create", {"content": content[:10_000]}, "Nota do orquestrador")
+            )
+            return {"state": str(receipt.state), "message": receipt.message}
+        if tool_name == "summarize_feeds":
+            items = []
+            if self._connectors is not None:
+                for connector in self._connectors.status().get("connectors", []):
+                    if connector.get("kind") in {"gmail", "feeds", "notion", "google_drive"}:
+                        items.extend(self._connectors.list_items(connector["id"], limit=5))
+            return {
+                "items": [
+                    {"title": i.get("title"), "untrusted_content": True} for i in items[:20]
+                ]
+            }
+        raise ValueError("Ferramenta sem executor real.")
 
     def _webchat_webhook_service(self):
         if self._backups is None:
@@ -576,6 +763,16 @@ class LocalApiServer:
                 except (OSError, ValueError, RuntimeError): pass
             self._tick_generic_scheduler()
             self._heartbeat_always_on()
+            try:
+                self._drain_telegram_channel()
+            except (OSError, ValueError, RuntimeError):
+                pass
+            live = self._connector_live
+            if live is not None:
+                try:
+                    live.tick()
+                except (OSError, ValueError, RuntimeError):
+                    pass
         server.scheduler_tick = tick
         self._server = server
         self._thread = Thread(
@@ -584,6 +781,12 @@ class LocalApiServer:
             daemon=True,
         )
         self._thread.start()
+        try:
+            channel = self._telegram_channel_service()
+            if channel is not None and channel.status().get("polling"):
+                self._telegram_poller_service()
+        except (OSError, ValueError):
+            pass
 
     def stop(self) -> None:
         if self._server is None:
@@ -650,6 +853,9 @@ class LocalApiServer:
             self._telegram.close()
             try: self._telegram.drain_audit(self._runtime.record_scheduled_effect)
             except (OSError, ValueError, RuntimeError, sqlite3.Error): pass
+        if self._telegram_poller is not None:
+            self._telegram_poller.close()
+            self._telegram_poller = None
 
     def _autonomy_decision(self, review, origin="user"):
         """What the autonomy policy says about a Conversa review; ``external`` always asks."""
@@ -1013,9 +1219,19 @@ class LocalApiServer:
                         return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "telegram_channel_unavailable"})
                     from .telegram_channel import TelegramChannelError
                     try:
+                        outer._telegram_poller_service()
                         return self._json(HTTPStatus.OK, service.status())
                     except TelegramChannelError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/live":
+                    service = outer._connector_live_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_live_unavailable"})
+                    from .connector_live import ConnectorLiveError
+                    try:
+                        return self._json(HTTPStatus.OK, service.status())
+                    except ConnectorLiveError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_live", "message": str(exc)[:300]})
                 if route.path == "/v1/webchat":
                     from .webchat_webhook import render_webchat_html
                     return self._html(HTTPStatus.OK, render_webchat_html())
@@ -1868,6 +2084,94 @@ class LocalApiServer:
                         )
                     except (ValueError, TelegramChannelError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": str(exc)[:300]})
+                if route.path == "/v1/channels/telegram/pair":
+                    service = outer._telegram_channel_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "telegram_channel_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .telegram_channel import TelegramChannelError
+                    try:
+                        action = payload.get("action") if isinstance(payload, dict) else None
+                        if action == "start":
+                            outer._telegram_poller_service()
+                            started = service.start_pairing()
+                            service.set_polling(True)
+                            return self._json(HTTPStatus.OK, {**service.status(), "pairing_code": started.get("pairing_code")})
+                        if action == "cancel":
+                            return self._json(HTTPStatus.OK, service.cancel_pairing())
+                        if action == "unpair":
+                            return self._json(HTTPStatus.OK, service.unpair())
+                        if action == "polling":
+                            outer._telegram_poller_service()
+                            return self._json(HTTPStatus.OK, service.set_polling(bool(payload.get("enabled"))))
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel"})
+                    except (ValueError, TelegramChannelError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/live/connect":
+                    service = outer._connector_live_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_live_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .connector_live import ConnectorLiveError
+                    try:
+                        kind = payload.get("kind") if isinstance(payload, dict) else None
+                        if kind in {"gmail", "google_drive"}:
+                            return self._json(HTTPStatus.OK, service.connect_google(kind, payload))
+                        if kind == "notion":
+                            return self._json(HTTPStatus.OK, service.connect_notion(payload))
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_live"})
+                    except (ValueError, ConnectorLiveError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_live", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/live/auth-url":
+                    service = outer._connector_live_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_live_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    return self._json(HTTPStatus.OK, service.auth_url(str((payload or {}).get("kind") or "")))
+                if route.path == "/v1/connectors/live/sync":
+                    service = outer._connector_live_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_live_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .connector_live import ConnectorLiveError
+                    try:
+                        return self._json(HTTPStatus.OK, service.sync(str(payload.get("kind") or "")))
+                    except (ValueError, ConnectorLiveError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_live", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/live/settings":
+                    service = outer._connector_live_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_live_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .connector_live import ConnectorLiveError
+                    try:
+                        if "periodic" in payload:
+                            service.set_periodic(bool(payload.get("periodic")))
+                        return self._json(HTTPStatus.OK, service.configure_targets(payload))
+                    except (ValueError, ConnectorLiveError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_live", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/live/disconnect":
+                    service = outer._connector_live_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_live_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .connector_live import ConnectorLiveError
+                    try:
+                        return self._json(HTTPStatus.OK, service.disconnect(str(payload.get("kind") or "")))
+                    except (ValueError, ConnectorLiveError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_live", "message": str(exc)[:300]})
                 if route.path == "/v1/channels/telegram/inbound":
                     service = outer._telegram_channel_service()
                     if service is None:
@@ -2073,6 +2377,7 @@ class LocalApiServer:
                                 payload.get("session_id", ""),
                                 payload.get("request_id", ""),
                                 payload.get("payload_hash", ""),
+                                executor=outer._orchestrator_executor,
                             ),
                         )
                     except (ValueError, ToolOrchestratorError) as exc:
@@ -3473,6 +3778,13 @@ class LocalApiServer:
                 with timer.stage("route"):
                     outcome = outer._commands.prepare(text, zone)
                 request, review, decision = None, outcome.get("review"), None
+                if outcome.get("routing") == "approved_plan":
+                    ran = outer._execute_approved_plan(zone, origin, max_level=1)
+                    result = outer._runtime.process_local_reply(text, ran["reply"])
+                    command = None
+                    if ran.get("needs_app_confirmation") and ran.get("proposal"):
+                        command = {"approval": {"approval_id": ran["proposal"].get("approval_id")}, "preview": {}, "project_id": outer._commands.project_id, "expires_in": 300}
+                    return self._json(HTTPStatus.CREATED, {"id": result.turn.id, "status": result.turn.status, "routing": "approved_plan", "context_consumed": False, "command": command, "autonomy": None, "response": {"id": result.response.id, "turn_id": result.turn.id, "role": result.response.role, "content": result.response.content, "kind": result.response.kind}})
                 try:
                     if review:
                         with timer.stage("approval"):

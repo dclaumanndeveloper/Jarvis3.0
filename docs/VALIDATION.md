@@ -139,11 +139,15 @@ O código das fases 1 a 13 está na `main`, verificado só em Linux. Para fechar
 1. **CI:** liberar a cobrança do GitHub Actions e rodar *Development checks* no `main`, até o `Agentic gate`
    ficar verde em Linux e Windows.
 2. **Windows real:** rodar `python scripts/windows_validation.py` e o roteiro manual acima.
-3. **Chave de atualização:** decidir se fixa uma chave pública Ed25519 em `update_keys.json`; sem ela,
+3. **Chave de atualização:** gerar o par na sua máquina com `python scripts/update_keys.py generate`,
+   fixar só a pública com `install` e assinar o manifesto. Sem chave em `update_keys.json`,
    toda atualização é recusada ([APP_UPDATES_AND_WINDOWS.md](APP_UPDATES_AND_WINDOWS.md)).
+   Esta entrega não gerou chave privada na VM.
 4. **Dados reais do 2.0:** importar uma cópia de `%APPDATA%\Jarvis2.0` num projeto de teste
    ([LEGACY_IMPORT.md](LEGACY_IMPORT.md)).
 5. **Contas e hardware:** modelos locais, microfone, câmera, dois monitores e contas de teste (seções 4 e 5).
+   Também falta validar de verdade: bot Telegram e pareamento, OAuth Gmail/Drive, token Notion,
+   cofre do sistema, palavra **Jarvis** após as palmas e o modo leve na GUI nativa.
 
 Só depois disso cada linha do inventário pode passar de "não validado" para "validado em <sistema>".
 

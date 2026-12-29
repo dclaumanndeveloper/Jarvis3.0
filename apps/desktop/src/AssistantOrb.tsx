@@ -10,7 +10,7 @@ export type StageBubble = { text: string; source?: string };
 type Props = {
   cards?: StageCard[]; bubble?: StageBubble | null;
   recording: boolean; speaking: boolean; busy: boolean; wakeActive: boolean;
-  wake?: WakeState; voiceEnabled?: boolean; onToggleVoice?: () => void;
+  wake?: WakeState; voiceEnabled?: boolean; onToggleVoice?: () => void; stillOrb?: boolean;
   /** Orb detail: how heavy the work is, tools running now, and a counter that bumps on each failure. */
   effort?: Effort; tools?: number; alertKey?: number;
   /** Called when the orb's motion changes, and once with an idle snapshot on unmount; feeds the floating orb window. */
@@ -87,7 +87,7 @@ function ParticleSphere({ energy, mode }: { energy: number; mode: Mode }) {
   return <canvas ref={canvas} className="assistant-canvas" aria-hidden="true" />;
 }
 
-type SphereProps = { energy: number; mode: Mode; wakeBeat: boolean; effort?: Effort; tools?: number; alertKey?: number };
+type SphereProps = { energy: number; mode: Mode; wakeBeat: boolean; effort?: Effort; tools?: number; alertKey?: number; still?: boolean };
 const NEURAL_SIZE = 460;
 const ORB_ACCENT = "#22d3ee";
 
@@ -137,8 +137,8 @@ function NeuralSphere({ energy, mode, wakeBeat, effort, tools, alertKey, onUnava
 export function Sphere(props: SphereProps) {
   const [neuralFailed, setNeuralFailed] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const unavailable = useCallback(() => setNeuralFailed(true), []);
-  return neuralFailed
-    ? <ParticleSphere energy={props.energy} mode={props.mode} />
+  return neuralFailed || props.still
+    ? <ParticleSphere energy={props.still ? 0 : props.energy} mode={props.still ? "idle" : props.mode} />
     : <NeuralSphere {...props} onUnavailable={unavailable} />;
 }
 
@@ -190,7 +190,7 @@ export function AssistantOrb(props: Props) {
     {toggleable
       ? <button type="button" className="assistant-pill quiet-button" aria-pressed={voiceEnabled !== false && !wake?.halted} aria-label={`JARVIS: ${label}. ${voiceEnabled === false || wake?.halted ? "Ligar escuta" : "Pausar escuta"}`} onClick={onToggleVoice}>{content}</button>
       : <div className="assistant-pill">{content}</div>}
-    <div className={`assistant-sphere${active ? " active" : ""}`} aria-hidden="true"><Sphere energy={energy} mode={mode} wakeBeat={wake?.phase === "command"} effort={effort} tools={tools} alertKey={alertKey} /></div>
+    <div className={`assistant-sphere${active ? " active" : ""}`} aria-hidden="true"><Sphere energy={energy} mode={mode} wakeBeat={wake?.phase === "command"} effort={effort} tools={tools} alertKey={alertKey} still={props.stillOrb} /></div>
     <p role="status">{hint}</p>
     {cards.length > 0 && <ul className="stage-cards" aria-label="Contexto do momento">
       {cards.slice(0, 3).map((card, index) => <li key={card.id} className={`stage-card stage-card-${card.tone} slot-${index}`}><strong>{card.title}</strong>{card.value && <b className="stage-value">{card.value}</b>}{card.body && <span>{card.body}</span>}</li>)}

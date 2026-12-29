@@ -2,8 +2,10 @@
 
 Levantamento, somente leitura, das funções do [OpenJarvis](https://github.com/open-jarvis/OpenJarvis)
 (Stanford Hazy Research / Scaling Intelligence Lab, Apache 2.0) que o Jarvis 3.0 ainda não tem.
-Este documento **não** é decisão de produto nem roteiro: nada aqui foi implementado, e cada
-item precisa passar pelo [roteiro de capacidade nova](NEW_CAPABILITY.md) antes de virar código.
+Este documento começou como levantamento. Vários itens já têm recorte no 3.0
+(conectores, briefing, canais, memória de documentos). O texto abaixo conserva o
+levantamento original e **não** afirma validação com contas ou hardware reais.
+Cada item novo ainda precisa passar pelo [roteiro de capacidade nova](NEW_CAPABILITY.md).
 
 ## Base da comparação
 
@@ -35,14 +37,12 @@ armazenamento ou integração externa), **G** grande (várias fases ou mudança 
    arquivos (PDF, Markdown, código, Office) em trechos, buscar por BM25 e embeddings fundidos (RRF) e
    responder perguntas em vários saltos citando o trecho. O 3.0 só indexa notas, tarefas, conversas e
    projetos. **M/G.**
-2. **Conectores de dados pessoais somente leitura** (Gmail/IMAP, Google Drive, Contatos, Google Tasks,
-   Outlook e-mail). O 3.0 já tem OAuth desktop PKCE e cofre para os calendários, que podem ser
-   reaproveitados. **M por conector.**
-3. **Conversar com o Jarvis por WhatsApp** (e depois Discord/Slack). Hoje só o Telegram existe, com
-   envio revisado e leitura revisada de mensagens. **M/G.**
-4. **Briefing matinal agendado com áudio**, juntando e-mail, agenda, clima, notícias e saúde. O 3.0 tem
-   o resumo do dia sob consulta e envio ao Telegram, mas não agrega fontes externas nem gera áudio
-   agendado. **M** (depende do item 2).
+2. **Conectores de dados pessoais somente leitura.** Há motor incremental, conectores e
+   sincronização ao vivo opt-in de Gmail, Drive e Notion com cofre; contas reais não validadas.
+3. **Conversar com o Jarvis por WhatsApp** (e depois Discord/Slack). O Telegram tem envio
+   revisado, leitura revisada e canal de conversa pareado opt-in; bot real não validado.
+4. **Briefing matinal agendado com áudio.** O briefing agrega fontes já sincronizadas e pode
+   ser agendado; o áudio depende do Piper local. Contas reais não validadas.
 5. **Ciclo de aprendizado a partir de traces até o ajuste fino LoRA/QLoRA** de um modelo local, que é o
    caminho para o modelo em português do Brasil. O 3.0 só tem propostas revisadas de estilo e padrões
    de uso. **G.**

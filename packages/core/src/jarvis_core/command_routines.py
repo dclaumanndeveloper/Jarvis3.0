@@ -1,9 +1,9 @@
-"""Rotinas de comandos e regras de sugestão por evento; nada aqui executa um comando.
+"""Rotinas de comandos e regras de sugestão por evento.
 
 Uma **rotina de comandos** é uma lista nomeada de 2 a 8 comandos locais da Conversa, salva neste
-projeto. Rodá-la mostra o plano inteiro e prepara **um passo por vez**, quando você pede
-("próximo passo"); cada passo é o comando de sempre, com a mesma revisão e confirmação de uso
-único. Ela pode ser escrita de uma vez ou **gravada** a partir dos comandos que você envia.
+projeto. Rodá-la mostra o plano inteiro. O dono pode aprovar o plano visível uma vez; os passos
+de nível 1 seguem em sequência. Passos de risco param para confirmação. Falha ou resultado
+incerto interrompe. Sem essa aprovação, cada passo continua pedindo "próximo passo".
 
 Uma **regra por evento** só acrescenta uma sugestão derivada à caixa de entrada quando um item de
 um tipo (lembrete, alerta de página, prazo de tarefa) aparece lá. A sugestão é texto: para agir,
@@ -406,6 +406,10 @@ class RoutineCommandsMixin:
         "próximo passo", "proximo passo", "próximo passo da rotina", "proximo passo da rotina",
         "continuar rotina", "continue a rotina", "seguir rotina",
     })
+    _PLAN_APPROVE = frozenset({
+        "aprovar plano da rotina", "aprovar o plano da rotina", "confirmar plano da rotina",
+        "executar plano da rotina", "executar plano aprovado", "aprovar e executar a rotina",
+    })
     _RUN_STOP = frozenset({
         "parar rotina", "pare a rotina", "cancelar rotina", "encerrar rotina", "interromper rotina",
     })
@@ -458,7 +462,7 @@ class RoutineCommandsMixin:
         query = stripped.casefold()
         sets = (
             self._ROUTINE_LIST, self._RECORD_STOP, self._RECORD_CANCEL, self._STEP_NEXT,
-            self._RUN_STOP, self._RULE_LIST, self._HISTORY_READS,
+            self._PLAN_APPROVE, self._RUN_STOP, self._RULE_LIST, self._HISTORY_READS,
         )
         patterns = (
             self._ROUTINE_RECORD, self._ROUTINE_RUN, self._ROUTINE_DELETE, self._RULE_DELETE,
@@ -516,6 +520,8 @@ class RoutineCommandsMixin:
             if had:
                 return "Rotina interrompida; nenhum outro passo será preparado."
             return "Nenhuma rotina em andamento."
+        if query in self._PLAN_APPROVE:
+            return self._approve_plan()
         if query in self._STEP_NEXT:
             return self._next_step(zone)
         match = self._ROUTINE_RECORD.fullmatch(stripped)
@@ -689,14 +695,52 @@ class RoutineCommandsMixin:
             "steps": list(routine["steps"]),
             "index": 0,
             "expires": time.monotonic() + RUN_TTL,
+            "awaiting_approval": True,
+            "approved": False,
         }
         rows = "\n".join(f"{index}. {step}" for index, step in enumerate(routine["steps"], 1))
         return (
             f"Plano da rotina “{routine['name']}” ({len(routine['steps'])} passos), nada foi "
-            f"executado:\n{rows}\nEnvie 'próximo passo' para preparar o passo 1. Cada passo é o "
-            "comando de sempre, com revisão e confirmação próprias; 'parar rotina' interrompe."
+            f"executado:\n{rows}\nEnvie 'aprovar plano da rotina' para autorizar o plano visível "
+            "uma vez: passos de baixo risco seguem em sequência. Passos de risco param para "
+            "confirmação. Ou envie 'próximo passo' para o modo antigo, um passo por vez. "
+            "'parar rotina' interrompe."
             + replaced
         )
+
+    def _approve_plan(self):
+        run = self._run
+        if run is None or run["expires"] <= time.monotonic():
+            self._run = None
+            return "Nenhuma rotina em andamento. Envie 'rodar rotina NOME'."
+        if run.get("approved"):
+            return "O plano desta rotina já foi aprovado."
+        run["awaiting_approval"] = False
+        run["approved"] = True
+        run["expires"] = time.monotonic() + RUN_TTL
+        return {"approved_plan": True, "name": run["name"], "steps": list(run["steps"])}
+
+    def current_run(self):
+        run = self._run
+        if run is None or run["expires"] <= time.monotonic():
+            self._run = None
+            return None
+        return run
+
+    def advance_run(self):
+        run = self.current_run()
+        if run is None:
+            return None
+        run["index"] += 1
+        run["expires"] = time.monotonic() + RUN_TTL
+        if run["index"] >= len(run["steps"]):
+            finished = dict(run)
+            self._run = None
+            return finished
+        return run
+
+    def stop_run(self):
+        self._run = None
 
     def _next_step(self, zone):
         run = self._run
