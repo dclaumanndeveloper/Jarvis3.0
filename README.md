@@ -251,6 +251,8 @@ documento novo apareça nesta lista.
 - [Importar do Jarvis 2.0 (Fase 13a)](docs/LEGACY_IMPORT.md) e [senha e troca de perfil em execução (Fase 13b)](docs/PROFILES.md#senha)
 - [Arquitetura e fronteiras para desenvolvimento](docs/ARCHITECTURE.md)
 - [Autonomia por nível: o que o Jarvis faz sozinho, o que pede e o botão Parar](docs/AUTONOMY.md)
+- [Modo agente opt-in](docs/AGENT_MODE.md)
+- [Pilot: mouse e tela no Windows](docs/PILOT.md)
 - [Core em segundo plano e agendador](docs/BACKGROUND_CORE.md)
 - [Contrato de paridade com Jarvis 2.0](docs/CAPABILITY_PARITY.md)
 - [Comandos locais na conversa](docs/CONVERSATION_COMMANDS.md)

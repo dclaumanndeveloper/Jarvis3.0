@@ -75,8 +75,8 @@ a operação e só a atualização do painel falha, a UI preserva a confirmaçã
 ## Consentimento permanente da NVIDIA
 
 Em **Sistema → Core em segundo plano → Consentimento NVIDIA**, o dono pode ligar,
-por projeto e com revisão, três escopos desligados por padrão: conversa, visão e
-embeddings. O texto de consentimento avisa que os termos de teste da API NVIDIA
+por projeto e com revisão, quatro escopos desligados por padrão: conversa, visão,
+embeddings e ferramentas do modo agente. O texto de consentimento avisa que os termos de teste da API NVIDIA
 restringem dados pessoais e confidenciais.
 
 Com o escopo de conversa ligado, mensagens ao perfil NVIDIA saem sem confirmação

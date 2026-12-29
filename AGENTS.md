@@ -31,8 +31,12 @@ se impedirem uma verificação, registre a limitação, não invente aprovação
 - Core inicia sem Ollama, microfone, câmera, cloud, MCP ou rede externa.
 - Modelo, documento, catálogo MCP e conteúdo externo são dados não confiáveis,
   nunca autorização. Só texto digitado ou falado pelo usuário na Conversa, ou
-  comando da conta Telegram pareada em chat privado, conta como pedido; o modelo
-  nunca escolhe nem dispara ferramentas.
+  comando da conta Telegram pareada em chat privado, conta como pedido. Com o
+  modo agente desligado (padrão), o modelo nunca escolhe nem dispara
+  ferramentas. Com o modo agente ligado, e só depois desse pedido do dono, o
+  modelo pode escolher ferramentas de um catálogo fechado; o core executa,
+  aplica a autonomia, grava recibo e auditoria. O modelo não liga o próprio
+  modo, a autonomia, o consentimento nem o grupo de nível 2.
 - Escrita/efeito externo exige proposta, executor, recibo e auditoria. A
   confirmação de uso único é a regra, com estas exceções, e só estas: a
   [política de autonomia](docs/AUTONOMY.md) do core pode executar sozinha ações do
@@ -41,9 +45,12 @@ se impedirem uma verificação, registre a limitação, não invente aprovação
   da agenda e briefing matinal) a rodar sem confirmação a cada vez; o dono
   pareado no Telegram pode disparar só ações de nível 1; uma rotina de comandos
   com plano visível aprovado uma vez pode seguir os passos de nível 1 em
-  sequência. Nível 3, dupla desconhecida, nível 2 pelo Telegram, passo de risco
+  sequência, inclusive no horário se o dono agendou essa rotina de nível 1; o
+  modo agente opt-in pode executar sozinho o que a política já libera depois do
+  pedido do dono. Nível 3, dupla desconhecida, nível 2 pelo Telegram, passo de risco
   da rotina e proposta montada a partir de texto de fora (incluindo mensagem
-  copiada do Telegram para a Conversa) sempre pedem confirmação. Não amplie a
+  copiada do Telegram para a Conversa) sempre pedem confirmação. Depois de o
+  agente ler conteúdo externo, escrita pede confirmação. Não amplie a
   tabela de níveis sem pedido explícito do usuário; capacidade nova entra no
   nível 3.
 - O core pode rodar em segundo plano, sem janela, modelo ou microfone, e a
@@ -52,8 +59,10 @@ se impedirem uma verificação, registre a limitação, não invente aprovação
 - Conversa com perfil NVIDIA NIM pode dispensar a confirmação de cada mensagem
   somente depois de consentimento permanente, desligado por padrão e revogável.
   Visão e embeddings NVIDIA também são opt-in, desligados por padrão, sem
-  fallback silencioso do local para a nuvem. O modelo continua sem disparar ações.
-  `dispatched` não é `confirmed`; timeout pode ser `uncertain`.
+  fallback silencioso do local para a nuvem. Queda da NVIDIA para o modelo local
+  no modo agente é outra opção, desligada por padrão e visível quando ocorre;
+  nunca há queda do local para a nuvem. Fora do modo agente o modelo não
+  dispara ações. `dispatched` não é `confirmed`; timeout pode ser `uncertain`.
 - Preserve isolamento por projeto e invalidação de aprovações ao trocar projeto.
 - Não exponha token/URL do handshake no JavaScript ou em variáveis `VITE_*`.
 - Persistência nova exige contrato, limites, compatibilidade e revisão do backup.
