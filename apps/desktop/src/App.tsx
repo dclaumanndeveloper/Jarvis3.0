@@ -43,6 +43,7 @@ import { SelfReport } from "./SelfReport";
 import { ExecutionHistory } from "./ExecutionHistory";
 import { Observability } from "./Observability";
 import { Autonomy, AutonomyStop } from "./Autonomy";
+import { AlwaysOnPanel } from "./AlwaysOnPanel";
 import { DraftOrigin, draftOrigin } from "./autonomyView";
 import { OpenInWindow, panelView } from "./PanelWindows";
 import { emit } from "@tauri-apps/api/event";
@@ -598,6 +599,7 @@ export function App() {
       {activeView === "developer" && activeProjectId && <Developer key={activeProjectId} />}
       {activeView === "earth" && <Earth />}
       {activeView === "system" && <Autonomy />}
+      {activeView === "system" && activeProjectId && <AlwaysOnPanel projectId={activeProjectId} />}
       {activeView === "system" && <Profiles />}
       {activeView === "system" && <details><summary>Identidade do Jarvis — nome, tom, valores e limites</summary><IdentityPanel /></details>}
       {activeView === "system" && activeProjectId && <details><summary>Perfil do usuário — preferências de trabalho ligadas à Identidade</summary><UserProfilePanel key={`user-profile-${activeProjectId}`} /></details>}

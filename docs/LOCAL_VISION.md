@@ -94,8 +94,10 @@ local confiável: um serviço modificado que oculta encaminhamento externo está
 da garantia. Além da configuração padrão em `vision.json` (exigida como chave de
 ativação opt-in), o painel aceita **perfis locais** do projeto (`ollama` e
 `llama_cpp` em loopback via `/v1/chat/completions` multimodal com `image_url`), e
-**recusa incondicionalmente todos os perfis em nuvem** (`openai`, `nvidia`) para
-que quadros da câmera, tela ou arquivos não saiam do computador. Não há envio
+**recusa perfis em nuvem** (`openai`, `nvidia`) enquanto o consentimento NVIDIA
+de visão estiver desligado. Com o consentimento ligado, o quadro revisado pode
+ir a `https://integrate.api.nvidia.com/v1/chat/completions` com o modelo
+`nvidia/nemotron-nano-12b-v2-vl`, sem fallback para o modelo local. Não há envio
 direto da imagem à internet pelo Jarvis.
 
 Arquivo inválido/symlink é preservado e degrada só visão. Restauração descarta

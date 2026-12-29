@@ -48,22 +48,33 @@ def backend():
         ) from None
 
 
-def infer(value, prompt, key="", *, opener=None):
+def infer(value, prompt, key="", *, opener=None, history=None, max_tokens=1024, timeout=15):
     from .secret_scanner import mask_secrets
 
     value, prompt = profile(value), text(prompt)
     prompt, _ = mask_secrets(prompt, include_pii=(value["provider"] in CLOUD))
-    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]
+    messages = [{"role": "system", "content": SYSTEM}]
+    if isinstance(history, list):
+        for item in history[:12]:
+            if (
+                isinstance(item, dict)
+                and item.get("role") in {"user", "assistant"}
+                and isinstance(item.get("content"), str)
+                and item["content"].strip()
+            ):
+                messages.append({"role": item["role"], "content": item["content"][:4000]})
+    messages.append({"role": "user", "content": prompt})
     payload = {"model": value["model"], "messages": messages, "stream": False}
+    token_limit = max_tokens if type(max_tokens) is int and 1 <= max_tokens <= 2048 else 1024
     if value["provider"] == "ollama":
         # Refuse Ollama remote aliases using the server's own metadata before sending text.
         from .ollama import OllamaClient
 
         OllamaClient(value["url"], value["model"], timeout_s=5).text_identity()
-        payload["options"] = {"num_predict": 1024}
+        payload["options"] = {"num_predict": token_limit}
         payload["keep_alive"] = 0
     else:
-        payload["max_completion_tokens" if value["provider"] == "openai" else "max_tokens"] = 1024
+        payload["max_completion_tokens" if value["provider"] == "openai" else "max_tokens"] = token_limit
         if value["provider"] == "openai":
             payload["store"] = False
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
@@ -77,7 +88,7 @@ def infer(value, prompt, key="", *, opener=None):
     _STATE["applied"] = True
     try:
         with (opener or build_opener(ProxyHandler({}), NoRedirect())).open(
-            request, timeout=15
+            request, timeout=timeout if type(timeout) in {int, float} and 1 <= timeout <= 60 else 15
         ) as response:
             raw = response.read(65537)
     except HTTPError as error:
@@ -130,19 +141,31 @@ def operate(request, *, vault=None, http=infer):
     expected = {"workspace", "profile", "action"} | (
         {"key"} if action == "save" else {"text"} if action == "generate" else set()
     )
-    if set(request) != expected:
+    optional = {"history", "max_tokens", "timeout", "text_limit"}
+    if action == "generate":
+        if not expected <= set(request) or set(request) - expected - optional:
+            raise Refused("Pedido inválido.")
+    elif set(request) != expected:
         raise Refused("Pedido inválido.")
     value = profile(request["profile"])
     name = service(request["workspace"], value)
     cloud = value["provider"] in CLOUD
     if action == "generate":
-        prompt = text(request["text"])
+        limit = request.get("text_limit", 4000)
+        prompt = text(request["text"], limit=limit if limit in {4000, 8000} else 4000)
         key = (vault or backend()).get_password(name, "api-key") if cloud else ""
         if cloud and (not isinstance(key, str) or not KEY.fullmatch(key)):
             raise Refused(
                 "Chave ausente no cofre deste perfil. Cadastre-a em Sistema → Provedores de IA."
             )
-        return {"ok": True, "text": http(value, prompt, key)}
+        extra = {}
+        if isinstance(request.get("history"), list):
+            extra["history"] = request["history"]
+        if "max_tokens" in request:
+            extra["max_tokens"] = request["max_tokens"]
+        if "timeout" in request:
+            extra["timeout"] = request["timeout"]
+        return {"ok": True, "text": http(value, prompt, key, **extra)}
     if not cloud:
         raise Refused("Este provedor local não usa chave.")
     vault = vault or backend()
@@ -164,7 +187,7 @@ def operate(request, *, vault=None, http=infer):
 
 
 def main():
-    Timer(40, lambda: os._exit(124)).start()
+    Timer(70, lambda: os._exit(124)).start()
     try:
         raw = sys.stdin.buffer.read(65537)
         if len(raw) > 65536:

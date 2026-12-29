@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import secrets
+import subprocess
 import sys
 import time
 from copy import deepcopy
@@ -43,6 +44,64 @@ def build_windows_task_command(task_name: str, core_entry: str) -> list[str]:
         core_entry,
         "/F",
     ]
+
+
+def write_windows_launcher(data_dir: Path, python: Path, source: Path) -> Path:
+    """Grava um .cmd local que sobe só o core, sem janela, modelo ou microfone."""
+    if not data_dir.is_absolute() or not python.is_absolute() or not source.is_absolute():
+        raise AlwaysOnServiceError("Caminhos do serviço devem ser absolutos.")
+    launcher = data_dir / "always-on-launch.cmd"
+    lines = [
+        "@echo off",
+        f'set "PYTHONPATH={source}"',
+        f'set "JARVIS_DATA_DIR={data_dir}"',
+        f'"{python}" -m jarvis_core.server --background',
+        "",
+    ]
+    launcher.write_text("\r\n".join(lines), encoding="utf-8")
+    return launcher
+
+
+def default_service_runner(data_dir: Path, python: Path | None = None, source: Path | None = None):
+    """Runner real: no Windows registra tarefa ONLOGON; nos testes o chamador injeta outro."""
+
+    def run(op: str, cfg: dict) -> None:
+        task_name = str(cfg.get("task_name") or "Jarvis3AlwaysOn")
+        if sys.platform != "win32":
+            return
+        if op == "install":
+            if python is None or source is None:
+                raise AlwaysOnServiceError("Python e código do core são obrigatórios no Windows.")
+            launcher = write_windows_launcher(data_dir, python, source)
+            command = build_windows_task_command(task_name, str(launcher))
+            created = subprocess.run(command, check=False, capture_output=True, text=True)
+            if created.returncode != 0:
+                raise AlwaysOnServiceError("Não foi possível registrar a tarefa do Windows.")
+            subprocess.run(
+                ["schtasks", "/Run", "/TN", task_name],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            return
+        if op in {"uninstall", "stop"}:
+            subprocess.run(
+                ["schtasks", "/End", "/TN", task_name],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            if op == "uninstall":
+                subprocess.run(
+                    ["schtasks", "/Delete", "/TN", task_name, "/F"],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+            return
+        raise AlwaysOnServiceError("Operação de serviço inválida.")
+
+    return run
 
 
 class AlwaysOnService:
@@ -245,6 +304,8 @@ class AlwaysOnService:
                 "backup_included": False,
                 "windows_task_preview": build_windows_task_command(
                     state.get("task_name", "Jarvis3AlwaysOn"),
-                    "python -m jarvis_core.server",
+                    str(self.data_dir / "always-on-launch.cmd"),
                 ),
+                "background_core": True,
+                "ui_in_background": False,
             }

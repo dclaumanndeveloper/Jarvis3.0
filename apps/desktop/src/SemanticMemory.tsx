@@ -5,6 +5,8 @@ import { confirmNote, listMemory, type MemoryEntry, type NoteProposal } from "./
 type Settings = { enabled: boolean; url: string; model: string };
 type LocalProfile = { id: string; name: string; model: string };
 type Status = {
+  nvidia_profiles?: LocalProfile[];
+  nvidia_embeddings_allowed?: boolean;
   busy: boolean;
   configured: boolean;
   message: string;
@@ -62,7 +64,8 @@ export function SemanticMemory({ contextLocked, onResults }: { contextLocked: bo
   }
   const ollamaProfiles = status?.ollama_profiles ?? [];
   const llamaProfiles = status?.llama_profiles ?? [];
-  const activeProfileId = [...ollamaProfiles, ...llamaProfiles].some(item => item.id === profileId) ? profileId : "";
+  const nvidiaProfiles = status?.nvidia_embeddings_allowed ? (status.nvidia_profiles ?? []) : [];
+  const activeProfileId = [...ollamaProfiles, ...llamaProfiles, ...nvidiaProfiles].some(item => item.id === profileId) ? profileId : "";
   async function propose(action: string) {
     await run(async () => { const next = await invoke<NoteProposal>("semantic_memory", { action: "propose", parameters: { action, ...(action === "save" ? { settings } : {}), ...(action === "build" || action === "query" ? { request_id: preview?.request_id, payload_hash: preview?.payload_hash } : {}) } }); if (alive.current) setProposal(next); });
   }
@@ -83,8 +86,10 @@ export function SemanticMemory({ contextLocked, onResults }: { contextLocked: bo
       <option value="">Configuração semântica padrão ({settings.model})</option>
       {ollamaProfiles.map(item => <option key={item.id} value={item.id}>Ollama local · {item.name} ({item.model})</option>)}
       {llamaProfiles.map(item => <option key={item.id} value={item.id}>llama.cpp local · {item.name} ({item.model})</option>)}
+      {nvidiaProfiles.map(item => <option key={item.id} value={item.id}>NVIDIA · {item.name} ({item.model})</option>)}
     </select></label>
-    {(status?.blocked_cloud_count ?? 0) > 0 && <p role="note">Perfis em nuvem ({status?.blocked_cloud_count}) ficam bloqueados em embeddings para proteger notas e conversas pessoais.</p>}
+    {(status?.blocked_cloud_count ?? 0) > 0 && !status?.nvidia_embeddings_allowed && <p role="note">Perfis em nuvem ({status?.blocked_cloud_count}) ficam bloqueados em embeddings até o consentimento NVIDIA. Sem fallback silencioso.</p>}
+    {status?.nvidia_embeddings_allowed && <p role="note">Embeddings NVIDIA ligados por consentimento. Trocar de provedor exige reindexar; dimensões diferentes não se misturam.</p>}
     <div className="row-actions"><button disabled={blocked} onClick={() => void run(async () => { const result = await invoke<{ models: string[] }>("semantic_memory", { action: "models" }); if (alive.current) setNotice(`Modelos no endereço salvo: ${result.models.join(", ") || "nenhum"}`); })}>Consultar modelos locais</button>
       <button disabled={blocked || !status?.configured} onClick={() => void propose("pull")}>Revisar download do modelo salvo</button>
       <button disabled={blocked || !status?.count} onClick={() => void propose("clear")}>Revisar exclusão dos vetores</button></div>

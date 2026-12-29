@@ -43,7 +43,7 @@ def run_worker(value, *, cancel=None):
     except OSError:
         raise WorkerError(False) from None
     try:
-        deadline = time.monotonic() + 35
+        deadline = time.monotonic() + (65 if isinstance(value, dict) and value.get("timeout", 15) > 15 else 35)
         data = json.dumps(value).encode()
         while True:
             if cancel is not None and cancel.is_set():
@@ -131,11 +131,65 @@ class AIProviders:
         self.capabilities.publish(CapabilityStatus("cloud_ai", state, detail))
 
     def snapshot(self):
+        consent = None
+        if getattr(self, "consent", None) is not None:
+            try:
+                consent = self.consent.snapshot()
+            except (OSError, ValueError):
+                consent = {"chat": False, "vision": False, "embeddings": False}
         return {
             **self._read(),
             "project_id": self.project_id,
             "last_output": deepcopy(self._last_output),
+            "nvidia_consent": consent,
         }
+
+    def standing_chat(self, profile_id, message):
+        """Envia conversa NVIDIA sem confirmação por mensagem, se o consentimento estiver ligado."""
+        if getattr(self, "consent", None) is None or not self.consent.allowed("chat"):
+            raise ValueError("Consentimento permanente da NVIDIA está desligado.")
+        if self.busy:
+            raise ValueError("Aguarde ou cancele a operação de IA em andamento.")
+        config = self._read()
+        selected = next((p for p in config["profiles"] if p["id"] == profile_id), None)
+        if not selected or selected["provider"] != "nvidia":
+            raise ValueError("O consentimento permanente vale só para um perfil NVIDIA NIM.")
+        from .ai_protocol import text as clip
+        from .secret_scanner import mask_secrets
+
+        clean = clip(message, limit=8000)
+        masked, _ = mask_secrets(clean, include_pii=True)
+        history = []
+        for item in self.runtime.recent_messages(12):
+            role = "user" if item.role.value == "user" else "assistant"
+            content, _ = mask_secrets(item.content[:4000], include_pii=True)
+            history.append({"role": role, "content": content})
+        work = {
+            "workspace": self.workspace,
+            "profile": selected,
+            "action": "generate",
+            "text": masked,
+            "history": history,
+            "max_tokens": 2048,
+            "timeout": 45,
+            "text_limit": 8000,
+        }
+        result = self._worker(work)
+        answer = result.get("text")
+        if not isinstance(answer, str) or not answer.strip():
+            raise WorkerError(True)
+        self.runtime.process_local_reply(
+            masked,
+            f"NVIDIA NIM · {selected['model']}\n\n{answer}",
+            kind="cloud_ai",
+        )
+        receipt = ExecutionReceipt(
+            EffectState.CONFIRMED,
+            "Resposta NVIDIA recebida com consentimento permanente.",
+            {"state_verified": True, "standing_consent": True, "kind": "chat"},
+        )
+        self.runtime.record_scheduled_effect("Conversa NVIDIA com consentimento permanente", receipt)
+        return {"text": answer, "receipt": {"state": receipt.state, "message": receipt.message}}
 
     def _save(self, value):
         self.path.parent.mkdir(parents=True, exist_ok=True)

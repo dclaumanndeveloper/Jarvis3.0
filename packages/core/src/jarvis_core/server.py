@@ -98,7 +98,7 @@ def _write_handshake(path: Path, server: LocalApiServer) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def start_server(handshake_file: Path) -> LocalApiServer:
+def start_server(handshake_file: Path | None = None, *, background: bool = False) -> LocalApiServer:
     """Compõe o core mínimo, inicia loopback e grava o material de sessão."""
     settings = Settings.from_environ(os.environ, home=Path.home())
     projects = ProjectCatalog(settings.data_dir)
@@ -129,7 +129,11 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     local_ai = LocalAISettings(settings, runtime, capabilities)
     local_ai.apply()
     capabilities.publish(CapabilityStatus("ai_providers", CapabilityState.READY, "Perfis por projeto; configuração e cada geração exigem revisão. Nenhum provedor cloud é consultado ao iniciar."))
+    from .nvidia_consent import NvidiaConsent
+
+    nvidia_consent = NvidiaConsent(workspace)
     ai_providers = AIProviders(workspace, capabilities, runtime)
+    ai_providers.consent = nvidia_consent
     runtime.register_executor("ai_providers", ai_providers)
     meetings = Meetings(workspace / "meetings", local_ai)
     runtime.register_executor("meetings", meetings)
@@ -178,8 +182,10 @@ def start_server(handshake_file: Path) -> LocalApiServer:
     memory = LocalMemoryIndex(workspace / "memory.sqlite3")
     runtime.register_executor("memory", MemoryMaintenance(memory, notes, tasks, runtime, workspace))
     semantic = SemanticMemory(workspace, memory)
+    semantic.nvidia_consent = nvidia_consent
     runtime.register_executor("semantic", semantic)
     vision = LocalVision(workspace, capabilities)
+    vision.nvidia_consent = nvidia_consent
     research = WebResearch(workspace, capabilities, local_ai=local_ai)
     runtime.register_executor("research", research)
     runtime.register_executor("research_settings", research)
@@ -365,9 +371,20 @@ def start_server(handshake_file: Path) -> LocalApiServer:
         rate_limits=rate_limits,
         commands=commands,
     )
+    server._profile_data_dir = settings.data_dir
     server.start()
     try:
-        _write_handshake(handshake_file, server)
+        if background:
+            from .core_attach import probe, write_attach
+
+            if probe(settings.data_dir) is not None:
+                server.stop()
+                raise RuntimeError("Já existe um core local em execução.")
+            write_attach(settings.data_dir, server.url, server.token, os.getpid())
+        elif handshake_file is not None:
+            _write_handshake(handshake_file, server)
+        else:
+            raise ValueError("Informe o arquivo de handshake ou o modo em segundo plano.")
     except Exception:
         server.stop()
         raise
@@ -376,15 +393,23 @@ def start_server(handshake_file: Path) -> LocalApiServer:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Inicia o sidecar local do Jarvis 3.")
-    parser.add_argument("--handshake-file", required=True, type=Path)
+    parser.add_argument("--handshake-file", type=Path)
+    parser.add_argument("--background", action="store_true")
     arguments = parser.parse_args()
-    server = start_server(arguments.handshake_file)
+    if not arguments.background and arguments.handshake_file is None:
+        parser.error("Informe --handshake-file ou --background.")
+    server = start_server(arguments.handshake_file, background=arguments.background)
     try:
         while True:
-            time.sleep(1)
+            time.sleep(5 if arguments.background else 1)
     except KeyboardInterrupt:
         pass
     finally:
+        if arguments.background:
+            from .core_attach import clear_attach
+            from .settings import Settings
+
+            clear_attach(Settings.from_environ(os.environ, home=Path.home()).data_dir)
         server.stop()
 
 

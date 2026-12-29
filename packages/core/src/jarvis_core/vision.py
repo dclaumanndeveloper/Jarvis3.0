@@ -100,6 +100,9 @@ class LocalVision:
         if not isinstance(found, dict):
             raise ValueError("Perfil de IA não encontrado neste projeto.")
         valid = ai_protocol.profile(found)
+        consent = getattr(self, "nvidia_consent", None)
+        if valid["provider"] == "nvidia" and consent is not None and consent.allowed("vision"):
+            return "nvidia_profile", valid
         if valid["provider"] in ai_protocol.CLOUD or "cloud" in valid["model"].casefold():
             raise ValueError(_CLOUD_REFUSAL)
         return ("llama_cpp" if valid["provider"] == "llama_cpp" else "ollama_profile"), valid
@@ -185,7 +188,17 @@ class LocalVision:
                     {"id": item["id"], "name": item["name"], "model": item["model"]}
                     for item in self.llama_profiles()
                 ],
-                "cloud_blocked": True,
+                "nvidia_profiles": [
+                    {"id": item["id"], "name": item["name"], "model": item["model"]}
+                    for item in self._validated_profiles()
+                    if item["provider"] == "nvidia"
+                ] if hasattr(self, "_validated_profiles") else [],
+                "nvidia_vision_allowed": bool(
+                    getattr(self, "nvidia_consent", None) and self.nvidia_consent.allowed("vision")
+                ),
+                "cloud_blocked": not (
+                    getattr(self, "nvidia_consent", None) and self.nvidia_consent.allowed("vision")
+                ),
                 "blocked_cloud_count": self.blocked_cloud_count(),
             }
 
@@ -219,7 +232,9 @@ class LocalVision:
                 raise ValueError("Descarte as prévias anteriores ou aguarde cinco minutos.")
         target = selected if selected is not None else settings
         try:
-            if engine == "llama_cpp":
+            if engine == "nvidia_profile":
+                identity = {"name": selected["model"], "digest": selected["model"]}
+            elif engine == "llama_cpp":
                 identity = edit_model.identity_info(edit_model.llama_identity(selected))
             else:
                 identity = OllamaClient(
@@ -429,6 +444,32 @@ class LocalVision:
                 client.pull()
                 identity = metadata.vision_identity()
                 result = {"kind": "download", "identity": identity}
+            elif item.get("engine") == "nvidia_profile":
+                from .nvidia_cloud import describe_image, profile_key
+
+                profile = item["profile"]
+                if cancel.is_set():
+                    raise InterruptedError()
+                self._check_runtime_target(item, config)
+                if cancel.is_set():
+                    raise InterruptedError()
+                attempted = True
+                text = describe_image(
+                    profile_key(str(self.path.parent), profile),
+                    item["image"]["png"],
+                    item["prompt"],
+                    model=profile["model"],
+                )
+                if cancel.is_set():
+                    raise InterruptedError()
+                result = {
+                    "kind": "analysis",
+                    "text": text,
+                    "identity": item["identity"],
+                    "sha256": item["image"]["sha256"],
+                    "prompt": item["prompt"],
+                    "source": item["source"],
+                }
             elif item.get("engine") == "llama_cpp":
                 profile = item["profile"]
                 if cancel.is_set():

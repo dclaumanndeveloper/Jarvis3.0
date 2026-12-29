@@ -44,6 +44,7 @@ mod response_feedback;
 mod documents;
 mod user_profile;
 mod connectors;
+mod always_on;
 
 #[tauri::command]
 async fn download_voice_asset(asset: String) -> Result<serde_json::Value, String> {
@@ -69,15 +70,19 @@ struct CoreClient {
 }
 
 struct CoreProcess {
-    child: Child,
-    session_dir: PathBuf,
+    child: Option<Child>,
+    session_dir: Option<PathBuf>,
 }
 
 impl Drop for CoreProcess {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = fs::remove_dir_all(&self.session_dir);
+        if let Some(child) = self.child.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(session_dir) = self.session_dir.as_ref() {
+            let _ = fs::remove_dir_all(session_dir);
+        }
     }
 }
 
@@ -362,7 +367,29 @@ fn core_launch_paths() -> Result<(PathBuf, PathBuf), String> {
     Ok((python, source))
 }
 
+fn attach_running_core() -> Option<CoreClient> {
+    let data_root = profiles::data_root().ok()?;
+    let contents = fs::read_to_string(data_root.join("core-attach.json")).ok()?;
+    let handshake: Handshake = serde_json::from_str(&contents).ok()?;
+    let client = validate_client(&handshake.url, handshake.token.clone())?;
+    let health = endpoint(&client, "/v1/health").ok()?;
+    let host = health.host_str()?;
+    let port = health.port_or_known_default()?;
+    let mut stream = std::net::TcpStream::connect((host, port)).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    stream.set_write_timeout(Some(Duration::from_secs(2))).ok()?;
+    let request = format!("GET /v1/health HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\r\n", handshake.token);
+    use std::io::{Read, Write};
+    stream.write_all(request.as_bytes()).ok()?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response).ok()?;
+    if response.starts_with("HTTP/1.1 200") || response.starts_with("HTTP/1.0 200") { Some(client) } else { None }
+}
+
 fn launch_core_from_environment() -> Result<(CoreClient, CoreProcess), String> {
+    if let Some(client) = attach_running_core() {
+        return Ok((client, CoreProcess { child: None, session_dir: None }));
+    }
     let (python, source) = core_launch_paths()?;
     // The profile is fixed for the whole process; a broken catalog stops the start.
     let data_root = profiles::data_root()?;
@@ -386,7 +413,7 @@ fn launch_core_from_environment() -> Result<(CoreClient, CoreProcess), String> {
             if let Ok(handshake) = serde_json::from_str::<Handshake>(&contents) {
                 let _ = fs::remove_file(&handshake_file);
                 if let Some(client) = validate_client(&handshake.url, handshake.token) {
-                    return Ok((client, CoreProcess { child, session_dir }));
+                    return Ok((client, CoreProcess { child: Some(child), session_dir: Some(session_dir) }));
                 }
             }
             break;
@@ -1314,7 +1341,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(global_ptt::plugin())
         .manage(AppState { startup_error: Mutex::new(startup_error), core: Mutex::new(core), note_approvals: Mutex::new(HashMap::new()), command_approvals: Mutex::new(HashMap::new()), context_approvals: Mutex::new(HashMap::new()), memory_approvals: Mutex::new(HashMap::new()), process: Mutex::new(process) })
-.invoke_handler(tauri::generate_handler![autonomy::autonomy, gmail_draft::gmail_draft, pdf_reader::pdf_reader, response_feedback::response_feedback, response_feedback::session_summary, documents::documents, user_profile::user_profile, connectors::connectors, memory_graph, knowledge_graph, browser_forms, ai_providers::ai_providers, agents::agents, proactive::proactive, learning::learning, external_calendars::external_calendars, telegram::telegram, developer::developer, plugins::plugins, geo::geo, insights::usage_insights, insights::self_report, history::execution_history, history::undo_entries, history::observability, windows::list_monitors, windows::open_panel_window, windows::open_orb_window, windows::close_orb_window, app_update::app_update, app_update::model_catalog, legacy_import::legacy_import, identity::identity, face_identity::face_identity, owner_voice::owner_voice, gguf::gguf, llama_server::llama_server, screen_time::screen_time, global_ptt::global_ptt, profiles::profiles, switch_profile, page_monitors, web_research, conversation_commands, local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, cancel_voice_transcription, inspect_voice_speakers, transcribe_voice_labeled, local_wake_model, test_wake_engine, speech_status, speak_text, piper_voices, select_piper_voice, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
+.invoke_handler(tauri::generate_handler![autonomy::autonomy, always_on::always_on, gmail_draft::gmail_draft, pdf_reader::pdf_reader, response_feedback::response_feedback, response_feedback::session_summary, documents::documents, user_profile::user_profile, connectors::connectors, memory_graph, knowledge_graph, browser_forms, ai_providers::ai_providers, agents::agents, proactive::proactive, learning::learning, external_calendars::external_calendars, telegram::telegram, developer::developer, plugins::plugins, geo::geo, insights::usage_insights, insights::self_report, history::execution_history, history::undo_entries, history::observability, windows::list_monitors, windows::open_panel_window, windows::open_orb_window, windows::close_orb_window, app_update::app_update, app_update::model_catalog, legacy_import::legacy_import, identity::identity, face_identity::face_identity, owner_voice::owner_voice, gguf::gguf, llama_server::llama_server, screen_time::screen_time, global_ptt::global_ptt, profiles::profiles, switch_profile, page_monitors, web_research, conversation_commands, local_vision, local_agenda, semantic_memory, plan_assistant, execution_plans, local_mcp, apple_health, workouts, memory_maintenance, productivity_hub, list_meetings, propose_meeting, download_voice_asset, voice_preferences, local_ai_settings, project_notebook, propose_project_notebook, propose_task_progress, list_schedules, propose_schedule, core_health, list_projects, create_project, activate_project, submit_turn, conversation_history, propose_note, confirm_note, list_notes, read_note, propose_note_deletion, confirm_note_deletion, list_tasks, productivity_summary, audit_log, search_local, search_memory, propose_memory_context, confirm_memory_context, discard_memory_context, list_memory, get_memory_settings, set_memory_retention, propose_memory_exclusion, confirm_memory_exclusion, list_routines, local_alerts, propose_routine, propose_routine_task, confirm_routine_creation, confirm_routine_task, create_backup, preview_backup, restore_backup, voice_status, transcribe_voice, cancel_voice_transcription, inspect_voice_speakers, transcribe_voice_labeled, local_wake_model, test_wake_engine, speech_status, speak_text, piper_voices, select_piper_voice, propose_task, propose_task_completion, propose_task_deletion, propose_task_update, confirm_task_creation, confirm_task_completion, confirm_task_deletion, confirm_task_update])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar a janela Jarvis")
         .run(|app, event| {

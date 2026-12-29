@@ -433,16 +433,22 @@ class GenericScheduler:
                 note = _decision_message(decision)
 
                 if decision.auto and executor is not None:
-                    executor(deepcopy(task))
-                    entry_status = "executed"
-                    proposal_required = False
-                    note = "Executado pela autonomia."
+                    try:
+                        executor(deepcopy(task))
+                    except Exception:
+                        entry_status = "uncertain"
+                        proposal_required = False
+                        note = "Efeito incerto; não será repetido sozinho."
+                    else:
+                        entry_status = "executed"
+                        proposal_required = False
+                        note = "Executado pela autonomia."
                     if self._autonomy is not None:
                         self._autonomy.record(
                             decision,
                             task["capability"],
                             task["action"],
-                            "executed",
+                            entry_status,
                             f"Agendador: {task['name']}",
                         )
                 else:

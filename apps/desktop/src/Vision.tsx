@@ -33,6 +33,8 @@ type Status = {
   model_error?: string | null;
   ollama_profiles?: LocalProfile[];
   llama_profiles?: LocalProfile[];
+  nvidia_profiles?: LocalProfile[];
+  nvidia_vision_allowed?: boolean;
   cloud_blocked?: boolean;
   blocked_cloud_count?: number;
   result: { kind: string; text?: string; sha256?: string; prompt?: string; identity: { name: string; digest: string } } | null;
@@ -117,7 +119,8 @@ export function Vision({ projectId }: { projectId: string }) {
   }
   const ollamaProfiles = status?.ollama_profiles ?? [];
   const llamaProfiles = status?.llama_profiles ?? [];
-  const activeProfileId = [...ollamaProfiles, ...llamaProfiles].some(item => item.id === profileId) ? profileId : "";
+  const nvidiaProfiles = status?.nvidia_vision_allowed ? (status.nvidia_profiles ?? []) : [];
+  const activeProfileId = [...ollamaProfiles, ...llamaProfiles, ...nvidiaProfiles].some(item => item.id === profileId) ? profileId : "";
   const blocked = busy || !!proposal || !!preview || !!status?.busy;
   const changed = JSON.stringify(settings) !== JSON.stringify(status?.settings);
   return <><div className="vision-layout">
@@ -142,8 +145,9 @@ export function Vision({ projectId }: { projectId: string }) {
           <option value="">Configuração visual padrão ({settings.model})</option>
           {ollamaProfiles.map(item => <option key={item.id} value={item.id}>Ollama local · {item.name} ({item.model})</option>)}
           {llamaProfiles.map(item => <option key={item.id} value={item.id}>llama.cpp local · {item.name} ({item.model})</option>)}
+          {nvidiaProfiles.map(item => <option key={item.id} value={item.id}>NVIDIA · {item.name} ({item.model})</option>)}
         </select></label>
-        {(status?.blocked_cloud_count ?? 0) > 0 && <p role="note">Perfis em nuvem ({status?.blocked_cloud_count}) ficam bloqueados na Visão para proteger imagens locais.</p>}
+        {(status?.blocked_cloud_count ?? 0) > 0 && !status?.nvidia_vision_allowed && <p role="note">Perfis em nuvem ({status?.blocked_cloud_count}) ficam bloqueados na Visão até o consentimento NVIDIA. Sem fallback silencioso.</p>}
         <label>Arquivo PNG/JPEG (até 10 MiB e 20 megapixels)<input type="file" accept="image/png,image/jpeg" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void select("file", file); }} /></label>
         <div className="row-actions"><button onClick={() => void select("camera")}>Capturar um quadro da câmera</button><button onClick={() => void select("screen")}>Escolher tela/janela e capturar um quadro</button><button onClick={() => void windowCapture()}>Capturar a janela ativa em 3 s (Windows)</button></div>
         <p>Câmera/tela são abertas somente por estes botões e liberadas após obter o quadro. Se o WebView não suportar captura, use um arquivo; nenhuma outra fonte será aberta como fallback.</p>

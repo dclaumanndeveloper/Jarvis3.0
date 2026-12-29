@@ -109,6 +109,9 @@ class SemanticMemory:
         if not isinstance(found, dict):
             raise ValueError("Perfil de IA não encontrado neste projeto.")
         valid = ai_protocol.profile(found)
+        consent = getattr(self, "nvidia_consent", None)
+        if valid["provider"] == "nvidia" and consent is not None and consent.allowed("embeddings"):
+            return "nvidia_profile", valid
         if valid["provider"] in ai_protocol.CLOUD or "cloud" in valid["model"].casefold():
             raise ValueError(_CLOUD_REFUSAL)
         return ("llama_cpp" if valid["provider"] == "llama_cpp" else "ollama_profile"), valid
@@ -185,7 +188,17 @@ class SemanticMemory:
                     {"id": item["id"], "name": item["name"], "model": item["model"]}
                     for item in self.llama_profiles()
                 ],
-                "cloud_blocked": True,
+                "nvidia_profiles": [
+                    {"id": item["id"], "name": item["name"], "model": item["model"]}
+                    for item in self._validated_profiles()
+                    if item["provider"] == "nvidia"
+                ],
+                "nvidia_embeddings_allowed": bool(
+                    getattr(self, "nvidia_consent", None) and self.nvidia_consent.allowed("embeddings")
+                ),
+                "cloud_blocked": not (
+                    getattr(self, "nvidia_consent", None) and self.nvidia_consent.allowed("embeddings")
+                ),
                 "blocked_cloud_count": self.blocked_cloud_count(),
             }
 
@@ -225,7 +238,10 @@ class SemanticMemory:
         if not settings["enabled"]:
             raise ValueError("Habilite e salve a busca semântica antes de usar.")
         target = selected if selected is not None else settings
-        if engine == "llama_cpp":
+        if engine == "nvidia_profile":
+            identity = {"name": selected["model"], "digest": digest({"provider": "nvidia", "model": selected["model"]})}
+            binding = digest({"provider": "nvidia", "url": selected["url"], **identity})
+        elif engine == "llama_cpp":
             identity = edit_model.identity_info(edit_model.llama_identity(selected))
             binding = digest({"provider": "llama_cpp", "url": selected["url"], **identity})
         else:
@@ -431,7 +447,25 @@ class SemanticMemory:
                         else:
                             engine = item.get("engine", "settings")
                             profile = item.get("profile")
-                            if engine == "llama_cpp":
+                            if engine == "nvidia_profile":
+                                from .nvidia_cloud import embed_texts, profile_key
+
+                                client = None
+                                key = profile_key(str(self.path.parent), profile)
+
+                                def verify_identity():
+                                    self._verify_profile(item)
+                                    return True
+
+                                def embed_batch(texts, input_type="passage"):
+                                    return embed_texts(
+                                        key,
+                                        texts,
+                                        model=profile["model"],
+                                        input_type=input_type,
+                                    )
+
+                            elif engine == "llama_cpp":
                                 client = None
 
                                 def verify_identity():
@@ -532,7 +566,15 @@ class SemanticMemory:
                                         "Sem vetores para este digest/modelo. "
                                         "Gere embeddings de trechos selecionados primeiro."
                                     )
-                                query = normalized(embed_batch([item["query"]])[0])
+                                if item.get("engine") == "nvidia_profile":
+                                    query = normalized(embed_batch([item["query"]], "query")[0])
+                                else:
+                                    query = normalized(embed_batch([item["query"]])[0])
+                                stored_dim = len(json.loads(rows[0][2]))
+                                if len(query) != stored_dim:
+                                    raise ValueError(
+                                        "Dimensão do embedding mudou; reindexe os trechos antes de consultar."
+                                    )
                                 found = []
                                 for offset in range(0, len(rows), 8):
                                     if cancel.is_set():

@@ -32,7 +32,8 @@ chave do cofre, mas não a revoga no provedor.
 Na tela **Conversa**, **Destino da conversa** permite escolher um perfil ou o
 **Modo local atual**, que preserva comandos locais, contexto revisado e Ollama
 já configurado. Um perfil explícito recebe somente a mensagem atual e a
-instrução de texto mostrada na revisão. Sem histórico, memória, arquivos,
+instrução de texto mostrada na revisão, salvo o consentimento permanente da
+NVIDIA descrito abaixo. Sem histórico, memória, arquivos,
 imagens, schemas de ferramentas ou comandos do computador. Mesmo “excluir
 tarefa” é apenas texto para o modelo nesse modo; o resultado não passa pelo
 roteador de comandos nem autoriza efeitos.
@@ -70,6 +71,19 @@ a operação e só a atualização do painel falha, a UI preserva a confirmaçã
   Isso não é garantia de retenção zero: a política da conta/provedor se aplica.
 - NVIDIA NIM: destino fixo `https://integrate.api.nvidia.com/v1/chat/completions`,
   Bearer e `max_tokens=1024`. Não é adaptador para servidor NIM próprio.
+
+## Consentimento permanente da NVIDIA
+
+Em **Sistema → Core em segundo plano → Consentimento NVIDIA**, o dono pode ligar,
+por projeto e com revisão, três escopos desligados por padrão: conversa, visão e
+embeddings. O texto de consentimento avisa que os termos de teste da API NVIDIA
+restringem dados pessoais e confidenciais.
+
+Com o escopo de conversa ligado, mensagens ao perfil NVIDIA saem sem confirmação
+por mensagem, com até 8.000 caracteres, 2.048 tokens, prazo de 45 s e até 12
+mensagens recentes do histórico. Segredos e dados pessoais detectados continuam
+mascarados. Cada envio gera recibo e auditoria. O modelo não executa ações.
+Revogar o consentimento volta a exigir confirmação por mensagem.
 - llama.cpp: servidor já iniciado pelo usuário, sem autenticação nesta fase,
   em loopback, `/v1/chat/completions`, `max_tokens=1024`. O perfil não inicia nada;
   o arquivo GGUF vem de [Modelos GGUF locais](GGUF_MODELS.md) e o servidor pode ser iniciado em

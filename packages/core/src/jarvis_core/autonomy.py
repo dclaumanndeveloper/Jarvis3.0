@@ -65,6 +65,8 @@ _add("local", "agenda", ("apply",), ("create", "reschedule", "postpone", "next",
 _add("local", "routines", ("create", "schedule"))
 _add("local", "command_routines", ("save_routine", "save_rule"))
 _add("local", "research", ("fetch",))
+_add("local", "morning_briefing", ("generate",))
+_add("local", "agenda", ("deliver",))
 _add(
     "computer",
     "desktop",

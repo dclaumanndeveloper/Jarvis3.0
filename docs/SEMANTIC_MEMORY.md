@@ -53,8 +53,12 @@ ativação), a prévia aceita **perfis locais** do projeto (`ollama` e `llama_cp
 em loopback via `/v1/embeddings`). O `binding` salvo em SQLite separa vetores
 por provedor, endereço, modelo e identidade, impedindo mistura silenciosa entre
 modelos ou provedores diferentes. **Todos os perfis em nuvem (`openai`,
-`nvidia`) são recusados** em embeddings/busca semântica para que notas, tarefas
-e trechos pessoais de conversa nunca saiam deste computador.
+`nvidia`) são recusados** em embeddings/busca semântica enquanto o consentimento
+NVIDIA de embeddings estiver desligado. Com o consentimento ligado, o perfil
+NVIDIA usa `https://integrate.api.nvidia.com/v1/embeddings` e o modelo
+multilíngue `nvidia/llama-nemotron-embed-1b-v2` (português incluso). Lotes de até
+4 textos, erro 429 sem repetição, falha offline sem fallback local, e troca de
+provedor ou de dimensão exige reindexar.
 
 Verificação desta entrega: regressões offline em `test_semantic_memory.py` e
 `test_semantic_profiles.py` com modelos falsos e rotas HTTP locais (`LocalApiServer`),

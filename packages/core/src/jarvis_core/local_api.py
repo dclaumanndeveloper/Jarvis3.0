@@ -304,9 +304,62 @@ class LocalApiServer:
         if self._backups is None:
             return None
         if self._always_on is None:
-            from .always_on_service import AlwaysOnService
-            self._always_on = AlwaysOnService(self._backups.data_dir, autonomy=self._autonomy)
+            from .always_on_service import AlwaysOnService, default_service_runner
+            import sys
+
+            source = Path(__file__).resolve().parents[1]
+            data_dir = getattr(self, "_profile_data_dir", None) or self._backups.data_dir
+            self._always_on = AlwaysOnService(
+                data_dir,
+                autonomy=self._autonomy,
+                service_runner=default_service_runner(
+                    data_dir, Path(sys.executable), source
+                ),
+            )
         return self._always_on
+
+    def _tick_generic_scheduler(self) -> None:
+        service = self._scheduler_service()
+        if service is None:
+            return
+        from .receipts import EffectState
+        from .scheduler_runtime import execute_scheduled
+
+        def executor(task):
+            receipt = execute_scheduled(
+                task,
+                notes=self._notes,
+                tasks=self._tasks,
+                briefing=self._morning_briefing_service(),
+            )
+            if receipt.state is EffectState.FAILED and receipt.evidence.get("execution_skipped"):
+                raise RuntimeError(receipt.message)
+            self._runtime.record_scheduled_effect(
+                f"Agendador: {task.get('name', 'tarefa')}", receipt
+            )
+            if receipt.state is EffectState.UNCERTAIN:
+                raise RuntimeError(receipt.message)
+            return receipt
+
+        try:
+            service.run_due(executor=executor)
+        except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+            pass
+
+    def _heartbeat_always_on(self) -> None:
+        service = self._always_on_service()
+        if service is None:
+            return
+        now = time.monotonic()
+        last = getattr(self, "_always_on_beat", 0.0)
+        if now - last < 30:
+            return
+        self._always_on_beat = now
+        try:
+            if service.status().get("enabled"):
+                service.heartbeat()
+        except (OSError, ValueError):
+            pass
 
     def _telegram_channel_service(self):
         if self._backups is None:
@@ -521,9 +574,15 @@ class LocalApiServer:
             if self._semantic is not None:
                 try: self._semantic.drain_audit(self._runtime.record_scheduled_effect)
                 except (OSError, ValueError, RuntimeError): pass
+            self._tick_generic_scheduler()
+            self._heartbeat_always_on()
         server.scheduler_tick = tick
         self._server = server
-        self._thread = Thread(target=server.serve_forever, name="jarvis-local-api", daemon=True)
+        self._thread = Thread(
+            target=lambda: server.serve_forever(poll_interval=2.0),
+            name="jarvis-local-api",
+            daemon=True,
+        )
         self._thread.start()
 
     def stop(self) -> None:
@@ -1102,6 +1161,17 @@ class LocalApiServer:
                     if parse_qs(route.query).get("project_id") != [service.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "ai_project_changed"})
                     service.drain_audit(outer._runtime.record_scheduled_effect)
                     return self._json(HTTPStatus.OK, service.status())
+                if route.path == "/v1/nvidia-consent":
+                    service = outer._ai_providers
+                    consent = getattr(service, "consent", None) if service is not None else None
+                    if consent is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "consent_unavailable"})
+                    if parse_qs(route.query).get("project_id") != [service.project_id]:
+                        return self._json(HTTPStatus.CONFLICT, {"error": "ai_project_changed"})
+                    try:
+                        return self._json(HTTPStatus.OK, consent.snapshot())
+                    except (OSError, ValueError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_consent", "message": str(exc)[:300]})
                 if route.path == "/v1/ai-providers":
                     if outer._ai_providers is None: return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "ai_providers_unavailable"})
                     if parse_qs(route.query).get("project_id") != [outer._ai_providers.project_id]: return self._json(HTTPStatus.CONFLICT, {"error": "ai_project_changed"})
@@ -2866,6 +2936,33 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_calendar_review", "message": "Revisão indisponível. Confira conta, Client ID desktop, permissões, datas/fuso, limite e validade da consulta. Nenhuma repetição automática."})
                     outer._note_requests[request.approval_id] = request
                     return self._json(HTTPStatus.CREATED, {**self._approval_payload(request), "autonomy": outer._panel_autonomy(request, service)})
+                if route.path in {"/v1/nvidia-consent/preview", "/v1/nvidia-consent/confirm", "/v1/ai-providers/standing-chat"}:
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    service = outer._ai_providers
+                    consent = getattr(service, "consent", None) if service is not None else None
+                    if service is None or consent is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "consent_unavailable"})
+                    if payload.get("project_id") != service.project_id:
+                        return self._json(HTTPStatus.CONFLICT, {"error": "ai_project_changed"})
+                    try:
+                        if route.path.endswith("/standing-chat"):
+                            return self._json(
+                                HTTPStatus.OK,
+                                service.standing_chat(payload.get("profile_id", ""), payload.get("text", "")),
+                            )
+                        if route.path.endswith("/preview"):
+                            return self._json(
+                                HTTPStatus.OK,
+                                consent.prepare(payload.get("scope", ""), payload.get("enabled")),
+                            )
+                        return self._json(
+                            HTTPStatus.OK,
+                            consent.confirm(payload.get("request_id", ""), payload.get("payload_hash", "")),
+                        )
+                    except (OSError, ValueError, TypeError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_consent", "message": str(exc)[:300]})
                 if route.path in {"/v1/ai-providers/preview", "/v1/ai-providers/proposals", "/v1/ai-providers/discard", "/v1/ai-providers/cancel", "/v1/ai-providers/suggest-route"}:
                     payload = self._body()
                     if payload is None: return
