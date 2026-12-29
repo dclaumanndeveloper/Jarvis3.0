@@ -98,10 +98,21 @@ class AgentModeTests(unittest.TestCase):
             def cursor(self):
                 return (10, 10)
 
-            def tree(self):
+            def list_windows(self):
+                return [{"id": "42", "title": "Bloco de notas", "process": "notepad.exe"}]
+
+            def foreground(self):
+                return {"id": "42", "title": "Bloco de notas", "process": "notepad.exe"}
+
+            def focus(self, window_id):
+                return None
+
+            def tree(self, window_id=None):
                 return [{"name": "Senha", "role": "edit", "password": True, "x": 1, "y": 1}]
 
-            def find(self, name, role):
+            def find(self, name, role, window_id=None):
+                if not str(name or "").strip():
+                    raise PilotError("nome vazio")
                 return self.tree()[0]
 
             def click(self, node):
@@ -123,6 +134,9 @@ class AgentModeTests(unittest.TestCase):
         proposed = pilot.propose("entrar")
         with self.assertRaises(PilotError):
             pilot.act(proposed["session_id"], "click", {"name": "Senha"})
-        pilot.approve(proposed["session_id"])
+        with self.assertRaises(PilotError):
+            pilot.approve(proposed["session_id"], start=False)
+        pilot.approve(proposed["session_id"], "42", start=False)
         with self.assertRaises(PilotError):
             pilot.act(proposed["session_id"], "type", {"name": "Senha", "text": "x"})
+        pilot.stop()

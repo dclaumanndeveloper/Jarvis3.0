@@ -17,13 +17,29 @@ type Status = {
   tools?: string[];
 };
 
+type PilotWindow = { id: string; title: string; process?: string };
+type PilotSession = {
+  id: string;
+  approved: boolean;
+  goal: string;
+  window_id?: string | null;
+  window_title?: string;
+  running?: boolean;
+  stopped?: boolean;
+  reason?: string;
+  steps?: { action?: string; name?: string; result?: string }[];
+  pending?: { action?: string; reason?: string; target?: { name?: string } } | null;
+};
+type PilotStatus = { session?: PilotSession | null; available?: boolean; windows?: PilotWindow[] };
+
 export function AgentModePanel({ projectId }: { projectId: string }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [localModel, setLocalModel] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [goal, setGoal] = useState("");
-  const [pilot, setPilot] = useState<{ session?: { id: string; approved: boolean; goal: string } | null; available?: boolean } | null>(null);
+  const [windowId, setWindowId] = useState("");
+  const [pilot, setPilot] = useState<PilotStatus | null>(null);
 
   const refresh = useCallback(async () => {
     const next = await invoke<Status>("agent_mode", { action: "status" });
@@ -33,6 +49,11 @@ export function AgentModePanel({ projectId }: { projectId: string }) {
   }, []);
 
   useEffect(() => { void refresh().catch(error => setNotice(String(error))); }, [refresh, projectId]);
+  useEffect(() => {
+    if (!pilot?.session?.running && !pilot?.session?.approved) return;
+    const timer = window.setInterval(() => { void refresh().catch(() => {}); }, 1000);
+    return () => window.clearInterval(timer);
+  }, [pilot?.session?.running, pilot?.session?.approved, refresh]);
 
   async function save(parameters: Record<string, unknown>) {
     setBusy(true);
@@ -43,9 +64,22 @@ export function AgentModePanel({ projectId }: { projectId: string }) {
     finally { setBusy(false); }
   }
 
+  async function pilotAction(parameters: Record<string, unknown>) {
+    setBusy(true);
+    try {
+      await invoke("agent_mode", { action: "pilot", parameters });
+      await refresh();
+      setNotice("");
+    } catch (error) { setNotice(String(error)); }
+    finally { setBusy(false); }
+  }
+
+  const windows = pilot?.windows ?? [];
+  const session = pilot?.session;
+
   return <section>
     <h2>Modo agente</h2>
-    <p>Desligado por padrão. Ligado, e só depois de um pedido seu na Conversa ou no Telegram pareado, o modelo escolhe ferramentas de um catálogo fechado. O core executa, aplica a autonomia, grava recibo e auditoria. Sem este modo, o modelo continua sem escolher ferramentas.</p>
+    <p>Desligado por padrão. Ligado, e só depois de um pedido seu na Conversa ou no Telegram pareado, o modelo escolhe ferramentas de um catálogo fechado. O core executa, aplica a autonomia, grava recibo e auditoria. Sem este modo, o modelo continua sem escolher ferramentas. Os passos e o aviso de queda para o modelo local aparecem na Conversa.</p>
     <p>Estado: {status ? `${status.enabled ? "ligado" : "desligado"} · ${status.provider} · teto ${status.hourly_used}/${status.hourly_cap} nesta hora` : "consultando…"}</p>
     <p>Consentimento NVIDIA de ferramentas: {status?.nvidia_tools_consent ? "ligado" : "desligado"} (escopo separado, em Core em segundo plano).</p>
     {status?.last_fallback && <p role="status">{status.last_fallback}</p>}
@@ -63,13 +97,22 @@ export function AgentModePanel({ projectId }: { projectId: string }) {
     <button className="secondary" disabled={busy} onClick={() => void save({ local_model: localModel.trim(), provider: "local" })}>Salvar modelo local</button>
     <p>Catálogo: {(status?.tools || []).join(", ") || "—"}</p>
     <h2>Pilot</h2>
-    <p>Só Windows, desligado por padrão, uma sessão por vez. A sessão inteira pede aprovação antes do primeiro movimento. Esc duas vezes, mouse, Parar e ociosidade encerram. Senha e pagamento são recusados. Disponível neste sistema: {pilot?.available ? "sim" : "não"}.</p>
+    <p>Só Windows, desligado por padrão, uma sessão por vez. Escolha a janela alvo — o Pilot não opera a janela do Jarvis. A sessão inteira pede aprovação antes do primeiro movimento; depois o objetivo corre passo a passo. Esc duas vezes, mouse, Parar e ociosidade encerram. Senha e pagamento são recusados. Clique de risco pede confirmação neste painel. Disponível neste sistema: {pilot?.available ? "sim" : "não"}.</p>
     <label>Objetivo da sessão<input value={goal} onChange={e => setGoal(e.target.value)} /></label>
+    <label>Janela alvo
+      <select value={windowId} onChange={e => setWindowId(e.target.value)}>
+        <option value="">Escolha a janela</option>
+        {windows.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+      </select>
+    </label>
     <div className="row-actions">
-      <button disabled={busy || !goal.trim()} onClick={() => void (async () => { setPilot(await invoke("agent_mode", { action: "pilot", parameters: { action: "propose", goal: goal.trim() } })); })()}>Propor sessão Pilot</button>
-      <button className="secondary" disabled={busy || !pilot?.session?.id} onClick={() => void (async () => { await invoke("agent_mode", { action: "pilot", parameters: { action: "approve", session_id: pilot?.session?.id } }); setPilot(await invoke("agent_mode", { action: "pilot_status" })); })()}>Aprovar sessão antes do primeiro movimento</button>
-      <button className="danger" disabled={busy} onClick={() => void (async () => { setPilot(await invoke("agent_mode", { action: "pilot", parameters: { action: "stop", reason: "painel" } })); })()}>Parar Pilot</button>
+      <button disabled={busy || !goal.trim()} onClick={() => void pilotAction({ action: "propose", goal: goal.trim() })}>Propor sessão Pilot</button>
+      <button className="secondary" disabled={busy || !session?.id || !windowId} onClick={() => void pilotAction({ action: "approve", session_id: session?.id, window_id: windowId })}>Aprovar e executar o objetivo</button>
+      {session?.pending && <button disabled={busy || !session.id} onClick={() => void pilotAction({ action: "confirm", session_id: session.id })}>Confirmar ação de risco do Pilot</button>}
+      <button className="danger" disabled={busy} onClick={() => void pilotAction({ action: "stop", reason: "painel" })}>Parar Pilot</button>
     </div>
-    {pilot?.session && <p>Sessão {pilot.session.id}: {pilot.session.goal} · {pilot.session.approved ? "aprovada" : "aguardando aprovação"}</p>}
+    {session && <p>Sessão {session.id}: {session.goal} · {session.approved ? "aprovada" : "aguardando aprovação"}{session.window_title ? ` · ${session.window_title}` : ""}{session.running ? " · executando" : ""}{session.reason ? ` · ${session.reason}` : ""}</p>}
+    {session?.pending && <p role="status">{session.pending.reason} Alvo: {session.pending.target?.name || "—"}.</p>}
+    {(session?.steps?.length ?? 0) > 0 && <ol>{session?.steps?.map((step, index) => <li key={`${step.action}-${index}`}>{step.action} {step.name}: {step.result}</li>)}</ol>}
   </section>;
 }

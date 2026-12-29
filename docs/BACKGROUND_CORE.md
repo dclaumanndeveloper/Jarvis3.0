@@ -32,7 +32,8 @@ calendário e a autorização de leitura em segundo plano sobrevivem ao
 reinício enquanto o prazo valer. Programações de páginas retomam as
 leituras restantes após reinício; restaurar backup não as rearma. O
 lançador do Windows reinicia o core após queda, salvo se o dono apertou
-Parar (arquivo `always-on-stop.flag`). Com autonomia de nível 1 ligada, estas ações agendadas rodam
+Parar (arquivo `always-on-stop.flag`). O reinício espera 5, 10, 20, 40 e 60
+segundos e para depois de 8 quedas, gravando `always-on-restart-stopped.flag`. Com autonomia de nível 1 ligada, estas ações agendadas rodam
 sem confirmação por execução:
 
 - briefing matinal (`morning_briefing` / `generate`);
@@ -42,5 +43,7 @@ sem confirmação por execução:
 Nível 3, origem externa, autonomia parada ou teto atingido viram proposta.
 Falha depois do início vira `uncertain` e não é repetida.
 
-**Agendar briefing às 7h** em Sistema cria a tarefa cron. O batimento do serviço
-é atualizado no máximo a cada 30 s.
+**Agendar briefing às 7h** em Sistema cria a tarefa cron. Rotina de nível 1
+pede nome, hora e fuso; o agendamento guarda a impressão da rotina e deixa de
+valer se os passos mudarem. O batimento do serviço é atualizado no máximo a
+cada 30 s.

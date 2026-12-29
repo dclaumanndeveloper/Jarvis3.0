@@ -60,6 +60,15 @@ def execute_scheduled(
                     "Rotina agendada sem aprovação única do plano.",
                     {"execution_skipped": True},
                 )
+            from .command_routines import fingerprint
+
+            expected = parameters.get("routine_fingerprint")
+            if not isinstance(expected, str) or fingerprint(routine) != expected:
+                return ExecutionReceipt(
+                    EffectState.FAILED,
+                    "A rotina mudou depois do agendamento; aprove de novo.",
+                    {"execution_skipped": True},
+                )
             result = run_routine(routine)
             state = (
                 EffectState.CONFIRMED

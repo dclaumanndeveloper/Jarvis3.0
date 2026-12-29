@@ -57,12 +57,23 @@ def write_windows_launcher(data_dir: Path, python: Path, source: Path) -> Path:
         f'set "PYTHONPATH={source}"',
         f'set "JARVIS_DATA_DIR={data_dir}"',
         f'if exist "{stop_flag}" del /f /q "{stop_flag}"',
+        "set tries=0",
+        "set wait=5",
         ":jarvis_loop",
         f'if exist "{stop_flag}" goto jarvis_end',
         f'"{python}" -m jarvis_core.server --background',
         f'if exist "{stop_flag}" goto jarvis_end',
-        "timeout /t 5 /nobreak >nul",
+        "set /a tries+=1",
+        "if %tries% GEQ 8 goto jarvis_giveup",
+        "timeout /t %wait% /nobreak >nul",
+        "if %wait% LSS 60 set /a wait=wait*2",
+        "if %wait% GTR 60 set wait=60",
         "goto jarvis_loop",
+        ":jarvis_giveup",
+        (
+            "echo Jarvis: o core caiu 8 vezes; o laco parou. > "
+            + f'"{data_dir / "always-on-restart-stopped.flag"}"'
+        ),
         ":jarvis_end",
         "",
     ]

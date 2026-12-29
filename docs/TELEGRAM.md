@@ -293,7 +293,9 @@ mensagem encaminhada são ignorados. O Jarvis responde no mesmo chat. Ações de
 nível 1 podem rodar sozinhas, com teto, recibo, auditoria e botão Parar. O fuso
 dos comandos com data é o gravado no painel (padrão: fuso do computador).
 Pendências que pedem confirmação aparecem no mesmo painel. Falhas de resposta
-ficam visíveis. Nível 2
+ficam visíveis. Nota de voz é transcrita no aparelho com o motor e o modelo
+já configurados em Sistema → Voz; OGG/Opus do Telegram é aceito e convertido
+para WAV antes do motor. Sem essa configuração a nota não é transcrita. Nível 2
 e 3 pedem confirmação no aplicativo. Bot, cofre e rede reais não foram validados
 nesta entrega.
 - Esquecer a conexão não revoga o token; faça isso no BotFather se necessário.

@@ -606,7 +606,7 @@ class AgentMode:
                     "observation": {"pending_confirmation": True},
                     "untrusted": False,
                 }
-        if write and self._autonomy is not None:
+        if write and name != "pilot_session" and self._autonomy is not None:
             decision = self._autonomy.decide(
                 spec["capability"], spec["action"], None, origin="user"
             )
@@ -625,6 +625,21 @@ class AgentMode:
             raw = {"error": "Executor ausente."}
         else:
             raw = self._execute(name, arguments)
+        if isinstance(raw, dict) and raw.get("pending_confirmation"):
+            return {
+                "tool": name,
+                "pending": {
+                    "tool": name,
+                    "arguments": arguments,
+                    "reason": str(raw.get("reason") or "needs_confirmation"),
+                },
+                "observation": {
+                    "pending_confirmation": True,
+                    "reason": raw.get("reason") or "needs_confirmation",
+                },
+                "untrusted": bool(spec.get("untrusted_output")),
+                "write": write,
+            }
         masked = raw
         text = json.dumps(raw, ensure_ascii=False) if not isinstance(raw, str) else raw
         text, _ = mask_secrets(text, include_pii=provider == "nvidia")

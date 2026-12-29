@@ -14,6 +14,7 @@ pub async fn agent_mode(
         "settings" => client.client.post(endpoint(&client, "/v1/agent-mode/settings")?).json(&body),
         "pilot_status" => client.client.get(endpoint(&client, "/v1/pilot")?),
         "pilot" => client.client.post(endpoint(&client, "/v1/pilot/action")?).json(&body),
+        "pending" => client.client.post(endpoint(&client, "/v1/agent-mode/pending")?).json(&body),
         _ => return Err("Ação do modo agente inválida.".into()),
     };
     let response = request

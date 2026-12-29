@@ -30,4 +30,11 @@ queda do local para a nuvem.
 - Trechos mascarados de conectores só vão à NVIDIA com opt-in separado.
 - Sem shell livre, caminho livre, CodeAct no host, nem o modelo ligar o modo.
 
+Na Conversa, um pedido que não é comando nativo entra no modo agente quando ele
+está ligado. A resposta mostra os passos das ferramentas, o aviso se a NVIDIA
+caiu para o modelo local, e botões para confirmar ou dispensar escritas que
+ficaram pendentes. Abrir aplicativo aceita os nomes da lista fechada do
+computador (`bloco de notas`, `calculadora` e os demais de `desktop.open_app`).
+Volume é inteiro de 0 a 100. Mídia aceita `play`, `pause`, `next` e `previous`.
+
 O Pilot está em [Pilot](PILOT.md).

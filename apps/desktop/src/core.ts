@@ -16,9 +16,17 @@ export type TurnCreated = {
   status: "responded";
   response: ConversationMessage;
   command?: ConversationCommand | null;
-  routing?: "query" | "proposal" | "clarification" | null;
+  routing?: "query" | "proposal" | "clarification" | "agent" | "approved_plan" | null;
   context_consumed?: boolean;
   autonomy?: AutonomyDecision | null;
+  agent?: AgentTurn | null;
+};
+export type AgentTurn = {
+  reply?: string;
+  rounds?: { tool?: string; observation?: unknown; pending?: unknown; write?: boolean }[];
+  pending?: { id: string; tool?: string; message?: string; reason?: string }[];
+  fallback?: boolean;
+  fallback_notice?: string;
 };
 export type AutonomyDecision = {
   auto: boolean; level: number; group: string | null; reason: string; message: string;

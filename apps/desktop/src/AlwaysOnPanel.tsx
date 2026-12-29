@@ -17,6 +17,8 @@ export function AlwaysOnPanel({ projectId }: { projectId: string }) {
   const [review, setReview] = useState<Review | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [routineTime, setRoutineTime] = useState("08:00");
+  const [routineZone, setRoutineZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
 
   const refresh = useCallback(async () => {
     setStatus(await invoke<Status>("always_on", { action: "status" }));
@@ -50,12 +52,16 @@ export function AlwaysOnPanel({ projectId }: { projectId: string }) {
         await invoke("always_on", { action: "schedule_briefing", parameters: { name: "Briefing matinal", kind: "cron", capability: "morning_briefing", action: "generate", cron: "0 7 * * *", zone: "America/Sao_Paulo", parameters: { zone: "America/Sao_Paulo", synthesize_audio: false } } });
         setNotice("Briefing matinal agendado. Com autonomia de nível 1 ligada, ele roda sem confirmação a cada vez.");
       })}>Agendar briefing às 7h</button>
+      <label>Hora da rotina<input type="time" value={routineTime} onChange={e => setRoutineTime(e.target.value)} /></label>
+      <label>Fuso da rotina<input value={routineZone} onChange={e => setRoutineZone(e.target.value)} /></label>
       <button className="secondary" disabled={busy} onClick={() => void run(async () => {
         const name = window.prompt("Nome da rotina de comandos já salva");
         if (!name) return;
-        await invoke("always_on", { action: "schedule_briefing", parameters: { name: `Rotina ${name}`, kind: "cron", capability: "command_routines", action: "run", cron: "0 8 * * *", zone: "America/Sao_Paulo", parameters: { name, approved_once: true } } });
-        setNotice("Rotina de baixo risco agendada. Só roda se o plano foi aprovado uma vez e os passos forem de nível 1.");
-      })}>Agendar rotina de nível 1 às 8h</button>
+        const [hour, minute] = routineTime.split(":");
+        const cron = `${Number(minute)} ${Number(hour)} * * *`;
+        await invoke("always_on", { action: "schedule_briefing", parameters: { name: `Rotina ${name}`, kind: "cron", capability: "command_routines", action: "run", cron, zone: routineZone.trim() || "UTC", parameters: { name, approved_once: true } } });
+        setNotice("Rotina de baixo risco agendada. Se a rotina mudar, o agendamento deixa de valer até nova aprovação.");
+      })}>Agendar rotina de nível 1</button>
     </div>
     {review && <aside className="proposal"><p>{review.preview.effect}</p><button disabled={busy} onClick={() => void run(async () => { await invoke("always_on", { action: "confirm", parameters: { request_id: review.request_id, payload_hash: review.payload_hash } }); setReview(null); })}>Confirmar</button><button className="secondary" disabled={busy} onClick={() => setReview(null)}>Cancelar</button></aside>}
     <NvidiaConsent projectId={projectId} />

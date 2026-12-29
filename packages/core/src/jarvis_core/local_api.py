@@ -213,6 +213,7 @@ class LocalApiServer:
         self._connector_live = None
         self._connector_periodic = None
         self._agent_mode = None
+        self._agent_pending = {}
         self._webchat_webhook = None
         self._whatsapp_channel = None
         self._owner_channels: dict[str, Any] = {}
@@ -547,7 +548,7 @@ class LocalApiServer:
                 raise
         return self._agent_mode._call_local(state, messages, tools)
 
-    def _agent_execute(self, name, arguments):
+    def _agent_execute(self, name, arguments, *, owner_confirmed=False):
         args = arguments if isinstance(arguments, dict) else {}
         if name == "list_tasks":
             return self._orchestrator_executor("list_tasks", args)
@@ -578,11 +579,18 @@ class LocalApiServer:
             return {"state": str(receipt.state), "message": receipt.message}
         if name == "update_task" and self._tasks is not None:
             from .turns import ActionProposal as Proposal
+            task_id = str(args.get("id") or args.get("task_id") or "")
+            current = next((item for item in self._tasks.list() if item.get("id") == task_id), None)
+            due = None if current is None else (current.get("due_date") or None)
             receipt = self._tasks(
                 Proposal(
                     "tasks",
                     "update",
-                    {"task_id": str(args.get("id") or ""), "title": str(args.get("title") or "")[:500]},
+                    {
+                        "task_id": task_id,
+                        "title": str(args.get("title") or "")[:500],
+                        "due_date": due,
+                    },
                     "Tarefa atualizada pelo agente",
                 )
             )
@@ -610,12 +618,55 @@ class LocalApiServer:
             sources = self._calendars.briefing_sources() if self._calendars is not None else {}
             return {"calendars": sources, "untrusted_content": True}
         if name == "open_app":
-            return self._agent_computer("desktop", "open_app", {"app": str(args.get("name") or args.get("app") or "")})
+            from .desktop import APPS
+            raw = str(args.get("name") or args.get("app") or "").strip().casefold()
+            aliases = {
+                "notepad": "bloco de notas",
+                "bloco de notas": "bloco de notas",
+                "calc": "calculadora",
+                "calculadora": "calculadora",
+                "explorer": "explorador de arquivos",
+                "arquivos": "arquivos",
+                "explorador de arquivos": "explorador de arquivos",
+                "camera": "camera",
+                "câmera": "câmera",
+                "settings": "configurações",
+                "configuracoes": "configuracoes",
+                "configurações": "configurações",
+                "chrome": "chrome",
+                "edge": "edge",
+            }
+            app = aliases.get(raw, raw)
+            if app not in APPS:
+                return {"pending_confirmation": False, "error": "Aplicativo fora da lista fechada."}
+            return self._agent_computer(
+                "desktop", "open_app", {"app": app}, owner_confirmed=owner_confirmed
+            )
         if name == "set_volume":
             level = args.get("level")
-            return self._agent_computer("media", "set_volume", {"level": int(level) if type(level) is int else -1})
+            if isinstance(level, str) and level.strip().isdigit():
+                level = int(level.strip())
+            if type(level) is not int or not 0 <= level <= 100:
+                return {"error": "Volume deve ser um inteiro de 0 a 100."}
+            return self._agent_computer(
+                "media", "set_volume", {"level": level}, owner_confirmed=owner_confirmed
+            )
         if name == "media_session":
-            command = str(args.get("command") or "")
+            raw_command = str(args.get("command") or "").strip().casefold()
+            command = {
+                "pause": "pause",
+                "pausar": "pause",
+                "play": "play",
+                "tocar": "play",
+                "retomar": "play",
+                "next": "next",
+                "proxima": "next",
+                "próxima": "next",
+                "previous": "previous",
+                "anterior": "previous",
+            }.get(raw_command, "")
+            if not command:
+                return {"error": "Comando de mídia inválido."}
             app_id = str(args.get("app_id") or "")
             media = self._runtime._executors.get("media")
             if not app_id and media is not None:
@@ -626,20 +677,27 @@ class LocalApiServer:
                         app_id = str(sessions[0].get("app_id") or "")
                 except (ValueError, OSError, RuntimeError):
                     app_id = ""
-            return self._agent_computer("media", "session", {"command": command, "app_id": app_id})
+            return self._agent_computer(
+                "media",
+                "session",
+                {"command": command, "app_id": app_id},
+                owner_confirmed=owner_confirmed,
+            )
         if name == "pilot_session":
             pilot = self._pilot_service()
             return pilot.propose(str(args.get("goal") or ""))
         raise ValueError("Ferramenta sem executor.")
 
-    def _agent_computer(self, capability, action, parameters):
+    def _agent_computer(self, capability, action, parameters, *, owner_confirmed=False):
         if self._autonomy is None:
             raise ValueError("Autonomia indisponível.")
         decision = self._autonomy.decide(capability, action, None, origin="user")
-        if not decision.auto or decision.level != 2:
+        if not owner_confirmed and (not decision.auto or decision.level != 2):
             return {"pending_confirmation": True, "reason": decision.reason}
         executor = self._runtime._executors.get(capability)
         if executor is None:
+            if owner_confirmed:
+                return {"error": "executor_unavailable"}
             return {"pending_confirmation": True, "reason": "executor_unavailable"}
         from .turns import ActionProposal as Proposal
         receipt = executor(Proposal(capability, action, parameters, f"Agente: {capability}.{action}"))
@@ -652,8 +710,60 @@ class LocalApiServer:
             data_dir = getattr(self, "_profile_data_dir", None) or (
                 self._backups.data_dir if self._backups is not None else Path(".")
             )
-            self._pilot = PilotService(Path(data_dir), autonomy=self._autonomy)
+            self._pilot = PilotService(
+                Path(data_dir),
+                autonomy=self._autonomy,
+                planner=self._pilot_plan,
+            )
         return self._pilot
+
+    def _pilot_plan(self, goal, tree, history):
+        from .pilot import PilotError, plan_from_model
+
+        agent = self._agent_mode_service()
+        if agent is None or not agent.status().get("enabled"):
+            raise PilotError("Ligue o modo agente para o Pilot seguir o objetivo.")
+        state = agent.status()
+        return plan_from_model(self._agent_infer, state, goal, tree, history)
+
+    def _store_agent_pending(self, ran):
+        stored = []
+        now = time.monotonic()
+        for item in ran.get("pending") or []:
+            if not isinstance(item, dict):
+                continue
+            identifier = token_urlsafe(12)
+            self._agent_pending[identifier] = {
+                "tool": item.get("tool"),
+                "arguments": item.get("arguments") if isinstance(item.get("arguments"), dict) else {},
+                "reason": item.get("reason"),
+                "expires": now + 300,
+            }
+            stored.append(
+                {
+                    "id": identifier,
+                    "approval_id": identifier,
+                    "tool": item.get("tool"),
+                    "capability": item.get("tool"),
+                    "action": "confirm",
+                    "reason": item.get("reason"),
+                    "message": "Confirme esta ação do modo agente.",
+                }
+            )
+        return stored
+
+    def _confirm_agent_pending(self, identifier):
+        item = self._agent_pending.pop(str(identifier or ""), None)
+        if item is None or item["expires"] < time.monotonic():
+            raise ValueError("Pendência do modo agente expirada. Peça de novo.")
+        result = self._agent_execute(
+            str(item.get("tool") or ""),
+            item.get("arguments") or {},
+            owner_confirmed=True,
+        )
+        if isinstance(result, dict) and result.get("pending_confirmation"):
+            raise ValueError("A ação ainda pede outra confirmação.")
+        return result
 
     def _owner_text_result(self, text, zone, origin="user", *, max_level=2):
         """Processa um comando da Conversa e devolve o resultado sem HTTP."""
@@ -778,7 +888,10 @@ class LocalApiServer:
                     })
                     from .telegram_voice import transcribe_local
                     update = dict(update)
-                    update["text"] = transcribe_local(Path(saved["path"]))
+                    data_dir = getattr(self, "_profile_data_dir", None) or (
+                        self._backups.data_dir if self._backups is not None else None
+                    )
+                    update["text"] = transcribe_local(Path(saved["path"]), data_dir)
                 except Exception as exc:
                     handled_ok = False
                     channel.record_error("voz: " + str(exc)[:160])
@@ -803,7 +916,7 @@ class LocalApiServer:
                                 step.get("write") and not step.get("pending")
                                 for step in ran.get("rounds") or []
                             ),
-                            "proposal": (ran.get("pending") or [None])[0],
+                            "proposal": (self._store_agent_pending(ran) or [None])[0],
                             "needs_app_confirmation": bool(ran.get("pending")),
                         }
                     return self._owner_text_result(text, _zone, "user", max_level=1)
@@ -2251,13 +2364,34 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_scheduler_task"})
                     from .scheduler import SchedulerError
                     try:
+                        parameters = payload.get("parameters")
+                        if (
+                            payload.get("capability") == "command_routines"
+                            and payload.get("action") == "run"
+                        ):
+                            parameters = dict(parameters) if isinstance(parameters, dict) else {}
+                            routines = (
+                                getattr(outer._commands, "routines", None)
+                                if outer._commands
+                                else None
+                            )
+                            routine = (
+                                routines.find_routine(str(parameters.get("name") or ""))
+                                if routines is not None
+                                else None
+                            )
+                            if routine is None:
+                                raise ValueError("Rotina agendada não encontrada.")
+                            from .command_routines import fingerprint
+                            parameters["approved_once"] = True
+                            parameters["routine_fingerprint"] = fingerprint(routine)
                         created = service.create_task(
                             payload.get("name", ""),
                             payload.get("kind", ""),
                             capability=payload.get("capability", ""),
                             action=payload.get("action", ""),
                             sub=payload.get("sub"),
-                            parameters=payload.get("parameters"),
+                            parameters=parameters,
                             run_at=payload.get("run_at"),
                             interval_seconds=payload.get("interval_seconds"),
                             cron=payload.get("cron"),
@@ -2444,6 +2578,17 @@ class LocalApiServer:
                             return self._json(HTTPStatus.OK, service.dismiss_proposal(str(payload.get("proposal_id") or "")))
                         if action == "confirm":
                             approval_id = str(payload.get("approval_id") or "")
+                            if approval_id in outer._agent_pending:
+                                result = outer._confirm_agent_pending(approval_id)
+                                service.dismiss_proposal(approval_id)
+                                return self._json(
+                                    HTTPStatus.OK,
+                                    {
+                                        "state": str((result or {}).get("state") or "confirmed"),
+                                        "message": str((result or {}).get("message") or "Ação do agente confirmada."),
+                                        **service.status(),
+                                    },
+                                )
                             item = outer._command_requests.get(approval_id)
                             request = outer._note_requests.get(approval_id)
                             if item is None or request is None:
@@ -2507,6 +2652,22 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.configure(payload if isinstance(payload, dict) else {}))
                     except (ValueError, AgentModeError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_agent_mode", "message": str(exc)[:300]})
+                if route.path == "/v1/agent-mode/pending":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    try:
+                        action = str((payload or {}).get("action") or "")
+                        identifier = str((payload or {}).get("id") or "")
+                        if action == "dismiss":
+                            outer._agent_pending.pop(identifier, None)
+                            return self._json(HTTPStatus.OK, {"dismissed": True})
+                        if action == "confirm":
+                            result = outer._confirm_agent_pending(identifier)
+                            return self._json(HTTPStatus.OK, result if isinstance(result, dict) else {"result": result})
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_agent_pending"})
+                    except ValueError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_agent_pending", "message": str(exc)[:300]})
                 if route.path == "/v1/pilot/action":
                     payload = self._body()
                     if payload is None:
@@ -2517,8 +2678,32 @@ class LocalApiServer:
                         action = str((payload or {}).get("action") or "")
                         if action == "propose":
                             return self._json(HTTPStatus.OK, pilot.propose(str(payload.get("goal") or "")))
+                        if action == "select_window":
+                            return self._json(
+                                HTTPStatus.OK,
+                                pilot.select_window(
+                                    str(payload.get("session_id") or ""),
+                                    payload.get("window_id"),
+                                ),
+                            )
                         if action == "approve":
-                            return self._json(HTTPStatus.OK, pilot.approve(str(payload.get("session_id") or "")))
+                            return self._json(
+                                HTTPStatus.OK,
+                                pilot.approve(
+                                    str(payload.get("session_id") or ""),
+                                    payload.get("window_id"),
+                                ),
+                            )
+                        if action == "confirm":
+                            return self._json(
+                                HTTPStatus.OK,
+                                pilot.confirm_pending(str(payload.get("session_id") or "")),
+                            )
+                        if action == "run":
+                            return self._json(
+                                HTTPStatus.OK,
+                                pilot.run(str(payload.get("session_id") or "")),
+                            )
                         if action == "stop":
                             return self._json(HTTPStatus.OK, pilot.stop(str(payload.get("reason") or "painel")))
                         if action in {"click", "type", "move"}:
@@ -4158,6 +4343,7 @@ class LocalApiServer:
                     try:
                         if agent.status().get("enabled"):
                             ran = agent.run(text, origin="user", channel="conversa")
+                            ran["pending"] = outer._store_agent_pending(ran)
                             result = outer._runtime.process_local_reply(text, ran["reply"])
                             return self._json(HTTPStatus.CREATED, {"id": result.turn.id, "status": result.turn.status, "routing": "agent", "context_consumed": False, "command": None, "autonomy": None, "agent": ran, "response": {"id": result.response.id, "turn_id": result.turn.id, "role": result.response.role, "content": result.response.content, "kind": result.response.kind}})
                     except Exception as exc:

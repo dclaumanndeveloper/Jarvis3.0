@@ -122,6 +122,7 @@ struct TurnCreated {
     context_consumed: bool,
     // What the autonomy policy decided (docs/AUTONOMY.md); carries no token.
     autonomy: Option<serde_json::Value>,
+    agent: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -133,6 +134,7 @@ struct TurnCreatedWire {
     routing: Option<String>,
     context_consumed: Option<bool>,
     autonomy: Option<serde_json::Value>,
+    agent: Option<serde_json::Value>,
 }
 #[derive(Deserialize)]
 struct ConversationCommandWire { approval: NoteApprovalWire, preview: serde_json::Value, project_id: String, expires_in: u64 }
@@ -531,7 +533,7 @@ async fn submit_turn(state: State<'_, AppState>, text: String, context_id: Optio
         approvals.insert(command.approval.approval_id.clone(), CommandApproval { token: command.approval.token, project_id: command.project_id.clone(), expires: Instant::now() + Duration::from_secs(command.expires_in) });
         Some(ConversationCommand { approval: NoteProposal { approval_id: command.approval.approval_id, proposal_id: command.approval.proposal.id, summary: command.approval.proposal.summary }, preview: command.preview, project_id: command.project_id, expires_in: command.expires_in })
     } else { None };
-    Ok(TurnCreated { id: wire.id, status: wire.status, response: wire.response, command, routing: wire.routing, context_consumed: wire.context_consumed.unwrap_or(true), autonomy: wire.autonomy })
+    Ok(TurnCreated { id: wire.id, status: wire.status, response: wire.response, command, routing: wire.routing, context_consumed: wire.context_consumed.unwrap_or(true), autonomy: wire.autonomy, agent: wire.agent })
 }
 
 #[tauri::command]
