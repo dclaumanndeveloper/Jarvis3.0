@@ -46,6 +46,7 @@ import { Autonomy, AutonomyStop } from "./Autonomy";
 import { AlwaysOnPanel } from "./AlwaysOnPanel";
 import { TelegramChannelPanel } from "./TelegramChannelPanel";
 import { ConnectorLivePanel } from "./ConnectorLivePanel";
+import { AgentModePanel } from "./AgentModePanel";
 import { lightModeEnabled, pollIntervalMs, setLightMode } from "./lightMode";
 import { DraftOrigin, draftOrigin } from "./autonomyView";
 import { OpenInWindow, panelView } from "./PanelWindows";
@@ -604,6 +605,7 @@ export function App() {
       {activeView === "earth" && <Earth />}
       {activeView === "system" && <Autonomy />}
       {activeView === "system" && activeProjectId && <AlwaysOnPanel projectId={activeProjectId} />}
+      {activeView === "system" && activeProjectId && <AgentModePanel projectId={activeProjectId} />}
       {activeView === "system" && <Profiles />}
       {activeView === "system" && <details><summary>Identidade do Jarvis — nome, tom, valores e limites</summary><IdentityPanel /></details>}
       {activeView === "system" && activeProjectId && <details><summary>Perfil do usuário — preferências de trabalho ligadas à Identidade</summary><UserProfilePanel key={`user-profile-${activeProjectId}`} /></details>}

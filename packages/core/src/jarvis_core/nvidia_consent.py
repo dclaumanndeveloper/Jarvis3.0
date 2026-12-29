@@ -11,7 +11,7 @@ from pathlib import Path
 FILE_NAME = "nvidia-consent.json"
 VERSION = 1
 MAX_BYTES = 4096
-SCOPES = ("chat", "vision", "embeddings")
+SCOPES = ("chat", "vision", "embeddings", "tools")
 
 TRIAL_NOTICE = (
     "Os termos de teste da API NVIDIA restringem dados pessoais e confidenciais. "
@@ -38,6 +38,7 @@ class NvidiaConsent:
             "chat": False,
             "vision": False,
             "embeddings": False,
+            "tools": False,
         }
 
     def snapshot(self) -> dict:
@@ -115,14 +116,18 @@ class NvidiaConsent:
         if (
             not isinstance(raw, dict)
             or raw.get("version") != VERSION
-            or any(type(raw.get(scope)) is not bool for scope in SCOPES)
+            or any(scope in raw and type(raw.get(scope)) is not bool for scope in SCOPES)
+            or any(type(raw.get(scope)) is not bool for scope in ("chat", "vision", "embeddings"))
         ):
             raise NvidiaConsentError("Consentimento NVIDIA inválido; original preservado.")
-        return {"version": VERSION, **{scope: bool(raw[scope]) for scope in SCOPES}}
+        return {
+            "version": VERSION,
+            **{scope: bool(raw.get(scope, False)) for scope in SCOPES},
+        }
 
     def _write(self, state: dict) -> None:
         encoded = json.dumps(
-            {"version": VERSION, **{scope: bool(state[scope]) for scope in SCOPES}},
+            {"version": VERSION, **{scope: bool(state.get(scope, False)) for scope in SCOPES}},
             ensure_ascii=False,
         )
         self.workspace.mkdir(parents=True, exist_ok=True)
