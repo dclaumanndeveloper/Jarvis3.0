@@ -40,8 +40,25 @@ Só a confirmação de uso único copia o instalador para `updates/` na pasta do
 A verificação Ed25519 é código puro (RFC 8032, conferido com os vetores do RFC), sem dependência nova.
 
 **Pendente com você:** o programa ainda **não tem chave fixada** (`update_keys.json` vazio), então toda
-atualização é recusada até você gerar um par de chaves fora do repositório, publicar só a pública nesse
-arquivo e assinar os manifestos com a privada. Instalar só funciona no Windows.
+atualização é recusada. Gere o par **na sua máquina**, nunca neste repositório:
+
+```sh
+python scripts/update_keys.py generate --private "$HOME/jarvis-update.priv.json" --id owner-1
+python scripts/update_keys.py install --id owner-1 --public-key COLE_A_PUBLICA
+```
+
+A privada fica só no arquivo que você escolheu (modo 0600 quando o sistema permite). Não a copie
+para o Git, backup público ou chat. Depois de revisar o diff, publique só a chave pública.
+
+Para uma versão nova:
+
+```sh
+python scripts/update_keys.py manifest --folder ./release --version 0.2.0 --installer ./Jarvis3-setup.exe --notes "Notas"
+python scripts/update_keys.py sign --private "$HOME/jarvis-update.priv.json" --manifest ./release/update.json
+```
+
+Aponte **Sistema → Atualização do aplicativo** para essa pasta. Instalar só funciona no Windows.
+A geração da chave e a instalação real não foram feitas nesta VM.
 
 ## Instalador de modelos (12c)
 

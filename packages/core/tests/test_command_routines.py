@@ -170,6 +170,13 @@ class RunTests(RoutineCase):
             "crie uma tarefa para planejar"
         )
 
+    def test_approving_the_visible_plan_marks_the_run(self):
+        self.ask("rodar rotina manhã")
+        approved = self.ask("aprovar plano da rotina")
+        self.assertEqual(approved["routing"], "approved_plan")
+        self.assertTrue(self.commands.current_run()["approved"])
+        self.commands.stop_run()
+
     def test_running_shows_the_plan_and_prepares_one_step_only_when_asked(self):
         plan = self.ask("rodar rotina manhã")
         self.assertEqual(plan["routing"], "query")

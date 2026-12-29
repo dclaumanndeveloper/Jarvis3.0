@@ -20,7 +20,9 @@ O arquivo de anexação guarda URL e token com modo 0600. O JavaScript não os v
 ## Agendador
 
 O loop da API chama o agendador genérico a cada ciclo (intervalo de 2 s, sem
-polling apertado). Com autonomia de nível 1 ligada, estas ações agendadas rodam
+polling apertado). Com a escuta do Telegram ligada, o mesmo core em segundo
+plano faz long polling do bot e responde ao dono pareado. A sincronização
+periódica de conectores só corre se o dono a ligou. Com autonomia de nível 1 ligada, estas ações agendadas rodam
 sem confirmação por execução:
 
 - briefing matinal (`morning_briefing` / `generate`);

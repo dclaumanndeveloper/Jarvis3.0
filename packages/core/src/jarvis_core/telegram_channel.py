@@ -1,4 +1,9 @@
-"""Canal de conversa Telegram restrito ao dono com checagem de autonomia (Fase 22.2)."""
+"""Canal de conversa Telegram restrito ao dono pareado, em chat privado.
+
+Só mensagens do dono pareado, em conversa privada, sem encaminhamento, entram
+como pedido. Qualquer outro remetente, grupo, canal ou conteúdo encaminhado é
+ignorado. O token do bot nunca é gravado neste arquivo.
+"""
 
 from __future__ import annotations
 
@@ -20,6 +25,9 @@ VERSION = 1
 MAX_FILE_BYTES = 131_072
 MAX_PROPOSALS = 50
 CHAT_ID_RE = re.compile(r"^-?\d{1,32}$")
+PAIR_CODE_RE = re.compile(r"^[0-9]{6}$")
+PAIR_TTL_S = 600.0
+PRIVATE_CHAT = "private"
 
 
 class TelegramChannelError(ValueError):
@@ -32,6 +40,12 @@ def _mask_chat_id(chat_id: str) -> str:
     if len(chat_id) <= 4:
         return "****"
     return "*" * (len(chat_id) - 4) + chat_id[-4:]
+
+
+def _as_id(value) -> str:
+    if value is None:
+        return ""
+    return str(value).strip()
 
 
 class TelegramConversationChannel:
@@ -55,16 +69,21 @@ class TelegramConversationChannel:
         self._send_fn = send_fn
         self._clock = clock
         self._lock = RLock()
+        self._pair_code = ""
+        self._pair_expires = 0.0
 
     def _default_state(self) -> dict:
         return {
             "version": VERSION,
             "enabled": False,
+            "polling": False,
             "owner_chat_id": "",
+            "owner_user_id": "",
             "owner_autonomy_enabled": False,
             "handled_count": 0,
             "ignored_count": 0,
             "pending_proposals": [],
+            "update_offset": None,
         }
 
     def _read(self) -> dict:
@@ -80,7 +99,9 @@ class TelegramConversationChannel:
             raise TelegramChannelError("Estado do canal Telegram ilegível.") from exc
         if not isinstance(raw, dict) or raw.get("version") != VERSION:
             raise TelegramChannelError("Formato do canal Telegram inválido.")
-        return raw
+        state = self._default_state()
+        state.update(raw)
+        return state
 
     def _write(self, state: dict) -> None:
         encoded = json.dumps(state, ensure_ascii=False, allow_nan=False)
@@ -108,44 +129,156 @@ class TelegramConversationChannel:
         owner_chat_id: str,
         enabled: bool = True,
         owner_autonomy_enabled: bool = False,
+        owner_user_id: str = "",
+        polling: bool | None = None,
     ) -> dict:
         """Define o chat dono autorizado (sem armazenar tokens neste arquivo)."""
         if not isinstance(owner_chat_id, str) or not CHAT_ID_RE.fullmatch(owner_chat_id.strip()):
             raise TelegramChannelError("Informe owner_chat_id numérico válido.")
         if not isinstance(enabled, bool) or not isinstance(owner_autonomy_enabled, bool):
             raise TelegramChannelError("Sinalizadores booleanos inválidos.")
+        user = owner_user_id.strip() if isinstance(owner_user_id, str) else ""
+        if user and not CHAT_ID_RE.fullmatch(user):
+            raise TelegramChannelError("Informe owner_user_id numérico válido.")
+        if polling is not None and not isinstance(polling, bool):
+            raise TelegramChannelError("Sinalizadores booleanos inválidos.")
         with self._lock:
             state = self._read()
             state["owner_chat_id"] = owner_chat_id.strip()
+            state["owner_user_id"] = user or owner_chat_id.strip()
             state["enabled"] = enabled
             state["owner_autonomy_enabled"] = owner_autonomy_enabled
+            if polling is not None:
+                state["polling"] = polling
             self._write(state)
         return self.status()
 
-    def handle_inbound(self, update: dict, *, executor=None) -> dict:
-        """Processa mensagem recebida do Telegram; ignora silenciosamente quem não é dono."""
+    def start_pairing(self) -> dict:
+        """Gera um código de 6 dígitos, válido por 10 minutos, só em RAM."""
+        with self._lock:
+            self._pair_code = f"{secrets.randbelow(1_000_000):06d}"
+            self._pair_expires = float(self._clock()) + PAIR_TTL_S
+            code = self._pair_code
+        status = self.status()
+        status["pairing_code"] = code
+        status["pairing_expires_in"] = int(PAIR_TTL_S)
+        return status
+
+    def cancel_pairing(self) -> dict:
+        with self._lock:
+            self._pair_code = ""
+            self._pair_expires = 0.0
+        return self.status()
+
+    def set_polling(self, enabled: bool) -> dict:
+        if not isinstance(enabled, bool):
+            raise TelegramChannelError("Sinalizador de polling inválido.")
+        with self._lock:
+            state = self._read()
+            if enabled and not state.get("owner_chat_id") and not self._pairing_active():
+                raise TelegramChannelError("Pareie a conta do dono antes de ligar a escuta.")
+            state["polling"] = enabled
+            if enabled:
+                state["enabled"] = True
+            self._write(state)
+        return self.status()
+
+    def unpair(self) -> dict:
+        with self._lock:
+            state = self._read()
+            state["enabled"] = False
+            state["polling"] = False
+            state["owner_chat_id"] = ""
+            state["owner_user_id"] = ""
+            state["owner_autonomy_enabled"] = False
+            self._pair_code = ""
+            self._pair_expires = 0.0
+            self._write(state)
+        return self.status()
+
+    def remember_offset(self, offset) -> None:
+        if offset is None:
+            return
+        if type(offset) is not int or offset < 0:
+            raise TelegramChannelError("Offset do Telegram inválido.")
+        with self._lock:
+            state = self._read()
+            state["update_offset"] = offset
+            self._write(state)
+
+    def _pairing_active(self) -> bool:
+        return bool(self._pair_code) and float(self._clock()) < self._pair_expires
+
+    def _ignore(self, state: dict, reason: str) -> dict:
+        state["ignored_count"] = int(state.get("ignored_count") or 0) + 1
+        self._write(state)
+        return {
+            "ignored": True,
+            "reason": reason,
+            "reply": None,
+            "proposal": None,
+        }
+
+    def handle_inbound(self, update: dict, *, executor=None, command_handler=None) -> dict:
+        """Processa mensagem recebida; ignora quem não é o dono pareado em chat privado."""
         if not isinstance(update, dict):
             raise TelegramChannelError("Atualização Telegram inválida.")
-        raw_chat = update.get("chat_id")
-        raw_sender = update.get("sender_id")
-        chat_str = "" if raw_chat is None else str(raw_chat).strip()
-        sender_str = "" if raw_sender is None else str(raw_sender).strip()
+        chat_str = _as_id(update.get("chat_id"))
+        sender_str = _as_id(update.get("sender_id"))
+        chat_type = update.get("chat_type")
+        forwarded = update.get("forwarded") is True
+        raw_text = update.get("text")
 
         with self._lock:
             state = self._read()
-            owner = state.get("owner_chat_id") or ""
-            sender_mismatch = bool(sender_str) and sender_str != owner
-            if not state.get("enabled") or not owner or chat_str != owner or sender_mismatch:
-                state["ignored_count"] = int(state.get("ignored_count") or 0) + 1
-                self._write(state)
-                return {
-                    "ignored": True,
-                    "reason": "unauthorized_sender",
-                    "reply": None,
-                    "proposal": None,
-                }
+            if self._pairing_active() and isinstance(raw_text, str):
+                offered = raw_text.strip()
+                if PAIR_CODE_RE.fullmatch(offered) and offered == self._pair_code:
+                    if chat_type not in (None, "", PRIVATE_CHAT):
+                        return self._ignore(state, "not_private")
+                    if forwarded:
+                        return self._ignore(state, "forwarded")
+                    if not chat_str or not CHAT_ID_RE.fullmatch(chat_str):
+                        return self._ignore(state, "unauthorized_sender")
+                    if sender_str and sender_str != chat_str:
+                        return self._ignore(state, "unauthorized_sender")
+                    if chat_str.startswith("-"):
+                        return self._ignore(state, "not_private")
+                    state["owner_chat_id"] = chat_str
+                    state["owner_user_id"] = sender_str or chat_str
+                    state["enabled"] = True
+                    state["owner_autonomy_enabled"] = True
+                    self._pair_code = ""
+                    self._pair_expires = 0.0
+                    reply = (
+                        "Conta pareada. Envie comandos neste chat privado. "
+                        "Ações de baixo risco podem rodar sozinhas; as demais pedem "
+                        "confirmação no aplicativo."
+                    )
+                    if self._send_fn is not None:
+                        self._send_fn(chat_str, reply)
+                    state["handled_count"] = int(state.get("handled_count") or 0) + 1
+                    self._write(state)
+                    return {
+                        "ignored": False,
+                        "paired": True,
+                        "reply": reply,
+                        "proposal": None,
+                        "action_executed": False,
+                    }
 
-            raw_text = update.get("text")
+            owner = state.get("owner_chat_id") or ""
+            owner_user = state.get("owner_user_id") or owner
+            if chat_type not in (None, "", PRIVATE_CHAT):
+                return self._ignore(state, "not_private")
+            if forwarded:
+                return self._ignore(state, "forwarded")
+            sender_mismatch = bool(sender_str) and sender_str not in {owner, owner_user}
+            if not state.get("enabled") or not owner or chat_str != owner or sender_mismatch:
+                return self._ignore(state, "unauthorized_sender")
+            if chat_str.startswith("-"):
+                return self._ignore(state, "not_private")
+
             if not isinstance(raw_text, str) or not raw_text.strip():
                 raise TelegramChannelError("Mensagem recebida sem texto.")
             if len(raw_text) > 4000:
@@ -154,7 +287,12 @@ class TelegramConversationChannel:
             masked_text, _ = mask_secrets(raw_text.strip(), include_pii=False)
             inj = inspect_untrusted_text(masked_text, source="telegram_channel")
 
-            if self._responder is not None:
+            command_result = None
+            if command_handler is not None:
+                command_result = command_handler(masked_text)
+            if isinstance(command_result, dict) and command_result.get("reply"):
+                reply = str(command_result["reply"])[:4000]
+            elif self._responder is not None:
                 reply = str(self._responder.reply(masked_text))[:4000]
             else:
                 reply = f"Mensagem recebida com segurança: {masked_text[:240]}"
@@ -164,8 +302,11 @@ class TelegramConversationChannel:
 
             proposal = None
             action_executed = False
+            if isinstance(command_result, dict):
+                action_executed = bool(command_result.get("action_executed"))
+                proposal = command_result.get("proposal")
             req_action = update.get("requested_action")
-            if req_action is not None:
+            if req_action is not None and command_handler is None:
                 if not isinstance(req_action, dict):
                     raise TelegramChannelError("Ação solicitada inválida.")
                 cap = str(req_action.get("capability") or "").strip()[:80]
@@ -182,7 +323,14 @@ class TelegramConversationChannel:
                 else:
                     decision = Decision(False, 3, None, "level_3")
 
-                if decision.auto and executor is not None:
+                # Canal pareado: só nível 1 pode executar sozinho.
+                allow = (
+                    decision.auto
+                    and decision.level == 1
+                    and executor is not None
+                    and state.get("owner_autonomy_enabled")
+                )
+                if allow:
                     executor(
                         {
                             "capability": cap,
@@ -202,14 +350,28 @@ class TelegramConversationChannel:
                         if decision.reason in REASONS
                         else "Ação limitada; confirme no Jarvis."
                     )
+                    if decision.auto and decision.level != 1:
+                        msg = "Ação de risco; confirme no aplicativo."
                     proposal = {
                         "id": secrets.token_hex(12),
                         "capability": cap,
                         "action": act,
                         "sub": sub_val,
                         "parameters": deepcopy(params) if isinstance(params, dict) else {},
-                        "reason": decision.reason if not decision.auto else "no_executor",
-                        "message": msg if not decision.auto else "Sem executor; confirme.",
+                        "reason": (
+                            decision.reason
+                            if not decision.auto
+                            else (
+                                "needs_app_confirmation"
+                                if decision.level != 1
+                                else "no_executor"
+                            )
+                        ),
+                        "message": msg if not decision.auto else (
+                            "Confirme no aplicativo."
+                            if decision.level != 1
+                            else "Sem executor; confirme."
+                        ),
                         "created_at": float(self._clock()),
                     }
                     state["pending_proposals"].append(proposal)
@@ -225,17 +387,27 @@ class TelegramConversationChannel:
                 "injection_suspicious": bool(inj["suspicious"]),
                 "untrusted_content": True,
                 "action_executed": action_executed,
-                "proposal": deepcopy(proposal),
+                "proposal": deepcopy(proposal) if proposal is not None else None,
+                "needs_app_confirmation": bool(
+                    isinstance(command_result, dict)
+                    and command_result.get("needs_app_confirmation")
+                ),
             }
 
     def status(self) -> dict:
         with self._lock:
             state = self._read()
+            pairing = self._pairing_active()
             return {
                 "enabled": bool(state.get("enabled")),
+                "polling": bool(state.get("polling")),
+                "paired": bool(state.get("owner_chat_id")),
                 "owner_chat_id_masked": _mask_chat_id(state.get("owner_chat_id") or ""),
+                "owner_user_id_masked": _mask_chat_id(state.get("owner_user_id") or ""),
                 "owner_autonomy_enabled": bool(state.get("owner_autonomy_enabled")),
                 "handled_count": int(state.get("handled_count") or 0),
                 "ignored_count": int(state.get("ignored_count") or 0),
                 "pending_proposals": deepcopy(state.get("pending_proposals") or []),
+                "pairing": pairing,
+                "update_offset": state.get("update_offset"),
             }

@@ -20,6 +20,8 @@ O painel **Produtividade** reúne foco persistente, caixa de entrada de pendênc
 e resumo local do dia. Consulte [Produtividade](docs/PRODUCTIVITY.md) para limites.
 Opcionalmente, o resumo pode ser enviado a um chat seu pelo [Telegram](docs/TELEGRAM.md),
 uma mensagem por confirmação, com o token do bot guardado só no cofre do sistema.
+O canal de conversa pareado, opt-in, aceita comandos só da conta do dono em chat privado
+e responde no mesmo chat; nível 2 e 3 pedem confirmação no aplicativo.
 Uma autorização limitada (até 24 h, só nesta sessão) também pode encaminhar pendências novas
 da caixa de entrada e enviar o resumo do dia uma vez, num horário escolhido; parável a qualquer momento.
 Em **Conversa**, [comandos locais](docs/CONVERSATION_COMMANDS.md) consultam notas,
@@ -120,8 +122,10 @@ e ponto de retomada. Tarefas permitem registrar um responsável local.
 Tarefas também oferecem [etapas e progresso](docs/TASK_PROGRESS.md), com pausa,
 cancelamento e retomada manual, preservação nos backups e auditoria.
 
-O Jarvis 3.0 ainda **não** substitui o 2.0 em agentes multi-etapa revisados, rotinas por evento/gravadas,
-janelas múltiplas, instalador/atualizador assinado, sandbox de código malicioso para plugins, gestos/captura contínua de visão ou importador 2.0. Os [perfis](docs/PROFILES.md) permitem criar pastas
+O Jarvis 3.0 ainda **não** substitui o 2.0 por completo. Rotinas de comandos, janelas múltiplas,
+atualização assinada (ainda sem chave fixada), sandbox de plugins, visão contínua e importador 2.0
+existem em recortes documentados. Contas, microfone, instalador e GUI nativa reais continuam
+pendentes de validação no computador do dono. Os [perfis](docs/PROFILES.md) permitem criar pastas
 de dados separadas, escolher a da próxima abertura, exportá-las em ZIP e excluí-las junto com
 as credenciais do cofre. Memória possui
 [busca semântica opt-in](docs/SEMANTIC_MEMORY.md) e [mapa de relações](docs/MEMORY_GRAPH.md). Voz local agora inclui motores intercambiáveis (`whisper.cpp`, `Vosk`, `faster-whisper`), rótulo de locutores em reuniões (heurístico, sem biometria), ditado local, lembretes por voz e plugins aprovados por voz com confirmação por clique (Edge TTS fica de fora por privacidade). Calendários externos, MCP, planos, reuniões, saúde, modo Desenvolvedor e Olho de Deus possuem recortes documentados cuja validação com contas, modelos e hardware reais segue para o roteiro final.

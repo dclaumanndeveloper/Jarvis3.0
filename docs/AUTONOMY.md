@@ -17,11 +17,20 @@ no core; a interface só mostra o que o core decidiu.
 Regras que valem para todos os níveis:
 
 - **Texto de fora cai no nível 3.** Uma proposta montada a partir de conteúdo
-  externo (página web, mensagem do Telegram, e-mail, evento de calendário de
-  terceiros, nota importada, saída de modelo, regra disparada por evento externo,
-  agente ou assistente proativo) sempre pede confirmação, mesmo que a capacidade
-  esteja no nível 1 ou 2. Só o texto que o usuário digitou ou falou na Conversa
-  conta como pedido do usuário.
+  externo (página web, e-mail, evento de calendário de terceiros, nota importada,
+  saída de modelo, regra disparada por evento externo, agente ou assistente
+  proativo, mensagem do Telegram copiada para a Conversa) sempre pede
+  confirmação, mesmo que a capacidade esteja no nível 1 ou 2. Contam como pedido
+  do usuário o texto digitado ou falado na Conversa e o comando da conta
+  Telegram pareada, só em chat privado e sem encaminhamento.
+- **Telegram pareado: só nível 1.** Com o canal ligado e a conta pareada, um
+  comando do dono pode executar sozinho uma ação de nível 1, com teto, recibo,
+  auditoria e botão Parar. Nível 2 e nível 3 pedem confirmação no aplicativo.
+  Encaminhamento, grupo, canal e qualquer outra pessoa são ignorados.
+- **Rotina com plano aprovado.** Depois de ver o plano e enviar
+  `aprovar plano da rotina`, os passos de nível 1 seguem em sequência sem um
+  clique por passo. Passo de nível 2 ou 3 para e pede confirmação. Falha ou
+  recibo incerto interrompe a rotina; nada é repetido sozinho.
 - **Desconhecido é nível 3.** Uma dupla capacidade/ação que não está na tabela da
   política pede confirmação. Capacidade nova entra no nível 3 até o usuário pedir
   outro nível.
@@ -85,6 +94,9 @@ sempre aparece, e `autonomy.reason` diz por quê (`stopped`, `group_off`,
   até a caixa ficar vazia; a voz ou o texto que você digita do zero são `user`.
   O core recebe `origin` no turno, recusa valor desconhecido, e um rascunho
   externo sempre mostra o cartão (`reason: external_origin`).
+- O canal de conversa do Telegram é outro caminho: depois do pareamento, o
+  comando do dono em chat privado entra como pedido de nível 1. Não reabre a
+  regra do rascunho copiado.
 
 ## Painéis do Telegram e dos calendários (nível 2)
 
@@ -138,7 +150,9 @@ e no registro.
   execução: lembretes da agenda e briefing matinal, pelo agendador no loop do
   core, com teto, recibo, auditoria e botão Parar. Efeito incerto não é repetido.
   Nível 3 e texto de fora continuam pedindo confirmação.
-- Rotinas de comandos e agentes continuam pedindo confirmação a cada efeito.
+- Agentes revisados continuam pedindo confirmação a cada efeito. Rotinas de
+  comandos só avançam sozinhas depois da aprovação única do plano visível, e
+  só nos passos de nível 1.
 - O modelo de IA nunca escolhe ações; a Conversa reconhece comandos por regras.
 - Consentimento permanente da NVIDIA, desligado por padrão, pode enviar mensagens
   de conversa sem confirmação por mensagem. Não autoriza o modelo a agir.

@@ -68,7 +68,7 @@ test('gmail draft: nothing is requested until Conectar, and no send path exists'
   expect((await actions(page)).filter(action => !['read', 'discard'].includes(action))).toEqual([]);
   await expect(page.getByRole('button', { name: /enviar/i })).toHaveCount(0);
 
-  await page.getByLabel(/Client ID/).fill('123456-teste.apps.googleusercontent.com');
+  await page.getByLabel(/Client ID do app Desktop/).fill('123456-teste.apps.googleusercontent.com');
   await connect.click();
   expect(await actions(page)).toContain('connect');
   await expect(page.getByText(/Conta conectada/)).toBeVisible({ timeout: 8000 });

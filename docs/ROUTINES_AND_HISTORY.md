@@ -19,6 +19,7 @@ salva no projeto aberto. Não confunda com as **Rotinas** do painel Tarefas, que
 | `gravar rotina noite` … `parar gravação` | Grava os comandos que você enviar e, ao parar, prepara a proposta para salvar |
 | `cancelar gravação` | Descarta a gravação, nada é salvo |
 | `rodar rotina manhã` | Mostra o plano inteiro; **nada é executado** |
+| `aprovar plano da rotina` | Autoriza o plano visível uma vez; passos de nível 1 seguem em sequência |
 | `próximo passo` | Prepara **só** o próximo passo, como se você o tivesse digitado |
 | `parar rotina` | Interrompe; nenhum outro passo é preparado |
 | `minhas rotinas de comandos` | Lista somente leitura |
@@ -28,11 +29,11 @@ Regras:
 
 - **Salvar e excluir são propostas** com revisão e confirmação de uso único; o cartão mostra o nome e todos os
   passos. Salvar não executa nenhum passo.
-- **Cada passo é um comando comum.** `próximo passo` reaproveita a mesma gramática: consultas respondem na hora;
-  escritas viram o cartão de sempre, que só acontece se você confirmar. Descartar o cartão não roda o passo, e o
-  passo seguinte só é preparado quando você pede de novo. Se um passo não puder ser preparado (por exemplo, a
-  tarefa citada não existe mais), o Jarvis diz por quê e espera o próximo pedido. Não há execução em lote nem
-  repetição automática.
+- **Cada passo é um comando comum.** Sem aprovar o plano, `próximo passo` reaproveita a mesma gramática:
+  consultas respondem na hora; escritas viram o cartão de sempre. Com `aprovar plano da rotina`, os passos
+  de nível 1 seguem em sequência; nível 2 ou 3 para e pede confirmação no aplicativo. Falha ou recibo
+  incerto interrompe. Descartar o cartão não roda o passo. Se um passo não puder ser preparado, o Jarvis
+  diz por quê. Não há repetição automática de efeito incerto.
 - **O que pode ser passo:** qualquer comando local reconhecido de até 150 caracteres, exceto agendamentos
   (`agende …`), desfazer e a lista de desfazer, ajuda, confirmações por texto (`sim`, `confirmo`), negações,
   regras, outra rotina e comandos de gravação ou execução de rotina. Os passos são conferidos ao salvar e de novo

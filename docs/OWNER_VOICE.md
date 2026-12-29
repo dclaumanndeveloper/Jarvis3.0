@@ -24,7 +24,8 @@ continuam sendo só agrupamento acústico da sessão, sem identificar ninguém.
   de quem falou. No máximo 20 verificações por minuto.
 - **Fácil de apagar.** Apagar é revisado e confirmado e também remove um arquivo inválido.
 - **Não libera nada.** O resultado não autoriza ação alguma, não filtra a escuta contínua e nenhuma outra
-  parte do Jarvis o usa. Só texto digitado ou falado pelo usuário na Conversa conta como pedido.
+  parte do Jarvis o usa. A palavra falada **Jarvis** depois das palmas também não é biometria: só
+  exige um gatilho deliberado na transcrição.
 - **É heurística.** Ruído, resfriado e microfone mudam o resultado; uma gravação da sua voz pode passar; o
   limite não foi calibrado com a sua voz.
 

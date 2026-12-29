@@ -30,17 +30,22 @@ se impedirem uma verificação, registre a limitação, não invente aprovação
 
 - Core inicia sem Ollama, microfone, câmera, cloud, MCP ou rede externa.
 - Modelo, documento, catálogo MCP e conteúdo externo são dados não confiáveis,
-  nunca autorização. Só texto digitado ou falado pelo usuário na Conversa conta
-  como pedido; o modelo nunca escolhe nem dispara ferramentas.
+  nunca autorização. Só texto digitado ou falado pelo usuário na Conversa, ou
+  comando da conta Telegram pareada em chat privado, conta como pedido; o modelo
+  nunca escolhe nem dispara ferramentas.
 - Escrita/efeito externo exige proposta, executor, recibo e auditoria. A
-  confirmação de uso único é a regra, com uma exceção: a
+  confirmação de uso único é a regra, com estas exceções, e só estas: a
   [política de autonomia](docs/AUTONOMY.md) do core pode executar sozinha ações do
   nível 1 e, se o usuário ligou o grupo, do nível 2, dentro do teto por hora e com
-  o botão Parar ligado. O dono autorizou o trabalho agendado de nível 1 (lembretes
-  da agenda e briefing matinal) a rodar sem confirmação a cada vez. Nível 3,
-  dupla desconhecida e qualquer proposta montada a partir de texto de fora sempre
-  pedem confirmação. Não amplie a tabela de níveis sem pedido explícito do
-  usuário; capacidade nova entra no nível 3.
+  o botão Parar ligado; o dono autorizou o trabalho agendado de nível 1 (lembretes
+  da agenda e briefing matinal) a rodar sem confirmação a cada vez; o dono
+  pareado no Telegram pode disparar só ações de nível 1; uma rotina de comandos
+  com plano visível aprovado uma vez pode seguir os passos de nível 1 em
+  sequência. Nível 3, dupla desconhecida, nível 2 pelo Telegram, passo de risco
+  da rotina e proposta montada a partir de texto de fora (incluindo mensagem
+  copiada do Telegram para a Conversa) sempre pedem confirmação. Não amplie a
+  tabela de níveis sem pedido explícito do usuário; capacidade nova entra no
+  nível 3.
 - O core pode rodar em segundo plano, sem janela, modelo ou microfone, e a
   interface se anexa a ele em vez de iniciar outro. Ligar o início com o Windows
   é opt-in e revisado.

@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => {
     window.calls = [];
     window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
       window.calls.push({ command, args });
-      if (command === 'transcribe_voice') return 'minhas tarefas';
+      if (command === 'transcribe_voice') return 'Jarvis minhas tarefas';
       if (command === 'submit_turn') return { id: 'turn-1', response: { id: 'response-1', role: 'assistant', content: 'Consulta local pronta', kind: 'deterministic' } };
       const values = {
         core_health: { status: 'ok', capabilities: [] }, conversation_history: [], list_notes: [], list_tasks: [],
