@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from "react";
 import { invoke } from "@tauri-apps/api/core";
+
 import { confirmNote, type NoteProposal, type NoteReceipt } from "./core";
 
 type Profile = { id: string; name: string; provider: string; model: string; url: string };
 type LastOutput = { id: string; profile_id: string; profile_name: string; profile_label: string; provider: string; model: string; text: string };
-type Config = { profiles: Profile[]; default_id: string; project_id: string; last_output?: LastOutput | null };
+type Config = { profiles: Profile[]; default_id: string; project_id: string; last_output?: LastOutput | null; nvidia_consent?: { chat: boolean; vision: boolean; embeddings: boolean } | null };
 type JobStatus = { busy: boolean; job: { id: string; action: string; state: string; receipt: NoteReceipt | null } | null; last_output?: LastOutput | null };
 type Review = { request_id: string; payload_hash: string; expires_in: number; preview: { action: string; profile?: Profile | null; endpoint?: string; text?: string; system?: string; effect?: string; key?: string; max_output_tokens?: number; mode?: string; source_label?: string } };
 type RouteHint = { task_kind: string; suggested_profile_id: string; suggested_label: string; provider: string; cloud: boolean; requires_cloud_review: boolean; sensitive_local_only: boolean; reason: string; notice: string };
@@ -193,12 +194,13 @@ export function ProviderChat({ projectId, draft, onDraftChange, disabled, childr
     } catch { /* the message is left as it was */ }
   }
 
+  const standing = target?.provider === "nvidia" && !!flow.config?.nvidia_consent?.chat;
   return <div className="provider-chat">
-    {target ? <form className="composer" onSubmit={e => { e.preventDefault(); if (!disabled) void flow.prepare("chat", { profile_id: target.id, text: draft.trim() }); }}>
-      <p>{cloud(target.provider) ? "Cloud: a mensagem sairá deste computador somente após revisão e confirmação. Pode gerar cobrança." : "Perfil local explícito: revisão antes de cada geração, sem fallback."} Neste modo não são enviados histórico, contexto de memória, anexos ou ferramentas; comandos são tratados apenas como texto.</p>
-      <textarea aria-label="Mensagem para o provedor selecionado" maxLength={4000} value={draft} disabled={locked} onChange={e => onDraftChange(e.target.value)} placeholder="Escreva a mensagem que deseja revisar" />
+    {target ? <form className="composer" onSubmit={e => { e.preventDefault(); if (disabled) return; if (standing) { void invoke("always_on", { action: "standing_chat", parameters: { project_id: projectId, profile_id: target.id, text: draft.trim() } }).then(() => { onDraftChange(""); void onFinished(); }).catch(() => {}); } else void flow.prepare("chat", { profile_id: target.id, text: draft.trim() }); }}>
+      <p>{standing ? "Consentimento permanente NVIDIA ligado: a mensagem e o histórico recente saem deste computador sem nova confirmação. O modelo não executa ações. Segredos e dados pessoais detectados são mascarados." : cloud(target.provider) ? "Cloud: a mensagem sairá deste computador somente após revisão e confirmação. Pode gerar cobrança." : "Perfil local explícito: revisão antes de cada geração, sem fallback."} {standing ? "Histórico recente entra no envio." : "Neste modo não são enviados histórico, contexto de memória, anexos ou ferramentas; comandos são tratados apenas como texto."}</p>
+      <textarea aria-label="Mensagem para o provedor selecionado" maxLength={standing ? 8000 : 4000} value={draft} disabled={locked} onChange={e => onDraftChange(e.target.value)} placeholder="Escreva a mensagem que deseja revisar" />
       <button type="button" className="secondary" disabled={locked} onClick={() => void insertIdentity()}>Inserir identidade no início da mensagem</button>
-      <button disabled={locked || !draft.trim()}>Revisar envio ao modelo</button>
+      <button disabled={locked || !draft.trim()}>{standing ? "Enviar à NVIDIA" : "Revisar envio ao modelo"}</button>
     </form> : children}
     <div className="inline-form">
     <label>Destino da conversa<select value={selected} disabled={locked} onChange={e => setSelected(e.target.value)}><option value="">Modo local atual · comandos e Ollama configurado</option>{flow.config?.profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {names[p.provider]} · {p.model}</option>)}</select></label>

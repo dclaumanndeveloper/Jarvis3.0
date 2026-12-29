@@ -36,9 +36,18 @@ se impedirem uma verificação, registre a limitação, não invente aprovação
   confirmação de uso único é a regra, com uma exceção: a
   [política de autonomia](docs/AUTONOMY.md) do core pode executar sozinha ações do
   nível 1 e, se o usuário ligou o grupo, do nível 2, dentro do teto por hora e com
-  o botão Parar ligado. Nível 3, dupla desconhecida e qualquer proposta montada a
-  partir de texto de fora sempre pedem confirmação. Não amplie a tabela de níveis
-  sem pedido explícito do usuário; capacidade nova entra no nível 3.
+  o botão Parar ligado. O dono autorizou o trabalho agendado de nível 1 (lembretes
+  da agenda e briefing matinal) a rodar sem confirmação a cada vez. Nível 3,
+  dupla desconhecida e qualquer proposta montada a partir de texto de fora sempre
+  pedem confirmação. Não amplie a tabela de níveis sem pedido explícito do
+  usuário; capacidade nova entra no nível 3.
+- O core pode rodar em segundo plano, sem janela, modelo ou microfone, e a
+  interface se anexa a ele em vez de iniciar outro. Ligar o início com o Windows
+  é opt-in e revisado.
+- Conversa com perfil NVIDIA NIM pode dispensar a confirmação de cada mensagem
+  somente depois de consentimento permanente, desligado por padrão e revogável.
+  Visão e embeddings NVIDIA também são opt-in, desligados por padrão, sem
+  fallback silencioso do local para a nuvem. O modelo continua sem disparar ações.
   `dispatched` não é `confirmed`; timeout pode ser `uncertain`.
 - Preserve isolamento por projeto e invalidação de aprovações ao trocar projeto.
 - Não exponha token/URL do handshake no JavaScript ou em variáveis `VITE_*`.

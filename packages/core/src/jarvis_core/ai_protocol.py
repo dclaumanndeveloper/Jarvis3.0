@@ -84,7 +84,7 @@ def endpoint(value):
     )
 
 
-def text(value):
-    if not isinstance(value, str) or not value.strip() or len(value) > 4000 or "\0" in value:
-        raise ValueError("A mensagem deve conter de 1 a 4.000 caracteres.")
+def text(value, *, limit: int = 4000):
+    if not isinstance(value, str) or not value.strip() or len(value) > limit or "\0" in value:
+        raise ValueError(f"A mensagem deve conter de 1 a {limit} caracteres.")
     return value

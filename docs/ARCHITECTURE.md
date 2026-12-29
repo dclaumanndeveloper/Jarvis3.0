@@ -4,7 +4,7 @@
 React/TypeScript
     │ comandos Tauri nomeados (sem token no JS)
     ▼
-Rust: sidecar + proxy autenticado
+Rust: anexa-se ao core em segundo plano se ele já estiver vivo; senão inicia o sidecar. Proxy autenticado
     │ HTTP loopback + handshake temporário
     ▼
 LocalApiServer → CoreRuntime → capacidades e persistência por projeto

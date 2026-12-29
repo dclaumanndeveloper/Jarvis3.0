@@ -134,5 +134,11 @@ e no registro.
 ## Fora deste recorte
 
 - Os outros painéis continuam com o botão Confirmar: quem clica no painel já está pedindo.
-- Rotinas agendadas e agentes continuam pedindo confirmação a cada efeito.
+- O dono autorizou o trabalho agendado de nível 1 a rodar sem confirmação a cada
+  execução: lembretes da agenda e briefing matinal, pelo agendador no loop do
+  core, com teto, recibo, auditoria e botão Parar. Efeito incerto não é repetido.
+  Nível 3 e texto de fora continuam pedindo confirmação.
+- Rotinas de comandos e agentes continuam pedindo confirmação a cada efeito.
 - O modelo de IA nunca escolhe ações; a Conversa reconhece comandos por regras.
+- Consentimento permanente da NVIDIA, desligado por padrão, pode enviar mensagens
+  de conversa sem confirmação por mensagem. Não autoriza o modelo a agir.

@@ -1,5 +1,7 @@
 # Agendador genérico (Fase 21)
 
+O loop da API local chama este agendador. Trabalho agendado de nível 1 autorizado pelo dono (briefing matinal e criação local com texto explícito) pode executar sem confirmação a cada vez; nível 3 e efeito incerto não. Detalhes em [Core em segundo plano](BACKGROUND_CORE.md).
+
 O módulo [scheduler.py](../packages/core/src/jarvis_core/scheduler.py) adiciona um agendador local persistente (`scheduler.json`, incluído no backup ZIP e limitado a 256 KiB, 50 tarefas, 50 propostas pendentes e 200 entradas de log) com suporte a três tipos de agenda:
 
 - **`once`**: execução única em `run_at` (epoch UTC).

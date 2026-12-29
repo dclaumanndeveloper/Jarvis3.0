@@ -220,7 +220,7 @@ class SchedulerTests(unittest.TestCase):
                 "capability": "telegram",
                 "action": "apply",
                 "sub": "send_text",
-                "run_at": 1000,
+                "run_at": __import__("time").time() + 3600,
             },
         )
         self.assertEqual(code, 201)
@@ -239,11 +239,12 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(resumed["state"], "active")
 
         code, ticked = _api(
-            server.url, server.token, "POST", "/v1/scheduler/tick", {"now": 2000}
+            server.url, server.token, "POST", "/v1/scheduler/tick", {"now": __import__("time").time() + 7200}
         )
         self.assertEqual(code, 200)
-        self.assertEqual(len(ticked["outcomes"]), 1)
-        self.assertEqual(ticked["outcomes"][0]["status"], "proposed")
+        matched = [item for item in ticked["outcomes"] if item["task_id"] == task_id]
+        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0]["status"], "proposed")
 
         code, deleted = _api(
             server.url, server.token, "POST", "/v1/scheduler/delete", {"task_id": task_id}
