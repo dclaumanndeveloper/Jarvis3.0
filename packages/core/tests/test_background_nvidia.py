@@ -7,7 +7,13 @@ from pathlib import Path
 
 from jarvis_core.autonomy import Autonomy
 from jarvis_core.core_attach import probe, write_attach
-from jarvis_core.nvidia_cloud import NvidiaCloudError, embed_texts
+from jarvis_core.nvidia_cloud import (
+    DEFAULT_EMBED_MODEL,
+    DEFAULT_VISION_MODEL,
+    NvidiaCloudError,
+    describe_image,
+    embed_texts,
+)
 from jarvis_core.nvidia_consent import NvidiaConsent, NvidiaConsentError
 from jarvis_core.receipts import EffectState
 from jarvis_core.scheduler import GenericScheduler
@@ -92,6 +98,89 @@ class ConsentAndSchedulerTests(unittest.TestCase):
         with self.assertRaises(NvidiaCloudError) as caught:
             embed_texts("k" * 16, ["olá"], opener=Boom())
         self.assertIn("Limite", str(caught.exception))
+
+    def test_live_defaults_and_embedding_request_shape(self) -> None:
+        self.assertEqual(DEFAULT_EMBED_MODEL, "nvidia/nemotron-3.5-embed-1b")
+        self.assertEqual(DEFAULT_VISION_MODEL, "google/gemma-3-12b-it")
+        captured = {}
+
+        class Reply:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def read(self, _limit):
+                return json.dumps(self.payload).encode()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        class Capture:
+            def open(self, request, timeout=0):
+                captured["body"] = json.loads(request.data.decode())
+                vector = [0.0] * 2047 + [1.0]
+                return Reply({"data": [{"embedding": vector}]})
+
+        vectors = embed_texts("k" * 16, ["olá"], input_type="query", opener=Capture())
+        self.assertEqual(len(vectors[0]), 2048)
+        self.assertEqual(captured["body"]["model"], DEFAULT_EMBED_MODEL)
+        self.assertEqual(captured["body"]["input_type"], "query")
+        self.assertEqual(captured["body"]["truncate"], "END")
+        self.assertEqual(captured["body"]["modality"], "text")
+        with self.assertRaises(NvidiaCloudError):
+            embed_texts(
+                "k" * 16,
+                ["olá"],
+                model="nvidia/llama-nemotron-embed-1b-v2",
+                opener=Capture(),
+            )
+
+    def test_vision_request_and_reasoning_are_separated(self) -> None:
+        captured = {}
+
+        class Reply:
+            def read(self, _limit):
+                return json.dumps(
+                    {
+                        "choices": [
+                            {
+                                "finish_reason": "stop",
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "Uma mesa.",
+                                    "reasoning_content": "raciocínio interno",
+                                },
+                            }
+                        ]
+                    }
+                ).encode()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        class Capture:
+            def open(self, request, timeout=0):
+                captured["body"] = json.loads(request.data.decode())
+                return Reply()
+
+        text = describe_image("k" * 16, "aaaa", "o que há?", opener=Capture())
+        self.assertEqual(text, "Uma mesa.")
+        self.assertEqual(captured["body"]["model"], DEFAULT_VISION_MODEL)
+        self.assertEqual(captured["body"]["messages"][0]["role"], "user")
+        self.assertNotIn("raciocínio", text)
+        with self.assertRaises(NvidiaCloudError):
+            describe_image(
+                "k" * 16,
+                "aaaa",
+                "o que há?",
+                model="nvidia/nemotron-nano-12b-v2-vl",
+                opener=Capture(),
+            )
 
 
 if __name__ == "__main__":

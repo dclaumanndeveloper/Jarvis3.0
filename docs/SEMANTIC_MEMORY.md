@@ -56,9 +56,12 @@ modelos ou provedores diferentes. **Todos os perfis em nuvem (`openai`,
 `nvidia`) são recusados** em embeddings/busca semântica enquanto o consentimento
 NVIDIA de embeddings estiver desligado. Com o consentimento ligado, o perfil
 NVIDIA usa `https://integrate.api.nvidia.com/v1/embeddings` e o modelo
-multilíngue `nvidia/llama-nemotron-embed-1b-v2` (português incluso). Lotes de até
-4 textos, erro 429 sem repetição, falha offline sem fallback local, e troca de
-provedor ou de dimensão exige reindexar.
+`nvidia/nemotron-3.5-embed-1b`, avaliado em português, com vetor nativo de 2048
+dimensões. O pedido envia `input_type` (`passage` ao indexar, `query` ao
+consultar), `modality: text`, `encoding_format: float` e `truncate: END`.
+`nvidia/llama-nemotron-embed-1b-v2` não estava no catálogo hospedado consultado
+e é recusado. Lotes de até 4 textos, erro 429 sem repetição, falha offline sem
+fallback local, e troca de provedor ou de dimensão exige reindexar.
 
 Verificação desta entrega: regressões offline em `test_semantic_memory.py` e
 `test_semantic_profiles.py` com modelos falsos e rotas HTTP locais (`LocalApiServer`),

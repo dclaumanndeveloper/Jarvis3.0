@@ -97,8 +97,13 @@ ativação opt-in), o painel aceita **perfis locais** do projeto (`ollama` e
 **recusa perfis em nuvem** (`openai`, `nvidia`) enquanto o consentimento NVIDIA
 de visão estiver desligado. Com o consentimento ligado, o quadro revisado pode
 ir a `https://integrate.api.nvidia.com/v1/chat/completions` com o modelo
-`nvidia/nemotron-nano-12b-v2-vl`, sem fallback para o modelo local. Não há envio
-direto da imagem à internet pelo Jarvis.
+`google/gemma-3-12b-it`, da família Gemma 3 documentada com imagem e mais de 140
+idiomas. O pedido usa papel `user`, texto e `image_url` em PNG, sem mensagem
+`system`, porque essa API Gemma aceita só `user` e `assistant`. A resposta útil
+é `content`; `reasoning_content`, se vier, não substitui a descrição.
+`nvidia/nemotron-nano-12b-v2-vl` não estava no catálogo hospedado consultado e é
+recusado. Sem fallback para o modelo local. Não há envio direto da imagem à
+internet pelo Jarvis.
 
 Arquivo inválido/symlink é preservado e degrada só visão. Restauração descarta
 prévias/aprovações/resultados, não retoma inferência e não restaura pesos do Ollama.
