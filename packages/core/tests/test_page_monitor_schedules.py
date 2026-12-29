@@ -114,6 +114,9 @@ class ScheduledMonitorTests(OfflineCase):
             self.root, CapabilityRegistry(), self.research, worker=self.fake, clock=lambda: self.now
         )
         self.addCleanup(other.close)
+        self.assertEqual(other.schedules.read()["schedules"][key]["state"], "scheduled")
+        self.assertIn(key, other.schedules.armed)
+        other.schedules.recover(resume=False)
         self.assertEqual(other.schedules.read()["schedules"][key]["state"], "stopped")
         self.now += 900
         other.schedules.tick()

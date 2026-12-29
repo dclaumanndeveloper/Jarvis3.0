@@ -16,6 +16,10 @@ pub async fn connector_live(
         "settings" => client.client.post(endpoint(&client, "/v1/connectors/live/settings")?).json(&body),
         "disconnect" => client.client.post(endpoint(&client, "/v1/connectors/live/disconnect")?).json(&body),
         "auth_url" => client.client.post(endpoint(&client, "/v1/connectors/live/auth-url")?).json(&body),
+        "periodic_status" => client.client.get(endpoint(&client, "/v1/connectors/periodic")?),
+        "periodic_settings" => client.client.post(endpoint(&client, "/v1/connectors/periodic/settings")?).json(&body),
+        "periodic_connect" => client.client.post(endpoint(&client, "/v1/connectors/periodic/connect")?).json(&body),
+        "periodic_sync" => client.client.post(endpoint(&client, "/v1/connectors/periodic/sync")?).json(&body),
         _ => return Err("Ação de sincronização inválida.".into()),
     };
     let response = request

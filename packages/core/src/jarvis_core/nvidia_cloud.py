@@ -12,6 +12,10 @@ EMBED_URL = "https://integrate.api.nvidia.com/v1/embeddings"
 # llama-nemotron-embed-1b-v2 e nemotron-nano-12b-v2-vl não estavam nessa lista.
 DEFAULT_EMBED_MODEL = "nvidia/nemotron-3.5-embed-1b"
 DEFAULT_VISION_MODEL = "google/gemma-3-12b-it"
+# Catálogo ao vivo em https://integrate.api.nvidia.com/v1/models (2026-12-29).
+# Function calling: https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b
+# Formato OpenAI tools/tool_calls: docs NIM Nemotron 3.5 Lightning.
+DEFAULT_TOOL_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 EMBED_DIMENSIONS = 2048
 RETIRED_MODELS = {
     "nvidia/llama-nemotron-embed-1b-v2",
@@ -204,3 +208,81 @@ def describe_image(
     ):
         raise NvidiaCloudError("Resposta visual da NVIDIA incompleta ou com ferramentas.")
     return content.strip()[:9500]
+
+
+def chat_with_tools(
+    key: str,
+    messages: list[dict],
+    tools: list[dict],
+    *,
+    model: str = DEFAULT_TOOL_MODEL,
+    max_tokens: int = 1024,
+    opener=None,
+) -> dict:
+    """Uma chamada OpenAI-compatible com tools. Sem retry e sem fallback."""
+    if not isinstance(messages, list) or not messages:
+        raise NvidiaCloudError("Mensagens do modo agente inválidas.")
+    if not isinstance(tools, list) or not tools:
+        raise NvidiaCloudError("Catálogo de ferramentas vazio.")
+    payload = {
+        "model": model,
+        "stream": False,
+        "max_tokens": max_tokens if type(max_tokens) is int and 1 <= max_tokens <= 2048 else 1024,
+        "messages": messages,
+        "tools": tools,
+        "tool_choice": "auto",
+    }
+    data = _post(CHAT_URL, key, payload, timeout=45, opener=opener)
+    choices = data.get("choices")
+    choice = (
+        choices[0]
+        if isinstance(choices, list) and choices and isinstance(choices[0], dict)
+        else {}
+    )
+    message = choice.get("message") if isinstance(choice, dict) else None
+    if not isinstance(message, dict) or message.get("role") != "assistant":
+        raise NvidiaCloudError("Resposta da NVIDIA sem mensagem do assistente.")
+    tool_calls = message.get("tool_calls") if isinstance(message.get("tool_calls"), list) else []
+    content = message.get("content")
+    if isinstance(content, list):
+        content = "\n".join(
+            part.get("text", "")
+            for part in content
+            if isinstance(part, dict) and part.get("type") == "text"
+        )
+    if content is None:
+        content = ""
+    if not isinstance(content, str):
+        raise NvidiaCloudError("Conteúdo da NVIDIA inválido.")
+    cleaned = []
+    for call in tool_calls[:8]:
+        if not isinstance(call, dict):
+            continue
+        function = call.get("function") if isinstance(call.get("function"), dict) else {}
+        name = function.get("name")
+        arguments = function.get("arguments")
+        if not isinstance(name, str) or not name:
+            continue
+        if isinstance(arguments, dict):
+            args = arguments
+        elif isinstance(arguments, str):
+            try:
+                parsed = json.loads(arguments) if arguments.strip() else {}
+            except ValueError:
+                parsed = {}
+            args = parsed if isinstance(parsed, dict) else {}
+        else:
+            args = {}
+        cleaned.append(
+            {
+                "id": str(call.get("id") or "")[:80],
+                "name": name[:80],
+                "arguments": args,
+            }
+        )
+    return {
+        "content": content.strip()[:9500],
+        "tool_calls": cleaned,
+        "finish_reason": choice.get("finish_reason"),
+        "model": model,
+    }

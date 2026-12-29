@@ -153,6 +153,13 @@ e no registro.
 - Agentes revisados continuam pedindo confirmação a cada efeito. Rotinas de
   comandos só avançam sozinhas depois da aprovação única do plano visível, e
   só nos passos de nível 1.
-- O modelo de IA nunca escolhe ações; a Conversa reconhece comandos por regras.
+- Com o modo agente desligado, o modelo de IA nunca escolhe ações; a Conversa
+  reconhece comandos por regras.
+- Com o [modo agente](AGENT_MODE.md) ligado, e só depois de um pedido do dono, o
+  modelo escolhe ferramentas de um catálogo fechado. O core aplica esta política,
+  o teto de 8 rodadas, o teto por hora do modo, recibo e auditoria. Nível 1 corre
+  sozinho; nível 2 só com o grupo ligado; Telegram pareado continua só nível 1
+  sozinho. Depois de ler conteúdo externo, escrita pede confirmação.
 - Consentimento permanente da NVIDIA, desligado por padrão, pode enviar mensagens
-  de conversa sem confirmação por mensagem. Não autoriza o modelo a agir.
+  de conversa sem confirmação por mensagem. O escopo de ferramentas é separado e
+  também desligado por padrão.

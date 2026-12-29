@@ -2,15 +2,16 @@
 
 One reviewed confirmation arms it for one loaded account: a fixed window (1 to 14 days from the
 moment it is armed), an interval (15 to 240 minutes), a deadline (1 to 72 hours) and a ceiling
-of reads (1 to 48). Each run is the same read-only ``sync`` of phase 15.3, never a write. It
-lives only in this session's memory: closing the app, changing account, disconnecting or any
-failure stops it, and nothing is retried. Stopping needs no confirmation.
+of reads (1 to 48). Each run is the same read-only ``sync`` of phase 15.3, never a write.
+A autorização (sem token) sobrevive ao reinício enquanto o prazo e o teto valerem; falha
+encerra sem nova tentativa. Parar não pede confirmação.
 """
 
 from __future__ import annotations
 
 import secrets
 import time
+import json
 from copy import deepcopy
 from datetime import datetime, timezone
 from threading import Event, Thread
@@ -51,9 +52,75 @@ class CalendarBackgroundMixin:
     """Mixed into ``ExternalCalendars``; uses its lock, sessions, worker and sync mirror."""
 
     def _background_init(self, clock=time.monotonic):
-        self._background = {}  # RAM only: never recovered from disk or backup
+        self._background = {}
         self._background_clock = clock
         self._background_wall = time.time  # fixes the window when armed
+        self._background_path = getattr(self, "path", None)
+        if self._background_path is not None:
+            self._background_path = self._background_path.with_name("calendar-background.json")
+        self._restore_background()
+
+    def _restore_background(self):
+        path = getattr(self, "_background_path", None)
+        if path is None or not path.exists() or path.is_symlink():
+            return
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(raw, dict) or raw.get("version") != 1:
+            return
+        wall = float(self._background_wall())
+        now = self._background_clock()
+        saved = raw.get("providers") if isinstance(raw.get("providers"), dict) else {}
+        for provider, item in saved.items():
+            if not isinstance(item, dict):
+                continue
+            deadline_wall = item.get("deadline_wall")
+            if not isinstance(deadline_wall, (int, float)) or deadline_wall <= wall:
+                continue
+            reads_left = item.get("reads_left")
+            if type(reads_left) is not int or reads_left <= 0:
+                continue
+            query = item.get("query")
+            interval = item.get("interval")
+            if not isinstance(query, dict) or type(interval) is not int:
+                continue
+            self._background[provider] = {
+                "id": str(item.get("id") or secrets.token_hex(8)),
+                "session_id": "",  # rebound after the vault reloads the account
+                "query": deepcopy(query),
+                "interval": interval,
+                "reads_left": reads_left,
+                "deadline": now + max(0, deadline_wall - wall),
+                "deadline_wall": float(deadline_wall),
+                "due": now,
+                "last": "Retomada após reinício; a próxima leitura é só consulta.",
+                "needs_session": True,
+            }
+
+    def _persist_background(self):
+        path = getattr(self, "_background_path", None)
+        if path is None:
+            return
+        wall = float(self._background_wall())
+        now = self._background_clock()
+        providers = {}
+        for provider, state in self._background.items():
+            deadline_wall = state.get("deadline_wall")
+            if not isinstance(deadline_wall, (int, float)):
+                deadline_wall = wall + max(0, state["deadline"] - now)
+            providers[provider] = {
+                "id": state["id"],
+                "query": deepcopy(state["query"]),
+                "interval": state["interval"],
+                "reads_left": state["reads_left"],
+                "deadline_wall": float(deadline_wall),
+            }
+        payload = {"version": 1, "providers": providers}
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
 
     def _background_public(self, provider):
         state = self._background.get(provider)
@@ -88,6 +155,7 @@ class CalendarBackgroundMixin:
                 EffectState.FAILED, "A conta mudou; revise novamente.", {"execution_skipped": True}
             )
         now = self._background_clock()
+        wall = float(self._background_wall())
         self._background[value["provider"]] = {
             "id": secrets.token_hex(8),
             "session_id": session["id"],
@@ -95,9 +163,11 @@ class CalendarBackgroundMixin:
             "interval": value["interval_minutes"] * 60,
             "reads_left": value["max_reads"],
             "deadline": now + value["hours"] * 3600,
+            "deadline_wall": wall + value["hours"] * 3600,
             "due": now,
             "last": "Armada; a primeira leitura acontece em instantes.",
         }
+        self._persist_background()
         return ExecutionReceipt(
             EffectState.CONFIRMED,
             "Sincronização em segundo plano armada nesta sessão; só leitura, com prazo e teto.",
@@ -114,6 +184,7 @@ class CalendarBackgroundMixin:
                         ExecutionReceipt(EffectState.CONFIRMED, reason, {"state_verified": True}),
                     )
                 )
+            self._persist_background()
             return state is not None
 
     def tick_background(self):
@@ -125,7 +196,22 @@ class CalendarBackgroundMixin:
             for provider in sorted(self._background):
                 state = self._background[provider]
                 session = self._sessions.get(provider)
-                if session is None or session["id"] != state["session_id"]:
+                if session is None and state.get("needs_session"):
+                    try:
+                        connection = self.vault.load(provider)
+                    except Exception:
+                        continue
+                    if not connection:
+                        continue
+                    session_id = secrets.token_hex(8)
+                    self._sessions[provider] = {"id": session_id, "connection": connection}
+                    state["session_id"] = session_id
+                    state["needs_session"] = False
+                    session = self._sessions[provider]
+                    self._persist_background()
+                if session is None or (
+                    state.get("session_id") and session["id"] != state["session_id"]
+                ):
                     self.stop_background(provider, "A conta mudou ou foi desconectada; encerrada.")
                     continue
                 if now >= state["deadline"]:
@@ -154,6 +240,7 @@ class CalendarBackgroundMixin:
                 state["reads_left"] -= 1
                 state["due"] = now + state["interval"]
                 state["last"] = "Leitura em andamento."
+                self._persist_background()
                 self._busy, self._cancel = True, Event()
                 self._message = "Sincronização em segundo plano em andamento (só leitura)."
                 connection = deepcopy(session["connection"])

@@ -136,7 +136,7 @@ class AIProviders:
             try:
                 consent = self.consent.snapshot()
             except (OSError, ValueError):
-                consent = {"chat": False, "vision": False, "embeddings": False}
+                consent = {"chat": False, "vision": False, "embeddings": False, "tools": False}
         return {
             **self._read(),
             "project_id": self.project_id,

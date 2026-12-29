@@ -211,6 +211,9 @@ class LocalApiServer:
         self._telegram_channel = None
         self._telegram_poller = None
         self._connector_live = None
+        self._connector_periodic = None
+        self._agent_mode = None
+        self._agent_pending = {}
         self._webchat_webhook = None
         self._whatsapp_channel = None
         self._owner_channels: dict[str, Any] = {}
@@ -333,12 +336,19 @@ class LocalApiServer:
                 notes=self._notes,
                 tasks=self._tasks,
                 briefing=self._morning_briefing_service(),
+                routines=getattr(self._commands, "routines", None) if self._commands is not None else None,
+                run_routine=self._run_scheduled_routine,
             )
             if receipt.state is EffectState.FAILED and receipt.evidence.get("execution_skipped"):
                 raise RuntimeError(receipt.message)
             self._runtime.record_scheduled_effect(
                 f"Agendador: {task.get('name', 'tarefa')}", receipt
             )
+            if (
+                task.get("capability") == "morning_briefing"
+                and receipt.state is EffectState.CONFIRMED
+            ):
+                self._deliver_briefing_telegram(receipt)
             if receipt.state is EffectState.UNCERTAIN:
                 raise RuntimeError(receipt.message)
             return receipt
@@ -386,8 +396,36 @@ class LocalApiServer:
                 "chat_id": str(chat_id),
                 "text": str(text)[:4096],
             })
+        except Exception as exc:
+            channel = self._telegram_channel
+            if channel is not None:
+                channel.record_error("resposta Telegram: " + str(exc)[:160])
+            raise
+
+    def _deliver_briefing_telegram(self, receipt) -> None:
+        briefing = self._morning_briefing_service()
+        channel = self._telegram_channel_service()
+        if briefing is None or channel is None:
+            return
+        status = channel.status()
+        if not status.get("paired"):
+            return
+        latest = briefing.latest()
+        text = str((latest or {}).get("text") or "").strip()
+        if not text:
+            return
+        owner = None
+        try:
+            state_owner = channel._read().get("owner_chat_id")
+            owner = state_owner
         except Exception:
-            pass
+            return
+        if not owner:
+            return
+        try:
+            self._telegram_send_reply(owner, text[:4096])
+        except Exception as exc:
+            channel.record_error("briefing Telegram: " + str(exc)[:160])
 
     def _telegram_poller_service(self):
         channel = self._telegram_channel_service()
@@ -409,6 +447,323 @@ class LocalApiServer:
             workspace = Path(self._connectors.workspace)
             self._connector_live = ConnectorLiveService(workspace, self._connectors)
         return self._connector_live
+
+    def _connector_periodic_service(self):
+        if self._connectors is None or self._backups is None:
+            return None
+        if getattr(self, "_connector_periodic", None) is None:
+            from .connector_periodic import ConnectorPeriodicService
+            workspace = Path(self._connectors.workspace)
+            self._connector_periodic = ConnectorPeriodicService(workspace, self._connectors)
+        return self._connector_periodic
+
+    def _run_scheduled_routine(self, routine):
+        commands = self._commands
+        if commands is None or commands.routines is None:
+            return {"reply": "Rotinas indisponíveis.", "action_executed": False}
+        name = routine.get("name")
+        started = commands.routines._run_start(name)
+        approved = commands.routines._approve_plan()
+        if not isinstance(approved, dict) or not approved.get("approved_plan"):
+            return {"reply": str(started), "action_executed": False}
+        from .local_zone import local_zone_name
+        return self._execute_approved_plan(local_zone_name(), "user", max_level=1)
+
+    def _notify_pending_telegram(self):
+        channel = self._telegram_channel
+        if channel is None or self._autonomy is None:
+            return
+        decision = self._autonomy.decide("telegram", "apply", "send_text", origin="user")
+        if not decision.auto:
+            return
+        pending = []
+        try:
+            pending.extend(channel.status().get("pending_proposals") or [])
+        except Exception:
+            return
+        scheduler = self._scheduler_service()
+        if scheduler is not None:
+            pending.extend(scheduler.snapshot().get("proposals") or [])
+        seen = getattr(self, "_pending_notified", set())
+        fresh = [item for item in pending if isinstance(item, dict) and item.get("id") not in seen]
+        if not fresh:
+            return
+        owner = None
+        try:
+            owner = channel._read().get("owner_chat_id")
+        except Exception:
+            return
+        if not owner:
+            return
+        try:
+            self._telegram_send_reply(
+                owner,
+                f"{len(fresh)} ação(ões) esperam confirmação no aplicativo Jarvis.",
+            )
+            for item in fresh:
+                seen.add(item.get("id"))
+            self._pending_notified = seen
+        except Exception as exc:
+            channel.record_error("aviso de pendência: " + str(exc)[:160])
+
+    def _agent_mode_service(self):
+        if self._backups is None:
+            return None
+        if self._agent_mode is None:
+            from .agent_mode import AgentMode
+            consent = getattr(self._ai_providers, "consent", None) if self._ai_providers else None
+            data_dir = getattr(self, "_profile_data_dir", None) or self._backups.data_dir
+            self._agent_mode = AgentMode(
+                Path(data_dir),
+                autonomy=self._autonomy,
+                consent=consent,
+                infer=self._agent_infer,
+                execute=self._agent_execute,
+            )
+        return self._agent_mode
+
+    def _agent_infer(self, state, messages, tools):
+        provider = state.get("provider") or "nvidia"
+        if provider == "nvidia":
+            if self._ai_providers is None:
+                raise ValueError("Perfis de IA indisponíveis.")
+            consent = getattr(self._ai_providers, "consent", None)
+            if consent is None or not consent.allowed("tools"):
+                raise ValueError("Consentimento de ferramentas NVIDIA desligado.")
+            profiles = self._ai_providers.snapshot().get("profiles") or []
+            selected = next((p for p in profiles if p.get("provider") == "nvidia"), None)
+            if selected is None:
+                raise ValueError("Cadastre um perfil NVIDIA para o modo agente.")
+            from .nvidia_cloud import chat_with_tools, profile_key
+            key = profile_key(self._ai_providers.workspace, selected)
+            try:
+                return chat_with_tools(
+                    key, messages, tools, model=state.get("model") or selected.get("model")
+                )
+            except Exception:
+                if state.get("fallback_local") and state.get("local_model"):
+                    local = self._agent_mode._call_local(state, messages, tools)
+                    local["fallback"] = True
+                    return local
+                raise
+        return self._agent_mode._call_local(state, messages, tools)
+
+    def _agent_execute(self, name, arguments, *, owner_confirmed=False):
+        args = arguments if isinstance(arguments, dict) else {}
+        if name == "list_tasks":
+            return self._orchestrator_executor("list_tasks", args)
+        if name == "search_memory":
+            return self._orchestrator_executor("search_memory", args)
+        if name == "list_notes":
+            items = []
+            if self._notes is not None and hasattr(self._notes, "list"):
+                items = [
+                    {"id": item.get("id"), "title": str(item.get("preview") or "")[:80]}
+                    for item in self._notes.list()[:50]
+                ]
+            return {"notes": items}
+        if name == "agenda_today":
+            items = []
+            if self._agenda is not None:
+                items = self._agenda.snapshot().get("items", [])[:30]
+            calendars = self._calendars.briefing_sources() if self._calendars is not None else {}
+            return {"agenda": items, "calendars": calendars, "untrusted_content": bool(calendars)}
+        if name == "core_status":
+            autonomy = self._autonomy.snapshot() if self._autonomy is not None and hasattr(self._autonomy, "snapshot") else {}
+            return {"core": "ready", "autonomy": autonomy}
+        if name == "create_note":
+            return self._orchestrator_executor("create_note", args)
+        if name == "create_task" and self._tasks is not None:
+            from .turns import ActionProposal as Proposal
+            receipt = self._tasks(Proposal("tasks", "create", {"title": str(args.get("title") or "")[:500]}, "Tarefa do agente"))
+            return {"state": str(receipt.state), "message": receipt.message}
+        if name == "update_task" and self._tasks is not None:
+            from .turns import ActionProposal as Proposal
+            task_id = str(args.get("id") or args.get("task_id") or "")
+            current = next((item for item in self._tasks.list() if item.get("id") == task_id), None)
+            due = None if current is None else (current.get("due_date") or None)
+            receipt = self._tasks(
+                Proposal(
+                    "tasks",
+                    "update",
+                    {
+                        "task_id": task_id,
+                        "title": str(args.get("title") or "")[:500],
+                        "due_date": due,
+                    },
+                    "Tarefa atualizada pelo agente",
+                )
+            )
+            return {"state": str(receipt.state), "message": receipt.message}
+        if name == "generate_briefing":
+            service = self._morning_briefing_service()
+            if service is None:
+                raise ValueError("Briefing indisponível.")
+            entry = service.generate()
+            return {"id": entry.get("id"), "text": entry.get("text")}
+        if name in {"read_gmail", "read_drive", "read_notion"}:
+            kind = {"read_gmail": "gmail", "read_drive": "google_drive", "read_notion": "notion"}[name]
+            items = []
+            if self._connectors is not None:
+                for connector in self._connectors.status().get("connectors", []):
+                    if connector.get("kind") == kind:
+                        items.extend(self._connectors.list_items(connector["id"], limit=8))
+            return {
+                "items": [
+                    {"title": i.get("title"), "untrusted_content": True} for i in items[:20]
+                ],
+                "untrusted_content": True,
+            }
+        if name == "read_calendar":
+            sources = self._calendars.briefing_sources() if self._calendars is not None else {}
+            return {"calendars": sources, "untrusted_content": True}
+        if name == "open_app":
+            from .desktop import APPS
+            raw = str(args.get("name") or args.get("app") or "").strip().casefold()
+            aliases = {
+                "notepad": "bloco de notas",
+                "bloco de notas": "bloco de notas",
+                "calc": "calculadora",
+                "calculadora": "calculadora",
+                "explorer": "explorador de arquivos",
+                "arquivos": "arquivos",
+                "explorador de arquivos": "explorador de arquivos",
+                "camera": "camera",
+                "câmera": "câmera",
+                "settings": "configurações",
+                "configuracoes": "configuracoes",
+                "configurações": "configurações",
+                "chrome": "chrome",
+                "edge": "edge",
+            }
+            app = aliases.get(raw, raw)
+            if app not in APPS:
+                return {"pending_confirmation": False, "error": "Aplicativo fora da lista fechada."}
+            return self._agent_computer(
+                "desktop", "open_app", {"app": app}, owner_confirmed=owner_confirmed
+            )
+        if name == "set_volume":
+            level = args.get("level")
+            if isinstance(level, str) and level.strip().isdigit():
+                level = int(level.strip())
+            if type(level) is not int or not 0 <= level <= 100:
+                return {"error": "Volume deve ser um inteiro de 0 a 100."}
+            return self._agent_computer(
+                "media", "set_volume", {"level": level}, owner_confirmed=owner_confirmed
+            )
+        if name == "media_session":
+            raw_command = str(args.get("command") or "").strip().casefold()
+            command = {
+                "pause": "pause",
+                "pausar": "pause",
+                "play": "play",
+                "tocar": "play",
+                "retomar": "play",
+                "next": "next",
+                "proxima": "next",
+                "próxima": "next",
+                "previous": "previous",
+                "anterior": "previous",
+            }.get(raw_command, "")
+            if not command:
+                return {"error": "Comando de mídia inválido."}
+            app_id = str(args.get("app_id") or "")
+            media = self._runtime._executors.get("media")
+            if not app_id and media is not None:
+                try:
+                    listing = media.sessions()
+                    sessions = listing.get("sessions") if isinstance(listing, dict) else listing
+                    if sessions:
+                        app_id = str(sessions[0].get("app_id") or "")
+                except (ValueError, OSError, RuntimeError):
+                    app_id = ""
+            return self._agent_computer(
+                "media",
+                "session",
+                {"command": command, "app_id": app_id},
+                owner_confirmed=owner_confirmed,
+            )
+        if name == "pilot_session":
+            pilot = self._pilot_service()
+            return pilot.propose(str(args.get("goal") or ""))
+        raise ValueError("Ferramenta sem executor.")
+
+    def _agent_computer(self, capability, action, parameters, *, owner_confirmed=False):
+        if self._autonomy is None:
+            raise ValueError("Autonomia indisponível.")
+        decision = self._autonomy.decide(capability, action, None, origin="user")
+        if not owner_confirmed and (not decision.auto or decision.level != 2):
+            return {"pending_confirmation": True, "reason": decision.reason}
+        executor = self._runtime._executors.get(capability)
+        if executor is None:
+            if owner_confirmed:
+                return {"error": "executor_unavailable"}
+            return {"pending_confirmation": True, "reason": "executor_unavailable"}
+        from .turns import ActionProposal as Proposal
+        receipt = executor(Proposal(capability, action, parameters, f"Agente: {capability}.{action}"))
+        self._autonomy.record(decision, capability, action, str(receipt.state), receipt.message)
+        return {"state": str(receipt.state), "message": receipt.message}
+
+    def _pilot_service(self):
+        if getattr(self, "_pilot", None) is None:
+            from .pilot import PilotService
+            data_dir = getattr(self, "_profile_data_dir", None) or (
+                self._backups.data_dir if self._backups is not None else Path(".")
+            )
+            self._pilot = PilotService(
+                Path(data_dir),
+                autonomy=self._autonomy,
+                planner=self._pilot_plan,
+            )
+        return self._pilot
+
+    def _pilot_plan(self, goal, tree, history):
+        from .pilot import PilotError, plan_from_model
+
+        agent = self._agent_mode_service()
+        if agent is None or not agent.status().get("enabled"):
+            raise PilotError("Ligue o modo agente para o Pilot seguir o objetivo.")
+        state = agent.status()
+        return plan_from_model(self._agent_infer, state, goal, tree, history)
+
+    def _store_agent_pending(self, ran):
+        stored = []
+        now = time.monotonic()
+        for item in ran.get("pending") or []:
+            if not isinstance(item, dict):
+                continue
+            identifier = token_urlsafe(12)
+            self._agent_pending[identifier] = {
+                "tool": item.get("tool"),
+                "arguments": item.get("arguments") if isinstance(item.get("arguments"), dict) else {},
+                "reason": item.get("reason"),
+                "expires": now + 300,
+            }
+            stored.append(
+                {
+                    "id": identifier,
+                    "approval_id": identifier,
+                    "tool": item.get("tool"),
+                    "capability": item.get("tool"),
+                    "action": "confirm",
+                    "reason": item.get("reason"),
+                    "message": "Confirme esta ação do modo agente.",
+                }
+            )
+        return stored
+
+    def _confirm_agent_pending(self, identifier):
+        item = self._agent_pending.pop(str(identifier or ""), None)
+        if item is None or item["expires"] < time.monotonic():
+            raise ValueError("Pendência do modo agente expirada. Peça de novo.")
+        result = self._agent_execute(
+            str(item.get("tool") or ""),
+            item.get("arguments") or {},
+            owner_confirmed=True,
+        )
+        if isinstance(result, dict) and result.get("pending_confirmation"):
+            raise ValueError("A ação ainda pede outra confirmação.")
+        return result
 
     def _owner_text_result(self, text, zone, origin="user", *, max_level=2):
         """Processa um comando da Conversa e devolve o resultado sem HTTP."""
@@ -508,19 +863,76 @@ class LocalApiServer:
             if channel is not None and channel.status().get("polling"):
                 self._telegram_poller_service()
             return
+        from .local_zone import local_zone_name
+
         zone = None
-        for update in poller.drain():
-            if update.get("is_bot") or not str(update.get("text") or "").strip():
+        try:
+            stored = (channel.status() or {}).get("time_zone") or ""
+            zone = stored or local_zone_name()
+        except Exception as exc:
+            channel.record_error("fuso: " + str(exc)[:120])
+            zone = "UTC"
+        drained = poller.drain()
+        handled_ok = True
+        for update in drained:
+            if update.get("is_bot"):
                 continue
+            if not str(update.get("text") or "").strip() and not update.get("voice_file_id"):
+                continue
+            if not str(update.get("text") or "").strip() and update.get("voice_file_id"):
+                try:
+                    saved = self._telegram._worker({
+                        "workspace": self._telegram.workspace,
+                        "action": "download_voice",
+                        "file_id": str(update.get("voice_file_id")),
+                    })
+                    from .telegram_voice import transcribe_local
+                    update = dict(update)
+                    data_dir = getattr(self, "_profile_data_dir", None) or (
+                        self._backups.data_dir if self._backups is not None else None
+                    )
+                    update["text"] = transcribe_local(Path(saved["path"]), data_dir)
+                except Exception as exc:
+                    handled_ok = False
+                    channel.record_error("voz: " + str(exc)[:160])
+                    try:
+                        owner = channel.status()
+                        if owner.get("paired"):
+                            self._telegram_send_reply(
+                                channel._read().get("owner_chat_id"),
+                                "Não transcrevi a nota de voz no aparelho. Envie o pedido em texto.",
+                            )
+                    except Exception:
+                        pass
+                    continue
             try:
-                channel.handle_inbound(
-                    update,
-                    command_handler=lambda text: self._owner_text_result(
-                        text, zone, "user", max_level=1
-                    ),
-                )
-            except Exception:
-                continue
+                def _telegram_command(text, _zone=zone):
+                    agent = self._agent_mode_service()
+                    if agent is not None and agent.status().get("enabled"):
+                        ran = agent.run(text, origin="user", channel="telegram")
+                        return {
+                            "reply": ran["reply"],
+                            "action_executed": any(
+                                step.get("write") and not step.get("pending")
+                                for step in ran.get("rounds") or []
+                            ),
+                            "proposal": (self._store_agent_pending(ran) or [None])[0],
+                            "needs_app_confirmation": bool(ran.get("pending")),
+                        }
+                    return self._owner_text_result(text, _zone, "user", max_level=1)
+
+                channel.handle_inbound(update, command_handler=_telegram_command)
+            except Exception as exc:
+                handled_ok = False
+                channel.record_error("tratar mensagem: " + str(exc)[:160])
+        if handled_ok:
+            try:
+                poller.commit_offset()
+                channel.clear_error()
+            except Exception as exc:
+                channel.record_error("offset: " + str(exc)[:160])
+        if poller.last_error:
+            channel.record_error(poller.last_error)
 
     def _orchestrator_executor(self, tool_name, arguments):
         args = arguments if isinstance(arguments, dict) else {}
@@ -762,6 +1174,10 @@ class LocalApiServer:
                 try: self._semantic.drain_audit(self._runtime.record_scheduled_effect)
                 except (OSError, ValueError, RuntimeError): pass
             self._tick_generic_scheduler()
+            try:
+                self._notify_pending_telegram()
+            except (OSError, ValueError, RuntimeError):
+                pass
             self._heartbeat_always_on()
             try:
                 self._drain_telegram_channel()
@@ -771,6 +1187,12 @@ class LocalApiServer:
             if live is not None:
                 try:
                     live.tick()
+                except (OSError, ValueError, RuntimeError):
+                    pass
+            extra = self._connector_periodic_service()
+            if extra is not None:
+                try:
+                    extra.tick()
                 except (OSError, ValueError, RuntimeError):
                     pass
         server.scheduler_tick = tick
@@ -1223,6 +1645,29 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.status())
                     except TelegramChannelError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": str(exc)[:300]})
+                if route.path == "/v1/agent-mode":
+                    service = outer._agent_mode_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "agent_mode_unavailable"})
+                    from .agent_mode import AgentModeError
+                    try:
+                        return self._json(HTTPStatus.OK, service.status())
+                    except AgentModeError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_agent_mode", "message": str(exc)[:300]})
+                if route.path == "/v1/pilot":
+                    try:
+                        return self._json(HTTPStatus.OK, outer._pilot_service().status())
+                    except Exception as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_pilot", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/periodic":
+                    service = outer._connector_periodic_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_periodic_unavailable"})
+                    from .connector_periodic import ConnectorPeriodicError
+                    try:
+                        return self._json(HTTPStatus.OK, service.status())
+                    except ConnectorPeriodicError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_periodic", "message": str(exc)[:300]})
                 if route.path == "/v1/connectors/live":
                     service = outer._connector_live_service()
                     if service is None:
@@ -1919,13 +2364,34 @@ class LocalApiServer:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_scheduler_task"})
                     from .scheduler import SchedulerError
                     try:
+                        parameters = payload.get("parameters")
+                        if (
+                            payload.get("capability") == "command_routines"
+                            and payload.get("action") == "run"
+                        ):
+                            parameters = dict(parameters) if isinstance(parameters, dict) else {}
+                            routines = (
+                                getattr(outer._commands, "routines", None)
+                                if outer._commands
+                                else None
+                            )
+                            routine = (
+                                routines.find_routine(str(parameters.get("name") or ""))
+                                if routines is not None
+                                else None
+                            )
+                            if routine is None:
+                                raise ValueError("Rotina agendada não encontrada.")
+                            from .command_routines import fingerprint
+                            parameters["approved_once"] = True
+                            parameters["routine_fingerprint"] = fingerprint(routine)
                         created = service.create_task(
                             payload.get("name", ""),
                             payload.get("kind", ""),
                             capability=payload.get("capability", ""),
                             action=payload.get("action", ""),
                             sub=payload.get("sub"),
-                            parameters=payload.get("parameters"),
+                            parameters=parameters,
                             run_at=payload.get("run_at"),
                             interval_seconds=payload.get("interval_seconds"),
                             cron=payload.get("cron"),
@@ -2106,6 +2572,34 @@ class LocalApiServer:
                         if action == "polling":
                             outer._telegram_poller_service()
                             return self._json(HTTPStatus.OK, service.set_polling(bool(payload.get("enabled"))))
+                        if action == "zone":
+                            return self._json(HTTPStatus.OK, service.set_time_zone(str(payload.get("time_zone") or "")))
+                        if action == "dismiss":
+                            return self._json(HTTPStatus.OK, service.dismiss_proposal(str(payload.get("proposal_id") or "")))
+                        if action == "confirm":
+                            approval_id = str(payload.get("approval_id") or "")
+                            if approval_id in outer._agent_pending:
+                                result = outer._confirm_agent_pending(approval_id)
+                                service.dismiss_proposal(approval_id)
+                                return self._json(
+                                    HTTPStatus.OK,
+                                    {
+                                        "state": str((result or {}).get("state") or "confirmed"),
+                                        "message": str((result or {}).get("message") or "Ação do agente confirmada."),
+                                        **service.status(),
+                                    },
+                                )
+                            item = outer._command_requests.get(approval_id)
+                            request = outer._note_requests.get(approval_id)
+                            if item is None or request is None:
+                                return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": "Proposta expirada. Peça de novo no Telegram."})
+                            receipt = outer._runtime.confirm_and_execute(request)
+                            outer._command_requests.pop(approval_id, None)
+                            outer._note_requests.pop(approval_id, None)
+                            if outer._commands is not None:
+                                outer._commands.discard({"request_id": request.proposal.parameters.get("request_id"), "payload_hash": request.proposal.parameters.get("payload_hash")})
+                            service.dismiss_proposal(approval_id)
+                            return self._json(HTTPStatus.OK, {"state": str(receipt.state), "message": receipt.message, **service.status()})
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel"})
                     except (ValueError, TelegramChannelError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": str(exc)[:300]})
@@ -2146,6 +2640,123 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.sync(str(payload.get("kind") or "")))
                     except (ValueError, ConnectorLiveError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_live", "message": str(exc)[:300]})
+                if route.path == "/v1/agent-mode/settings":
+                    service = outer._agent_mode_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "agent_mode_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .agent_mode import AgentModeError
+                    try:
+                        return self._json(HTTPStatus.OK, service.configure(payload if isinstance(payload, dict) else {}))
+                    except (ValueError, AgentModeError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_agent_mode", "message": str(exc)[:300]})
+                if route.path == "/v1/agent-mode/pending":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    try:
+                        action = str((payload or {}).get("action") or "")
+                        identifier = str((payload or {}).get("id") or "")
+                        if action == "dismiss":
+                            outer._agent_pending.pop(identifier, None)
+                            return self._json(HTTPStatus.OK, {"dismissed": True})
+                        if action == "confirm":
+                            result = outer._confirm_agent_pending(identifier)
+                            return self._json(HTTPStatus.OK, result if isinstance(result, dict) else {"result": result})
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_agent_pending"})
+                    except ValueError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_agent_pending", "message": str(exc)[:300]})
+                if route.path == "/v1/pilot/action":
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .pilot import PilotError
+                    try:
+                        pilot = outer._pilot_service()
+                        action = str((payload or {}).get("action") or "")
+                        if action == "propose":
+                            return self._json(HTTPStatus.OK, pilot.propose(str(payload.get("goal") or "")))
+                        if action == "select_window":
+                            return self._json(
+                                HTTPStatus.OK,
+                                pilot.select_window(
+                                    str(payload.get("session_id") or ""),
+                                    payload.get("window_id"),
+                                ),
+                            )
+                        if action == "approve":
+                            return self._json(
+                                HTTPStatus.OK,
+                                pilot.approve(
+                                    str(payload.get("session_id") or ""),
+                                    payload.get("window_id"),
+                                ),
+                            )
+                        if action == "confirm":
+                            return self._json(
+                                HTTPStatus.OK,
+                                pilot.confirm_pending(str(payload.get("session_id") or "")),
+                            )
+                        if action == "run":
+                            return self._json(
+                                HTTPStatus.OK,
+                                pilot.run(str(payload.get("session_id") or "")),
+                            )
+                        if action == "stop":
+                            return self._json(HTTPStatus.OK, pilot.stop(str(payload.get("reason") or "painel")))
+                        if action in {"click", "type", "move"}:
+                            return self._json(
+                                HTTPStatus.OK,
+                                pilot.act(
+                                    str(payload.get("session_id") or ""),
+                                    action,
+                                    payload.get("target") if isinstance(payload.get("target"), dict) else {},
+                                ),
+                            )
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_pilot"})
+                    except (ValueError, PilotError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_pilot", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/periodic/settings":
+                    service = outer._connector_periodic_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_periodic_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .connector_periodic import ConnectorPeriodicError
+                    try:
+                        return self._json(HTTPStatus.OK, service.configure(payload if isinstance(payload, dict) else {}))
+                    except (ValueError, ConnectorPeriodicError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_periodic", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/periodic/connect":
+                    service = outer._connector_periodic_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_periodic_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .connector_periodic import ConnectorPeriodicError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.connect_token(str(payload.get("kind") or ""), str(payload.get("token") or "")),
+                        )
+                    except (ValueError, ConnectorPeriodicError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_periodic", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/periodic/sync":
+                    service = outer._connector_periodic_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_periodic_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .connector_periodic import ConnectorPeriodicError
+                    try:
+                        return self._json(HTTPStatus.OK, service.sync(str((payload or {}).get("kind") or "")))
+                    except (ValueError, ConnectorPeriodicError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_periodic", "message": str(exc)[:300]})
                 if route.path == "/v1/connectors/live/settings":
                     service = outer._connector_live_service()
                     if service is None:
@@ -3727,6 +4338,17 @@ class LocalApiServer:
                     if context_id is not None and context_id not in outer._confirmed_contexts:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
                     return self._native_turn(text, payload.get("time_zone"), origin)
+                agent = outer._agent_mode_service()
+                if agent is not None and origin == "user":
+                    try:
+                        if agent.status().get("enabled"):
+                            ran = agent.run(text, origin="user", channel="conversa")
+                            ran["pending"] = outer._store_agent_pending(ran)
+                            result = outer._runtime.process_local_reply(text, ran["reply"])
+                            return self._json(HTTPStatus.CREATED, {"id": result.turn.id, "status": result.turn.status, "routing": "agent", "context_consumed": False, "command": None, "autonomy": None, "agent": ran, "response": {"id": result.response.id, "turn_id": result.turn.id, "role": result.response.role, "content": result.response.content, "kind": result.response.kind}})
+                    except Exception as exc:
+                        result = outer._runtime.process_local_reply(text, "Modo agente: " + str(exc)[:240])
+                        return self._json(HTTPStatus.CREATED, {"id": result.turn.id, "status": result.turn.status, "routing": "agent", "context_consumed": False, "command": None, "autonomy": None, "response": {"id": result.response.id, "turn_id": result.turn.id, "role": result.response.role, "content": result.response.content, "kind": result.response.kind}})
                 context = "" if context_id is None else outer._confirmed_contexts.pop(context_id, None)
                 if context is None:
                     return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_context"})
@@ -4062,7 +4684,7 @@ class LocalApiServer:
                     outer._learning.reset()
                     for identifier, request in list(outer._note_requests.items()):
                         if request.proposal.capability == "learning": outer._note_requests.pop(identifier)
-                if outer._page_monitors: outer._page_monitors.schedules.recover()
+                if outer._page_monitors: outer._page_monitors.schedules.recover(resume=False)
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 if outer._research: outer._research.discard()
@@ -4070,7 +4692,7 @@ class LocalApiServer:
                 if outer._calendars: outer._calendars.reset()
                 if outer._page_monitors:
                     outer._page_monitors.discard()
-                    outer._page_monitors.schedules.recover()
+                    outer._page_monitors.schedules.recover(resume=False)
                     outer._page_monitors.publish()
                 if outer._commands:
                     outer._commands.discard_all()

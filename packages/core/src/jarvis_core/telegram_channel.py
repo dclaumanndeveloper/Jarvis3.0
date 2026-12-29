@@ -84,6 +84,8 @@ class TelegramConversationChannel:
             "ignored_count": 0,
             "pending_proposals": [],
             "update_offset": None,
+            "time_zone": "",
+            "last_error": "",
         }
 
     def _read(self) -> dict:
@@ -305,6 +307,20 @@ class TelegramConversationChannel:
             if isinstance(command_result, dict):
                 action_executed = bool(command_result.get("action_executed"))
                 proposal = command_result.get("proposal")
+                if isinstance(proposal, dict) and command_result.get("needs_app_confirmation"):
+                    stored = {
+                        "id": str(proposal.get("approval_id") or proposal.get("id") or secrets.token_hex(12)),
+                        "capability": str(proposal.get("capability") or "commands"),
+                        "action": str(proposal.get("action") or "apply"),
+                        "reason": "needs_app_confirmation",
+                        "message": "Confirme no aplicativo.",
+                        "approval_id": proposal.get("approval_id"),
+                        "created_at": float(self._clock()),
+                    }
+                    state["pending_proposals"].append(stored)
+                    if len(state["pending_proposals"]) > MAX_PROPOSALS:
+                        state["pending_proposals"] = state["pending_proposals"][-MAX_PROPOSALS:]
+                    proposal = stored
             req_action = update.get("requested_action")
             if req_action is not None and command_handler is None:
                 if not isinstance(req_action, dict):
@@ -410,4 +426,52 @@ class TelegramConversationChannel:
                 "pending_proposals": deepcopy(state.get("pending_proposals") or []),
                 "pairing": pairing,
                 "update_offset": state.get("update_offset"),
+                "time_zone": str(state.get("time_zone") or ""),
+                "last_error": str(state.get("last_error") or "")[:200],
             }
+
+    def set_time_zone(self, zone: str) -> dict:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        if not isinstance(zone, str) or not zone.strip() or len(zone) > 80:
+            raise TelegramChannelError("Fuso horário inválido.")
+        name = zone.strip()
+        try:
+            ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError, KeyError) as exc:
+            raise TelegramChannelError("Fuso horário inválido.") from exc
+        with self._lock:
+            state = self._read()
+            state["time_zone"] = name
+            self._write(state)
+        return self.status()
+
+    def record_error(self, message: str) -> None:
+        text = str(message or "").strip()[:200]
+        if not text:
+            return
+        with self._lock:
+            state = self._read()
+            state["last_error"] = text
+            self._write(state)
+
+    def clear_error(self) -> None:
+        with self._lock:
+            state = self._read()
+            if state.get("last_error"):
+                state["last_error"] = ""
+                self._write(state)
+
+    def dismiss_proposal(self, proposal_id: str) -> dict:
+        if not isinstance(proposal_id, str) or not proposal_id:
+            raise TelegramChannelError("Proposta pendente inválida.")
+        with self._lock:
+            state = self._read()
+            pending = [
+                item
+                for item in (state.get("pending_proposals") or [])
+                if isinstance(item, dict) and item.get("id") != proposal_id
+            ]
+            state["pending_proposals"] = pending
+            self._write(state)
+        return self.status()
