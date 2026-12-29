@@ -21,8 +21,18 @@ O arquivo de anexação guarda URL e token com modo 0600. O JavaScript não os v
 
 O loop da API chama o agendador genérico a cada ciclo (intervalo de 2 s, sem
 polling apertado). Com a escuta do Telegram ligada, o mesmo core em segundo
-plano faz long polling do bot e responde ao dono pareado. A sincronização
-periódica de conectores só corre se o dono a ligou. Com autonomia de nível 1 ligada, estas ações agendadas rodam
+plano faz long polling do bot e responde ao dono pareado. Comandos com data
+usam o fuso gravado no canal (padrão: fuso do computador). O offset do
+Telegram só avança depois que o lote foi tratado; falha de resposta ou de
+tratamento fica visível no painel. O briefing gerado pelo agendador é o
+mesmo texto enviado ao chat pareado, se houver pareamento. A sincronização
+periódica de Gmail/Drive/Notion e, à parte, de Outlook, feeds, Oura e Strava
+só corre se o dono a ligou, um conector por ciclo. Instantâneos de
+calendário e a autorização de leitura em segundo plano sobrevivem ao
+reinício enquanto o prazo valer. Programações de páginas retomam as
+leituras restantes após reinício; restaurar backup não as rearma. O
+lançador do Windows reinicia o core após queda, salvo se o dono apertou
+Parar (arquivo `always-on-stop.flag`). Com autonomia de nível 1 ligada, estas ações agendadas rodam
 sem confirmação por execução:
 
 - briefing matinal (`morning_briefing` / `generate`);

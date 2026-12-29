@@ -123,18 +123,34 @@ class PageMonitorSchedules:
             ("Monitoramento programado", ExecutionReceipt(state, message, {}))
         )
 
-    def recover(self):
+    def recover(self, *, resume=True):
         self.armed.clear()
         try:
             data = self.read()
             expected, changed = digest(data), False
-            for item in data["schedules"].values():
-                if item["state"] in {"scheduled", "running"}:
-                    interrupted = item["state"] == "running"
-                    item["state"] = "uncertain" if interrupted else "stopped"
+            now = self.clock()
+            for key, item in data["schedules"].items():
+                if item["state"] == "running":
+                    item["state"] = "uncertain"
                     changed = True
                     self.receipt(
-                        EffectState.UNCERTAIN if interrupted else EffectState.FAILED,
+                        EffectState.UNCERTAIN,
+                        "Leitura interrompida; confira caixa/histórico. Sem reenvio.",
+                    )
+                elif item["state"] == "scheduled" and resume and item["remaining"] > 0:
+                    if item["due"] < now:
+                        item["due"] = now
+                        changed = True
+                    self.armed[key] = digest(item)
+                    self.receipt(
+                        EffectState.CONFIRMED,
+                        "Programação retomada após reinício; leituras restantes preservadas.",
+                    )
+                elif item["state"] == "scheduled":
+                    item["state"] = "stopped"
+                    changed = True
+                    self.receipt(
+                        EffectState.FAILED,
                         "Programação interrompida; confira caixa/histórico. Sem reenvio.",
                     )
             if changed:

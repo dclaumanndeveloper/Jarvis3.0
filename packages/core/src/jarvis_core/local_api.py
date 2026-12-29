@@ -211,6 +211,7 @@ class LocalApiServer:
         self._telegram_channel = None
         self._telegram_poller = None
         self._connector_live = None
+        self._connector_periodic = None
         self._webchat_webhook = None
         self._whatsapp_channel = None
         self._owner_channels: dict[str, Any] = {}
@@ -339,6 +340,11 @@ class LocalApiServer:
             self._runtime.record_scheduled_effect(
                 f"Agendador: {task.get('name', 'tarefa')}", receipt
             )
+            if (
+                task.get("capability") == "morning_briefing"
+                and receipt.state is EffectState.CONFIRMED
+            ):
+                self._deliver_briefing_telegram(receipt)
             if receipt.state is EffectState.UNCERTAIN:
                 raise RuntimeError(receipt.message)
             return receipt
@@ -386,8 +392,36 @@ class LocalApiServer:
                 "chat_id": str(chat_id),
                 "text": str(text)[:4096],
             })
+        except Exception as exc:
+            channel = self._telegram_channel
+            if channel is not None:
+                channel.record_error("resposta Telegram: " + str(exc)[:160])
+            raise
+
+    def _deliver_briefing_telegram(self, receipt) -> None:
+        briefing = self._morning_briefing_service()
+        channel = self._telegram_channel_service()
+        if briefing is None or channel is None:
+            return
+        status = channel.status()
+        if not status.get("paired"):
+            return
+        latest = briefing.latest()
+        text = str((latest or {}).get("text") or "").strip()
+        if not text:
+            return
+        owner = None
+        try:
+            state_owner = channel._read().get("owner_chat_id")
+            owner = state_owner
         except Exception:
-            pass
+            return
+        if not owner:
+            return
+        try:
+            self._telegram_send_reply(owner, text[:4096])
+        except Exception as exc:
+            channel.record_error("briefing Telegram: " + str(exc)[:160])
 
     def _telegram_poller_service(self):
         channel = self._telegram_channel_service()
@@ -409,6 +443,15 @@ class LocalApiServer:
             workspace = Path(self._connectors.workspace)
             self._connector_live = ConnectorLiveService(workspace, self._connectors)
         return self._connector_live
+
+    def _connector_periodic_service(self):
+        if self._connectors is None or self._backups is None:
+            return None
+        if getattr(self, "_connector_periodic", None) is None:
+            from .connector_periodic import ConnectorPeriodicService
+            workspace = Path(self._connectors.workspace)
+            self._connector_periodic = ConnectorPeriodicService(workspace, self._connectors)
+        return self._connector_periodic
 
     def _owner_text_result(self, text, zone, origin="user", *, max_level=2):
         """Processa um comando da Conversa e devolve o resultado sem HTTP."""
@@ -508,9 +551,21 @@ class LocalApiServer:
             if channel is not None and channel.status().get("polling"):
                 self._telegram_poller_service()
             return
+        from .local_zone import local_zone_name
+
         zone = None
-        for update in poller.drain():
-            if update.get("is_bot") or not str(update.get("text") or "").strip():
+        try:
+            stored = (channel.status() or {}).get("time_zone") or ""
+            zone = stored or local_zone_name()
+        except Exception as exc:
+            channel.record_error("fuso: " + str(exc)[:120])
+            zone = "UTC"
+        drained = poller.drain()
+        handled_ok = True
+        for update in drained:
+            if update.get("is_bot"):
+                continue
+            if not str(update.get("text") or "").strip() and not update.get("voice_file_id"):
                 continue
             try:
                 channel.handle_inbound(
@@ -519,8 +574,17 @@ class LocalApiServer:
                         text, zone, "user", max_level=1
                     ),
                 )
-            except Exception:
-                continue
+            except Exception as exc:
+                handled_ok = False
+                channel.record_error("tratar mensagem: " + str(exc)[:160])
+        if handled_ok:
+            try:
+                poller.commit_offset()
+                channel.clear_error()
+            except Exception as exc:
+                channel.record_error("offset: " + str(exc)[:160])
+        if poller.last_error:
+            channel.record_error(poller.last_error)
 
     def _orchestrator_executor(self, tool_name, arguments):
         args = arguments if isinstance(arguments, dict) else {}
@@ -771,6 +835,12 @@ class LocalApiServer:
             if live is not None:
                 try:
                     live.tick()
+                except (OSError, ValueError, RuntimeError):
+                    pass
+            extra = self._connector_periodic_service()
+            if extra is not None:
+                try:
+                    extra.tick()
                 except (OSError, ValueError, RuntimeError):
                     pass
         server.scheduler_tick = tick
@@ -1223,6 +1293,15 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.status())
                     except TelegramChannelError as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/periodic":
+                    service = outer._connector_periodic_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_periodic_unavailable"})
+                    from .connector_periodic import ConnectorPeriodicError
+                    try:
+                        return self._json(HTTPStatus.OK, service.status())
+                    except ConnectorPeriodicError as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_periodic", "message": str(exc)[:300]})
                 if route.path == "/v1/connectors/live":
                     service = outer._connector_live_service()
                     if service is None:
@@ -2106,6 +2185,23 @@ class LocalApiServer:
                         if action == "polling":
                             outer._telegram_poller_service()
                             return self._json(HTTPStatus.OK, service.set_polling(bool(payload.get("enabled"))))
+                        if action == "zone":
+                            return self._json(HTTPStatus.OK, service.set_time_zone(str(payload.get("time_zone") or "")))
+                        if action == "dismiss":
+                            return self._json(HTTPStatus.OK, service.dismiss_proposal(str(payload.get("proposal_id") or "")))
+                        if action == "confirm":
+                            approval_id = str(payload.get("approval_id") or "")
+                            item = outer._command_requests.get(approval_id)
+                            request = outer._note_requests.get(approval_id)
+                            if item is None or request is None:
+                                return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": "Proposta expirada. Peça de novo no Telegram."})
+                            receipt = outer._runtime.confirm_and_execute(request)
+                            outer._command_requests.pop(approval_id, None)
+                            outer._note_requests.pop(approval_id, None)
+                            if outer._commands is not None:
+                                outer._commands.discard({"request_id": request.proposal.parameters.get("request_id"), "payload_hash": request.proposal.parameters.get("payload_hash")})
+                            service.dismiss_proposal(approval_id)
+                            return self._json(HTTPStatus.OK, {"state": str(receipt.state), "message": receipt.message, **service.status()})
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel"})
                     except (ValueError, TelegramChannelError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_telegram_channel", "message": str(exc)[:300]})
@@ -2146,6 +2242,45 @@ class LocalApiServer:
                         return self._json(HTTPStatus.OK, service.sync(str(payload.get("kind") or "")))
                     except (ValueError, ConnectorLiveError) as exc:
                         return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_live", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/periodic/settings":
+                    service = outer._connector_periodic_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_periodic_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .connector_periodic import ConnectorPeriodicError
+                    try:
+                        return self._json(HTTPStatus.OK, service.configure(payload if isinstance(payload, dict) else {}))
+                    except (ValueError, ConnectorPeriodicError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_periodic", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/periodic/connect":
+                    service = outer._connector_periodic_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_periodic_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .connector_periodic import ConnectorPeriodicError
+                    try:
+                        return self._json(
+                            HTTPStatus.OK,
+                            service.connect_token(str(payload.get("kind") or ""), str(payload.get("token") or "")),
+                        )
+                    except (ValueError, ConnectorPeriodicError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_periodic", "message": str(exc)[:300]})
+                if route.path == "/v1/connectors/periodic/sync":
+                    service = outer._connector_periodic_service()
+                    if service is None:
+                        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "connector_periodic_unavailable"})
+                    payload = self._body()
+                    if payload is None:
+                        return
+                    from .connector_periodic import ConnectorPeriodicError
+                    try:
+                        return self._json(HTTPStatus.OK, service.sync(str((payload or {}).get("kind") or "")))
+                    except (ValueError, ConnectorPeriodicError) as exc:
+                        return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_connector_periodic", "message": str(exc)[:300]})
                 if route.path == "/v1/connectors/live/settings":
                     service = outer._connector_live_service()
                     if service is None:
@@ -4062,7 +4197,7 @@ class LocalApiServer:
                     outer._learning.reset()
                     for identifier, request in list(outer._note_requests.items()):
                         if request.proposal.capability == "learning": outer._note_requests.pop(identifier)
-                if outer._page_monitors: outer._page_monitors.schedules.recover()
+                if outer._page_monitors: outer._page_monitors.schedules.recover(resume=False)
                 try: safety = outer._backups.restore(Path(path))
                 except (OSError, ValueError, zipfile.BadZipFile): return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid_backup"})
                 if outer._research: outer._research.discard()
@@ -4070,7 +4205,7 @@ class LocalApiServer:
                 if outer._calendars: outer._calendars.reset()
                 if outer._page_monitors:
                     outer._page_monitors.discard()
-                    outer._page_monitors.schedules.recover()
+                    outer._page_monitors.schedules.recover(resume=False)
                     outer._page_monitors.publish()
                 if outer._commands:
                     outer._commands.discard_all()

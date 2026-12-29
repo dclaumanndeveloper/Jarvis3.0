@@ -2,6 +2,7 @@
 
 Um ciclo por vez, só quando o dono ligou a escuta. O token permanece no worker.
 O loop da API drena o resultado; nada é processado no thread de rede.
+O offset só avança depois que o lote foi drenado e tratado.
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ class TelegramConversationPoller:
         self._workspace = str(workspace)
         self._clock = clock
         self._lock = threading.Lock()
-        self._queue: deque[dict] = deque(maxlen=MAX_QUEUE)
+        self._queue: deque[dict] = deque()
+        self._pending_offset = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._busy = False
@@ -53,11 +55,26 @@ class TelegramConversationPoller:
             self._queue.clear()
             return items
 
+    def queued(self) -> int:
+        with self._lock:
+            return len(self._queue)
+
+    def commit_offset(self) -> None:
+        """Grava o offset só depois do tratamento do lote drenado."""
+        offset = None
+        with self._lock:
+            offset = self._pending_offset
+            self._pending_offset = None
+        if offset is None:
+            return
+        self._channel.remember_offset(offset)
+
     def _loop(self) -> None:
         while not self._stop.is_set():
             try:
                 status = self._channel.status()
             except Exception:
+                self.last_error = "status_failed"
                 self._stop.wait(BACKOFF_S)
                 continue
             if not status.get("polling"):
@@ -68,6 +85,11 @@ class TelegramConversationPoller:
                 self._stop.wait(min(2.0, self._next_ok - now))
                 continue
             if self._busy:
+                self._stop.wait(0.5)
+                continue
+            with self._lock:
+                waiting = len(self._queue)
+            if waiting >= MAX_QUEUE:
                 self._stop.wait(0.5)
                 continue
             self._busy = True
@@ -81,13 +103,14 @@ class TelegramConversationPoller:
                 )
                 updates = result.get("updates") if isinstance(result, dict) else None
                 offset = result.get("next_offset") if isinstance(result, dict) else None
-                if offset is not None:
-                    self._channel.remember_offset(offset)
                 if isinstance(updates, list):
                     with self._lock:
-                        for item in updates[:10]:
+                        room = MAX_QUEUE - len(self._queue)
+                        for item in updates[:room]:
                             if isinstance(item, dict):
                                 self._queue.append(item)
+                        if offset is not None:
+                            self._pending_offset = offset
                 self.last_error = ""
             except Exception:
                 self.last_error = "poll_failed"

@@ -22,6 +22,11 @@ export function ConnectorLivePanel() {
   const [pages, setPages] = useState("");
   const [databases, setDatabases] = useState("");
   const [interval, setIntervalMin] = useState(60);
+  const [feeds, setFeeds] = useState("");
+  const [outlook, setOutlook] = useState("");
+  const [oura, setOura] = useState("");
+  const [strava, setStrava] = useState("");
+  const [extra, setExtra] = useState<{ connected?: Record<string, boolean>; periodic?: boolean; interval_minutes?: number } | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -30,6 +35,9 @@ export function ConnectorLivePanel() {
     setStatus(next);
     setIntervalMin(next.interval_minutes);
     if (next.message) setNotice(next.message);
+    const more = await invoke<{ connected?: Record<string, boolean>; periodic?: boolean; interval_minutes?: number; feed_urls?: string[] }>("connector_live", { action: "periodic_status" });
+    setExtra(more);
+    if (more.feed_urls?.length) setFeeds(more.feed_urls.join("\n"));
   }, []);
 
   useEffect(() => { void refresh().catch(error => setNotice(String(error))); }, [refresh]);
@@ -87,6 +95,22 @@ export function ConnectorLivePanel() {
       <button disabled={busy} onClick={() => void run(async () => { await invoke("connector_live", { action: "settings", parameters: { periodic: true, interval_minutes: interval } }); })}>Ligar sincronização periódica</button>
       <button className="secondary" disabled={busy} onClick={() => void run(async () => { await invoke("connector_live", { action: "settings", parameters: { periodic: false, interval_minutes: interval } }); })}>Desligar periódica</button>
       <button className="danger" disabled={busy} onClick={() => void run(async () => { await invoke("connector_live", { action: "disconnect", parameters: { kind: "gmail" } }); await invoke("connector_live", { action: "disconnect", parameters: { kind: "google_drive" } }); await invoke("connector_live", { action: "disconnect", parameters: { kind: "notion" } }); })}>Desconectar as três</button>
+    </div>
+    <h3>Outlook, feeds, Oura e Strava</h3>
+    <p>Somente leitura e opt-in. Os tokens ficam só no cofre. A sincronização periódica usa o mesmo intervalo e corre um conector por ciclo.</p>
+    <p>Outlook: {extra?.connected?.outlook_mail ? "conectado" : "desconectado"} · Feeds: {extra?.connected?.feeds ? "configurados" : "vazios"} · Oura: {extra?.connected?.oura ? "conectado" : "desconectado"} · Strava: {extra?.connected?.strava ? "conectado" : "desconectado"} · periódico extra: {extra?.periodic ? "ligado" : "desligado"}</p>
+    <label>Token de leitura do Outlook (Mail.Read)<input type="password" value={outlook} onChange={e => setOutlook(e.target.value)} autoComplete="off" /></label>
+    <label>Token Oura<input type="password" value={oura} onChange={e => setOura(e.target.value)} autoComplete="off" /></label>
+    <label>Token Strava<input type="password" value={strava} onChange={e => setStrava(e.target.value)} autoComplete="off" /></label>
+    <label>Feeds HTTPS (um por linha)<textarea value={feeds} onChange={e => setFeeds(e.target.value)} /></label>
+    <div className="row-actions">
+      <button disabled={busy} onClick={() => void run(async () => { await invoke("connector_live", { action: "periodic_connect", parameters: { kind: "outlook_mail", token: outlook.trim() } }); setOutlook(""); })}>Conectar Outlook</button>
+      <button disabled={busy} onClick={() => void run(async () => { await invoke("connector_live", { action: "periodic_connect", parameters: { kind: "oura", token: oura.trim() } }); setOura(""); })}>Conectar Oura</button>
+      <button disabled={busy} onClick={() => void run(async () => { await invoke("connector_live", { action: "periodic_connect", parameters: { kind: "strava", token: strava.trim() } }); setStrava(""); })}>Conectar Strava</button>
+      <button className="secondary" disabled={busy} onClick={() => void run(async () => { await invoke("connector_live", { action: "periodic_settings", parameters: { feed_urls: feeds.split(/\s+/).filter(Boolean), interval_minutes: interval } }); })}>Salvar feeds</button>
+      <button className="secondary" disabled={busy} onClick={() => void run(async () => { await invoke("connector_live", { action: "periodic_sync", parameters: { kind: "feeds" } }); })}>Sincronizar feeds</button>
+      <button disabled={busy} onClick={() => void run(async () => { await invoke("connector_live", { action: "periodic_settings", parameters: { periodic: true, interval_minutes: interval } }); })}>Ligar periódica extra</button>
+      <button className="secondary" disabled={busy} onClick={() => void run(async () => { await invoke("connector_live", { action: "periodic_settings", parameters: { periodic: false, interval_minutes: interval } }); })}>Desligar periódica extra</button>
     </div>
   </section>;
 }

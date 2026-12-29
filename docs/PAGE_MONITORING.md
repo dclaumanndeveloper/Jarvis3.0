@@ -25,10 +25,10 @@ O relógio do computador é a referência; mudanças de relógio podem adiar ou 
 uma ocorrência. Não há compensação, burst ou recuperação retroativa.
 
 Erro HTTP/rede, cancelamento ou efeito incerto param a sequência. Não transformam
-erro em mudança. Fechar/trocar projeto e reabrir para programações: entradas
-`scheduled` viram `stopped`, reservas `running` viram `uncertain`. Mesmo datas
-futuras exigem nova revisão/autorização. Restauração (inclusive tentativa válida
-que falhe) desarma a sessão; consentimentos do ZIP nunca reativam consultas.
+erro em mudança. Depois de reinício do core, programações `scheduled` com
+leituras restantes voltam a valer; reservas `running` viram `uncertain` e não
+são repetidas. Restauração de backup (inclusive tentativa válida que falhe)
+desarma a sessão: consentimentos do ZIP nunca reativam consultas.
 Alterar cadastro/referência, pausar/excluir, ou alterar preferências de pesquisa
 invalida a autorização. Retomar monitor não retoma programação. **Parar programação**
 preserva referência e alertas. Durante leitura, use **Cancelar verificação**;

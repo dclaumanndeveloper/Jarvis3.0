@@ -38,6 +38,9 @@ oficiais. Nada é inventado: o projeto não traz Client ID.
 - Drive exige IDs de pastas autorizadas; Notion exige IDs de páginas ou bancos.
 - **Sincronizar** pagina, trata HTTP 429 com espera e grava só cópia local
   somente leitura. A sincronização periódica é opt-in (15 a 1440 min).
+  Outlook, feeds HTTPS, Oura e Strava têm o mesmo recorte periódico opt-in
+  no mesmo painel: tokens no cofre, um conector por ciclo, falha sem
+  repetição imediata.
 - O briefing matinal lê o que já foi sincronizado. Contas reais não foram
   validadas nesta entrega.
 

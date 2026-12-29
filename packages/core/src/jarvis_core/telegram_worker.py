@@ -24,7 +24,7 @@ TOKEN = re.compile(r"\d{6,12}:[A-Za-z0-9_-]{30,50}")
 CHAT = re.compile(r"-?\d{1,20}")
 _STATE = {"applied": False}
 LIST_LIMIT = 262144  # a batch of updates is a list of messages; everything else stays at 64 KB
-READ_BATCH = 10
+READ_BATCH = 20
 MESSAGE_CHARS = 1000
 
 
@@ -244,6 +244,10 @@ def poll_conversation_updates(token, offset, http):
         chat = message.get("chat") if isinstance(message.get("chat"), dict) else {}
         sender = message.get("from") if isinstance(message.get("from"), dict) else {}
         text = message.get("text")
+        voice = message.get("voice") if isinstance(message.get("voice"), dict) else None
+        voice_id = ""
+        if voice and isinstance(voice.get("file_id"), str) and 1 <= len(voice["file_id"]) <= 200:
+            voice_id = voice["file_id"]
         kept.append(
             {
                 "chat_id": str(chat.get("id")) if chat.get("id") is not None else "",
@@ -257,6 +261,7 @@ def poll_conversation_updates(token, offset, http):
                     or message.get("forward_date")
                 ),
                 "text": _clean(text) if isinstance(text, str) else "",
+                "voice_file_id": voice_id,
             }
         )
     return {

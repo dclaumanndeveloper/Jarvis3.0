@@ -13,12 +13,15 @@ type Review = { request_id: string; payload_hash: string; preview: { effect: str
 
 export function AlwaysOnPanel({ projectId }: { projectId: string }) {
   const [status, setStatus] = useState<Status | null>(null);
+  const [pending, setPending] = useState<{ id: string; task_name?: string; message?: string }[]>([]);
   const [review, setReview] = useState<Review | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     setStatus(await invoke<Status>("always_on", { action: "status" }));
+    const scheduler = await invoke<{ proposals?: { id: string; task_name?: string; message?: string }[] }>("always_on", { action: "scheduler" });
+    setPending(scheduler.proposals ?? []);
   }, []);
 
   useEffect(() => { void refresh().catch(error => setNotice(String(error))); }, [refresh]);
@@ -34,6 +37,11 @@ export function AlwaysOnPanel({ projectId }: { projectId: string }) {
     <h2>Core em segundo plano</h2>
     <p>O processo Python pode ficar ativo sem a janela, sem modelo e sem microfone. No Windows, ligar registra uma tarefa ao entrar na conta. A janela se anexa ao core já aberto e não inicia outro.</p>
     <p>Estado: {status ? `${status.enabled ? "ligado" : "desligado"} · ${status.state}` : "consultando…"}{status?.last_heartbeat ? ` · batimento ${new Date(status.last_heartbeat * 1000).toLocaleString("pt-BR")}` : ""}</p>
+    {status?.stop_reason && <p>Última parada: {status.stop_reason}. Um Parar deliberado impede a recuperação automática.</p>}
+    {pending.length > 0 && <div>
+      <h3>Propostas pendentes do agendador</h3>
+      <ul>{pending.map(item => <li key={item.id}>{item.task_name || "Tarefa"}: {item.message || "precisa de confirmação"}</li>)}</ul>
+    </div>}
     <div className="row-actions">
       <button disabled={busy || !!review} onClick={() => void run(async () => setReview(await invoke<Review>("always_on", { action: "preview", parameters: { action: "enable" } })))}>Revisar ligar com o Windows</button>
       <button className="secondary" disabled={busy || !!review} onClick={() => void run(async () => setReview(await invoke<Review>("always_on", { action: "preview", parameters: { action: "disable" } })))}>Revisar desligar</button>

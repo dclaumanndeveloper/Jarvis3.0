@@ -153,6 +153,8 @@ class ExternalCalendars(CalendarBackgroundMixin):
         self._changes = {}  # RAM only (phase 16.2): what the last incremental sync changed
         self._sync_message = None
         self._background_init()
+        self._snapshot_path = workspace / "calendar-snapshots.json"
+        self._restore_snapshots()
         self._receipts, self._thread, self._auth = deque(), None, None
         self._busy, self._closed = False, False
         self._message = "Contas desativadas nesta sessão. Nenhum acesso externo ao iniciar."
@@ -216,6 +218,43 @@ class ExternalCalendars(CalendarBackgroundMixin):
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
 
+    def _persist_snapshots(self):
+        path = getattr(self, "_snapshot_path", None)
+        if path is None:
+            return
+        payload = {"version": 1, "providers": {}}
+        for provider, snapshot in self._snapshots.items():
+            session = self._sessions.get(provider)
+            payload["providers"][provider] = {
+                "label": session["connection"]["label"] if session else snapshot.get("label", provider),
+                "public": deepcopy(snapshot["public"]),
+                "saved_at": time.time(),
+            }
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+
+    def _restore_snapshots(self):
+        path = getattr(self, "_snapshot_path", None)
+        if path is None or not path.exists() or path.is_symlink():
+            return
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(raw, dict) or raw.get("version") != 1:
+            return
+        providers = raw.get("providers") if isinstance(raw.get("providers"), dict) else {}
+        now = time.monotonic()
+        for provider, item in providers.items():
+            if not isinstance(item, dict) or not isinstance(item.get("public"), dict):
+                continue
+            self._snapshots[provider] = {
+                "expires": now + 300,
+                "label": str(item.get("label") or provider)[:120],
+                "public": deepcopy(item["public"]),
+            }
+
     def recover(self):
         try:
             data = self.journal()
@@ -261,7 +300,11 @@ class ExternalCalendars(CalendarBackgroundMixin):
     def _expire(self):
         now = time.monotonic()
         self._drafts = {k: v for k, v in self._drafts.items() if v["expires"] > now}
-        self._snapshots = {k: v for k, v in self._snapshots.items() if v["expires"] > now}
+        kept = {}
+        for key, value in self._snapshots.items():
+            if value["expires"] > now or key in self._background:
+                kept[key] = value
+        self._snapshots = kept
         self._catalogs = {k: v for k, v in self._catalogs.items() if v["expires"] > now}
         self._series = {k: v for k, v in self._series.items() if v["expires"] > now}
 
@@ -928,6 +971,7 @@ class ExternalCalendars(CalendarBackgroundMixin):
                             "partial": result.get("partial") is True,
                         },
                     }
+                    self._persist_snapshots()
                 elif action in {"create", "invite", "update", "delete", "respond", "disconnect"}:
                     self._snapshots.pop(provider, None)
                     self._sync.pop(provider, None)  # our own write: resync from scratch
@@ -1086,6 +1130,7 @@ class ExternalCalendars(CalendarBackgroundMixin):
             f"{counts['updated']} alterado(s), {counts['removed']} removido(s). "
             "Nada foi escrito no provedor."
         )
+        self._persist_snapshots()
 
     def rule_items(self):
         """Phase 16.2: events the last incremental sync changed, as rule inputs only."""
@@ -1103,17 +1148,22 @@ class ExternalCalendars(CalendarBackgroundMixin):
             ]
 
     def briefing_sources(self):
-        """RAM only, no network: the last confirmed query of each loaded account (phase 15.2)."""
+        """Última consulta confirmada; o instantâneo persistido vale para o briefing após reinício."""
         with self._lock:
             self._expire()
-            return {
-                provider: {
-                    "account": session["connection"]["label"],
-                    "snapshot": deepcopy(self._snapshots[provider]["public"]),
+            sources = {}
+            for provider, snapshot in self._snapshots.items():
+                session = self._sessions.get(provider)
+                label = (
+                    session["connection"]["label"]
+                    if session
+                    else str(snapshot.get("label") or provider)
+                )
+                sources[provider] = {
+                    "account": label,
+                    "snapshot": deepcopy(snapshot["public"]),
                 }
-                for provider, session in self._sessions.items()
-                if provider in self._snapshots
-            }
+            return sources
 
     def reconcile(self, provider, snapshot_id, local_items, *, clock=time.time):
         with self._lock:

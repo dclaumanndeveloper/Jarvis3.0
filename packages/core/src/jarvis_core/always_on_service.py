@@ -51,11 +51,19 @@ def write_windows_launcher(data_dir: Path, python: Path, source: Path) -> Path:
     if not data_dir.is_absolute() or not python.is_absolute() or not source.is_absolute():
         raise AlwaysOnServiceError("Caminhos do serviço devem ser absolutos.")
     launcher = data_dir / "always-on-launch.cmd"
+    stop_flag = data_dir / "always-on-stop.flag"
     lines = [
         "@echo off",
         f'set "PYTHONPATH={source}"',
         f'set "JARVIS_DATA_DIR={data_dir}"',
+        f'if exist "{stop_flag}" del /f /q "{stop_flag}"',
+        ":jarvis_loop",
+        f'if exist "{stop_flag}" goto jarvis_end',
         f'"{python}" -m jarvis_core.server --background',
+        f'if exist "{stop_flag}" goto jarvis_end',
+        "timeout /t 5 /nobreak >nul",
+        "goto jarvis_loop",
+        ":jarvis_end",
         "",
     ]
     launcher.write_text("\r\n".join(lines), encoding="utf-8")
@@ -247,7 +255,10 @@ class AlwaysOnService:
                 op = "install" if req["action"] == "enable" else "uninstall"
                 self._service_runner(op, deepcopy(req))
 
+            stop_flag = self.data_dir / "always-on-stop.flag"
             if req["action"] == "enable":
+                if stop_flag.exists():
+                    stop_flag.unlink()
                 state["enabled"] = True
                 state["state"] = "running"
                 state["restart_survives"] = True
@@ -256,6 +267,7 @@ class AlwaysOnService:
                 state["last_heartbeat"] = now
                 state["stop_reason"] = ""
             else:
+                stop_flag.write_text("stopped\n", encoding="utf-8")
                 state["enabled"] = False
                 state["state"] = "stopped"
                 state["restart_survives"] = False
@@ -275,6 +287,8 @@ class AlwaysOnService:
                 self._service_runner("stop", {"task_name": state.get("task_name")})
             if self._autonomy is not None:
                 self._autonomy.stop()
+            stop_flag = self.data_dir / "always-on-stop.flag"
+            stop_flag.write_text("stopped\n", encoding="utf-8")
             now = float(self._clock())
             state["enabled"] = False
             state["state"] = "stopped"
